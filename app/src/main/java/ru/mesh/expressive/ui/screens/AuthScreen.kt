@@ -54,13 +54,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import ru.mesh.expressive.data.local.RootTokenExtractor
 import ru.mesh.expressive.ui.components.M3CircularWavyLoader
 import ru.mesh.expressive.ui.theme.*
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
 
 enum class AuthScreenState {
-    WELCOME_LANDING, WEBVIEW_LOGIN, OAUTH_WAITING, ROOT_AND_MANUAL_TOKEN
+    WELCOME_LANDING, WEBVIEW_LOGIN, OAUTH_WAITING, MANUAL_TOKEN
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -72,8 +71,6 @@ fun AuthScreen(
     val context = LocalContext.current
     var screenState by rememberSaveable { mutableStateOf(AuthScreenState.WELCOME_LANDING) }
     var manualToken by remember { mutableStateOf("") }
-    var isExtractingRoot by remember { mutableStateOf(false) }
-    var rootDialogMessage by remember { mutableStateOf<String?>(null) }
     var showHowItWorksDialog by remember { mutableStateOf(false) }
 
     val isOAuthLoading by viewModel.isOAuthLoading.collectAsState()
@@ -93,7 +90,7 @@ fun AuthScreen(
                             text = when (screenState) {
                                 AuthScreenState.WEBVIEW_LOGIN,
                                 AuthScreenState.OAUTH_WAITING -> if (selectedRegion.usesMosRuOAuth) "Вход через mos.ru" else "Вход: ${selectedRegion.shortName}"
-                                AuthScreenState.ROOT_AND_MANUAL_TOKEN -> "Импорт токена"
+                                AuthScreenState.MANUAL_TOKEN -> "Импорт токена"
                                 else -> "Вход в МЭШ"
                             },
                             fontWeight = FontWeight.Bold
@@ -196,7 +193,7 @@ fun AuthScreen(
                         )
                     }
 
-                    AuthScreenState.ROOT_AND_MANUAL_TOKEN -> {
+                    AuthScreenState.MANUAL_TOKEN -> {
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -204,91 +201,6 @@ fun AuthScreen(
                                 .padding(20.dp),
                             verticalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
-                            // Root Extractor Card
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = ExpressiveCardShape,
-                                colors = CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.primaryContainer
-                                )
-                            ) {
-                                Column(modifier = Modifier.padding(16.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(44.dp)
-                                                .clip(M3Cookie7Shape(7))
-                                                .background(MaterialTheme.colorScheme.primary),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.AdminPanelSettings,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onPrimary,
-                                                modifier = Modifier.size(24.dp)
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.width(12.dp))
-                                        Column {
-                                            Text(
-                                                text = "Импорт токена через Root",
-                                                style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                                            )
-                                            Text(
-                                                text = "Извлекает активную сессию из ru.mes.dnevnik или Моя школа",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                                            )
-                                        }
-                                    }
-
-                                    Spacer(modifier = Modifier.height(14.dp))
-
-                                    if (isExtractingRoot) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.Center,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            M3CircularWavyLoader(size = 32.dp, color = MaterialTheme.colorScheme.primary)
-                                            Spacer(modifier = Modifier.width(12.dp))
-                                            Text("Поиск токена в ru.mes.dnevnik...")
-                                        }
-                                    } else {
-                                        Button(
-                                            onClick = {
-                                                coroutineScope.launch {
-                                                    isExtractingRoot = true
-                                                    val res = RootTokenExtractor.extractTokenFromOfficialApp(context.cacheDir)
-                                                    isExtractingRoot = false
-                                                    if (res.isSuccess && !res.token.isNullOrBlank()) {
-                                                        manualToken = res.token
-                                                        viewModel.saveAuthToken(res.token)
-                                                        rootDialogMessage = "Токен успешно извлечен через Root! Загружаю дневник..."
-                                                    } else {
-                                                        rootDialogMessage = res.message
-                                                    }
-                                                }
-                                            },
-                                            modifier = Modifier.fillMaxWidth(),
-                                            shape = PillShape,
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = MaterialTheme.colorScheme.primary
-                                            )
-                                        ) {
-                                            Icon(Icons.Default.Security, contentDescription = null, modifier = Modifier.size(18.dp))
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Text("Извлечь токен через Root (Авто)")
-                                        }
-                                    }
-                                }
-                            }
-
                             // Manual Input Section
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
@@ -346,35 +258,6 @@ fun AuthScreen(
                 }
             }
         }
-    }
-
-    if (rootDialogMessage != null) {
-        AlertDialog(
-            onDismissRequest = {
-                val msg = rootDialogMessage
-                rootDialogMessage = null
-                if (msg?.contains("успешно") == true) {
-                    onAuthSuccess()
-                }
-            },
-            icon = { Icon(Icons.Default.Done, contentDescription = null, tint = ScoreGreen, modifier = Modifier.size(32.dp)) },
-            title = { Text("Импорт через Root", fontWeight = FontWeight.Bold) },
-            text = { Text(rootDialogMessage!!) },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val msg = rootDialogMessage
-                        rootDialogMessage = null
-                        if (msg?.contains("успешно") == true) {
-                            onAuthSuccess()
-                        }
-                    },
-                    shape = PillShape
-                ) {
-                    Text("OK")
-                }
-            }
-        )
     }
 
     if (showHowItWorksDialog) {
