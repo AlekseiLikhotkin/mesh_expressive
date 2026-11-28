@@ -46,7 +46,6 @@ fun <T> ExpressiveChipSegmentedToggle(
 
     // Map of item index to Pair(leftPx, widthPx)
     val itemBounds = remember { mutableStateMapOf<Int, Pair<Float, Float>>() }
-    var containerHeightPx by remember { mutableFloatStateOf(0f) }
 
     val currentBounds = itemBounds[selectedIndex]
     val targetLeft = currentBounds?.first ?: 0f
@@ -153,7 +152,7 @@ fun <T> ExpressiveChipSegmentedToggle(
     ) {
         Box(
             modifier = Modifier
-                .onGloballyPositioned { containerHeightPx = it.size.height.toFloat() }
+                .height(IntrinsicSize.Min)
                 .padding(3.dp)
         ) {
             val displayLeft = if (isDragging) dragLeftPx else animLeft.value
@@ -161,14 +160,11 @@ fun <T> ExpressiveChipSegmentedToggle(
 
             // Smooth sliding chip indicator (measured to fit exact text width!)
             if (animWidth.value > 0f) {
-                val hDp = if (containerHeightPx > 0f) density.run { (containerHeightPx - 6.dp.toPx()).toDp() } else 32.dp
                 Box(
                     modifier = Modifier
                         .offset { IntOffset(displayLeft.roundToInt(), 0) }
-                        .size(
-                            width = density.run { animWidth.value.toDp() },
-                            height = hDp
-                        )
+                        .width(density.run { animWidth.value.toDp() })
+                        .fillMaxHeight()
                         .clip(RoundedCornerShape(9.dp))
                         .background(MaterialTheme.colorScheme.primary)
                 )
