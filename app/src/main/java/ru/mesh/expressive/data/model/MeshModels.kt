@@ -55,8 +55,12 @@ data class LessonScheduleItem(
     val hasCorrection: Boolean = false,
     val testMaterials: List<LessonMaterialItem> = emptyList(),
     val fileMaterials: List<LessonMaterialItem> = emptyList(),
-    val materialsCount: Int = 0
+    val materialsCount: Int = 0,
+    val source: String? = null
 ) {
+    val isExtraActivity: Boolean
+        get() = source.equals("AE", ignoreCase = true) || source.equals("EC", ignoreCase = true)
+
     val isPointExpired: Boolean
         get() {
             val hasPoint = isPoint || !pointDate.isNullOrBlank() || rawMark?.endsWith(".") == true || rawMark == "."
@@ -198,6 +202,17 @@ data class MarksResponseDTO(
     @SerializedName("payload") val payload: List<MarkByDateItemDTO>? = null
 )
 
+data class MarkResultFileDTO(
+    @SerializedName("id") val id: String? = null,
+    @SerializedName("ordinal") val ordinal: Int? = null,
+    @SerializedName("type") val type: String? = null,
+    @SerializedName("size") val size: String? = null,
+    @SerializedName("file_url") val fileUrl: String? = null,
+    @SerializedName("file_name") val fileName: String? = null,
+    @SerializedName("uploaded_by") val uploadedBy: String? = null,
+    @SerializedName("created_at") val createdAt: String? = null
+)
+
 data class DetailedMarkResponseDTO(
     @SerializedName("id") val id: Long? = null,
     @SerializedName("value") val value: String? = null,
@@ -211,8 +226,15 @@ data class DetailedMarkResponseDTO(
     @SerializedName("point_date") val pointDate: String? = null,
     @SerializedName("is_exam") val isExam: Boolean? = null,
     @SerializedName("history") val history: List<MarkHistoryItemDTO>? = null,
-    @SerializedName("class_results") val classResults: ClassResultsDTO? = null
+    @SerializedName("class_results") val classResults: ClassResultsDTO? = null,
+    @SerializedName("result_files") val resultFiles: List<MarkResultFileDTO>? = null,
+    @SerializedName("student_work_result_files") val studentWorkResultFiles: List<MarkResultFileDTO>? = null
 ) {
+    val allResultFiles: List<MarkResultFileDTO>
+        get() = (studentWorkResultFiles.orEmpty() + resultFiles.orEmpty())
+            .filter { !it.fileUrl.isNullOrBlank() }
+            .distinctBy { it.fileUrl }
+            .sortedBy { it.ordinal ?: Int.MAX_VALUE }
     val isPointCorrected: Boolean
         get() = history?.any { item ->
             val b = item.before
@@ -449,6 +471,12 @@ data class HomeworkAttachmentItem(
     val url: String = ""
 )
 
+data class HomeworkMaterialRef(
+    val uuid: String = "",
+    val selectedMode: String = "execute",
+    val homeworkEntryStudentId: Long? = null
+)
+
 data class HomeworkItem(
     val id: String = "",
     val homeworkEntryStudentId: Long? = null,
@@ -465,6 +493,7 @@ data class HomeworkItem(
     val attachments: List<HomeworkAttachmentItem> = emptyList(),
     val teacherFiles: List<LessonMaterialItem> = emptyList(),
     val testMaterials: List<LessonMaterialItem> = emptyList(),
+    val materialRefs: List<HomeworkMaterialRef>? = emptyList(),
     val materialsCount: Int = 0,
     val rawDueDate: String = "",
     val rawTargetDate: String = "",
@@ -845,20 +874,90 @@ data class SendRewardGiftRequest(
 )
 
 /**
+ * Статус выполнения задания за звезды
+ */
+enum class WorkExecutionStatus {
+    INCOMPLETE,
+    PENDING,
+    COMPLETED
+}
+
+data class WorkMaterialItem(
+    @SerializedName("id")
+    val id: String? = null,
+    @SerializedName("externalId")
+    val externalId: String? = null,
+    @SerializedName("title", alternate = ["name"])
+    val title: String? = null,
+    @SerializedName("subsequence")
+    val subsequence: Int? = null,
+    @SerializedName("workId")
+    val workId: String? = null,
+    @SerializedName("executionResult")
+    val executionResult: String? = null
+)
+
+data class WorkSubTypeDTO(
+    @SerializedName("id")
+    val id: Int? = null,
+    @SerializedName("name")
+    val name: String? = null
+)
+
+/**
  * Задание за звезды
  */
 data class WorkItem(
     @SerializedName("id")
     val id: String = "",
-    @SerializedName("title")
+    @SerializedName("name", alternate = ["title"])
     val title: String = "",
     @SerializedName("description")
     val description: String? = null,
-    @SerializedName("coinsCount")
+    @SerializedName("points", alternate = ["coinsCount"])
     val rewardStars: Int = 50,
+    @SerializedName("imageUrl")
+    val imageUrl: String? = null,
+    @SerializedName("state")
+    val state: String? = null,
+    @SerializedName("isPointsAvailable")
+    val isPointsAvailable: Boolean? = null,
+    @SerializedName("executionStatus")
+    val executionStatus: String? = null,
+    @SerializedName("executionResult")
+    val executionResult: String? = null,
+    @SerializedName("materials")
+    val materials: List<WorkMaterialItem>? = null,
+    @SerializedName("workSubType")
+    val workSubType: WorkSubTypeDTO? = null,
     @SerializedName("isCompleted")
-    val isCompleted: Boolean = false
-)
+    val isCompletedLegacy: Boolean? = null
+) {
+    val materialId: String?
+        get() = materials?.firstOrNull()?.externalId?.takeIf { it.isNotBlank() }
+
+    val periodLabel: String?
+        get() = when (workSubType?.id) {
+            1 -> "Задание дня"
+            null, 0 -> null
+            else -> "Задание недели"
+        }
+
+    val status: WorkExecutionStatus
+        get() = when {
+            state != null -> when {
+                state == "ACCESSIBLE" && isPointsAvailable == true -> WorkExecutionStatus.PENDING
+                state == "ACCESSIBLE" && materialId != null -> WorkExecutionStatus.INCOMPLETE
+                else -> WorkExecutionStatus.COMPLETED
+            }
+            isCompletedLegacy == true -> WorkExecutionStatus.COMPLETED
+            materialId != null -> WorkExecutionStatus.INCOMPLETE
+            else -> WorkExecutionStatus.PENDING
+        }
+
+    val isCompleted: Boolean
+        get() = status == WorkExecutionStatus.COMPLETED
+}
 
 /**
  * Рейтинг успеваемости
@@ -1027,6 +1126,18 @@ data class PeriodScheduleItemDTO(
     @SerializedName("date") val date: String = "",
     @SerializedName("type") val type: String = "workday", // "workday", "vacation", "holiday"
     @SerializedName("title") val title: String = ""
+)
+
+data class CorePeriodsScheduleWrapperDTO(
+    @SerializedName("periods") val periods: List<CorePeriodItemDTO>? = null
+)
+
+data class CorePeriodItemDTO(
+    @SerializedName("id") val id: Long? = null,
+    @SerializedName("name") val name: String? = null,
+    @SerializedName("begin_date") val beginDate: String? = null,
+    @SerializedName("end_date") val endDate: String? = null,
+    @SerializedName("is_vacation") val isVacation: Boolean? = false
 )
 
 data class VacationPeriodInfo(

@@ -13,11 +13,18 @@ import retrofit2.http.*
 import ru.mesh.expressive.data.model.*
 import java.util.concurrent.TimeUnit
 
+data class WorksSortingDTO(
+    @SerializedName("orderBy")
+    val orderBy: String = "publishedAt",
+    @SerializedName("direction")
+    val direction: String = "DESC"
+)
+
 data class WorksSearchRequest(
-    @SerializedName("profileId")
-    val profileId: String = "",
     @SerializedName("pagination")
     val pagination: PaginationDTO = PaginationDTO(),
+    @SerializedName("sorting")
+    val sorting: WorksSortingDTO? = null,
     @SerializedName("filters")
     val filters: WorksFiltersDTO = WorksFiltersDTO()
 )
@@ -31,7 +38,13 @@ data class PaginationDTO(
 
 data class WorksFiltersDTO(
     @SerializedName("states")
-    val states: List<String> = listOf("ACCESSIBLE")
+    val states: List<String> = listOf("ACCESSIBLE"),
+    @SerializedName("workTypeIds")
+    val workTypeIds: List<Int>? = listOf(0),
+    @SerializedName("parallelIds")
+    val parallelIds: List<Int>? = null,
+    @SerializedName("executionStatuses")
+    val executionStatuses: List<String>? = null
 )
 
 data class WorksSearchResponse(
@@ -480,7 +493,8 @@ interface MeshFamilyMobileApi {
         @Header("client-type") clientType: String = "diary-mobile",
         @Query("student_id") studentId: Long,
         @Query("from") from: String,
-        @Query("to") to: String
+        @Query("to") to: String,
+        @Header("Cache-Control") cacheControl: String? = null
     ): Response<MarksResponseDTO>
 
     @GET("marks/{markId}")
@@ -490,7 +504,7 @@ interface MeshFamilyMobileApi {
         @Header("x-mes-subsystem") subsystem: String = "familymp",
         @Header("client-type") clientType: String = "diary-mobile",
         @Path("markId") markId: Long,
-        @Query("student_id") studentId: Long
+        @Query("person_id") personId: String
     ): Response<DetailedMarkResponseDTO>
 
     @GET("subject_marks/short")
@@ -499,7 +513,8 @@ interface MeshFamilyMobileApi {
         @Header("Profile-Id") profileId: Long,
         @Header("x-mes-subsystem") subsystem: String = "familymp",
         @Header("client-type") clientType: String = "diary-mobile",
-        @Query("student_id") studentId: Long
+        @Query("student_id") studentId: Long,
+        @Header("Cache-Control") cacheControl: String? = null
     ): Response<SubjectMarksShortResponseDTO>
 
     @GET("periods_schedules")
@@ -535,6 +550,88 @@ interface MeshFamilyMobileApi {
         @Query("attachment_ids") attachmentIds: Long,
         @Query("type") lessonType: String = "lesson"
     ): Response<okhttp3.ResponseBody>
+
+    @GET("student-card")
+    suspend fun getStudentCard(
+        @Header("Authorization") token: String,
+        @Header("x-mes-subsystem") subsystem: String = "familypom",
+        @Header("client-type") clientType: String = "diary-mobile",
+        @Query("student_id") studentId: Long
+    ): Response<StudentCardDTO>
+
+    @POST("student-card/qr")
+    suspend fun createStudentCardQr(
+        @Header("Authorization") token: String,
+        @Header("x-mes-subsystem") subsystem: String = "familypom",
+        @Header("client-type") clientType: String = "diary-mobile",
+        @Query("student_id") studentId: Long
+    ): Response<StudentCardQrDTO>
+
+    @GET("final_marks/v2")
+    suspend fun getFinalMarksV2(
+        @Header("Authorization") token: String,
+        @Header("Profile-Id") profileId: Long,
+        @Header("x-mes-subsystem") subsystem: String = "familymp",
+        @Header("client-type") clientType: String = "diary-mobile",
+        @Query("student_id") studentId: Long
+    ): Response<com.google.gson.JsonElement>
+
+    @GET("attestation")
+    suspend fun getAttestation(
+        @Header("Authorization") token: String,
+        @Header("Profile-Id") profileId: Long,
+        @Header("x-mes-subsystem") subsystem: String = "familymp",
+        @Header("client-type") clientType: String = "diary-mobile",
+        @Query("student_id") studentId: Long
+    ): Response<com.google.gson.JsonElement>
+
+    @GET("schedule/short")
+    suspend fun getScheduleShort(
+        @Header("Authorization") token: String,
+        @Header("Profile-Id") profileId: Long,
+        @Header("x-mes-subsystem") subsystem: String = "familymp",
+        @Header("client-type") clientType: String = "diary-mobile",
+        @Query("student_id") studentId: Long,
+        @Query("dates") dates: String
+    ): Response<com.google.gson.JsonElement>
+
+    @GET("school_info")
+    suspend fun getSchoolInfo(
+        @Header("Authorization") token: String,
+        @Header("Profile-Id") profileId: Long,
+        @Header("x-mes-subsystem") subsystem: String = "familymp",
+        @Header("client-type") clientType: String = "diary-mobile",
+        @Query("student_id") studentId: Long,
+        @Query("school_id") schoolId: Long
+    ): Response<com.google.gson.JsonElement>
+
+    @GET("attendance/v2")
+    suspend fun getAttendanceV2(
+        @Header("Authorization") token: String,
+        @Header("Profile-Id") profileId: Long,
+        @Header("x-mes-subsystem") subsystem: String = "familymp",
+        @Header("client-type") clientType: String = "diary-mobile",
+        @Query("student_id") studentId: Long,
+        @Query("from") from: String,
+        @Query("to") to: String
+    ): Response<com.google.gson.JsonElement>
+
+    @GET("gia_applications")
+    suspend fun getGiaApplications(
+        @Header("Authorization") token: String,
+        @Header("Profile-Id") profileId: Long,
+        @Header("x-mes-subsystem") subsystem: String = "familymp",
+        @Header("client-type") clientType: String = "diary-mobile",
+        @Query("student_id") studentId: Long
+    ): Response<com.google.gson.JsonElement>
+
+    @GET("settings")
+    suspend fun getMobileSettings(
+        @Header("Authorization") token: String,
+        @Header("Profile-Id") profileId: Long,
+        @Header("x-mes-subsystem") subsystem: String = "familymp",
+        @Header("client-type") clientType: String = "diary-mobile"
+    ): Response<com.google.gson.JsonElement>
 }
 
 interface MeshEventCalendarApi {
@@ -550,6 +647,28 @@ interface MeshEventCalendarApi {
         @Query("end_date") endDate: String,
         @Query("expand") expand: String = "homework,materials,marks"
     ): Response<EventCalendarResponse>
+
+    @GET("api/events/{id}")
+    suspend fun getEventById(
+        @Header("Authorization") token: String,
+        @Header("Profile-Id") profileId: Long,
+        @Header("x-mes-subsystem") subsystem: String = "familymp",
+        @Header("client-type") clientType: String = "diary-mobile",
+        @Path("id") eventId: Long,
+        @Query("source") source: String? = null
+    ): Response<EventCalendarItemDTO>
+
+    @GET("api/events/schedule/pdf")
+    suspend fun getSchedulePdf(
+        @Header("Authorization") token: String,
+        @Header("Profile-Id") profileId: Long,
+        @Header("x-mes-subsystem") subsystem: String = "familymp",
+        @Query("begin_date") beginDate: String,
+        @Query("end_date") endDate: String,
+        @Query("source_types") sourceTypes: String? = null,
+        @Query("person_ids") personIds: String,
+        @Query("fio") fio: String? = null
+    ): Response<okhttp3.ResponseBody>
 }
 
 interface MeshRatingApi {
@@ -573,6 +692,26 @@ interface MeshRatingApi {
         @Query("beginDate") beginDate: String,
         @Query("endDate") endDate: String
     ): Response<RatingInfo>
+
+    @GET("rank/subjects")
+    suspend fun getSubjectsRank(
+        @Header("Authorization") token: String,
+        @Header("X-Mes-Subsystem") subsystem: String = "familymp",
+        @Header("client-type") clientType: String = "diary-mobile",
+        @Query("personId") personId: String,
+        @Query("beginDate") beginDate: String,
+        @Query("endDate") endDate: String
+    ): Response<com.google.gson.JsonElement>
+
+    @GET("rank/subjectsDynamics")
+    suspend fun getSubjectsDynamics(
+        @Header("Authorization") token: String,
+        @Header("X-Mes-Subsystem") subsystem: String = "familymp",
+        @Header("client-type") clientType: String = "diary-mobile",
+        @Query("personId") personId: String,
+        @Query("beginDate") beginDate: String,
+        @Query("endDate") endDate: String
+    ): Response<com.google.gson.JsonElement>
 }
 
 interface MeshGamificationApi {
@@ -602,6 +741,26 @@ interface MeshGamificationApi {
         @Path("profileId") gamificationProfileId: String,
         @Body request: WorksSearchRequest = WorksSearchRequest()
     ): Response<WorksSearchResponse>
+
+    @GET("profiles/{profileId}/works/{workId}")
+    suspend fun getWorkDetails(
+        @Header("Authorization") token: String,
+        @Header("Profile-id") profileId: Long,
+        @Header("X-Mes-Subsystem") subsystem: String = "familymp",
+        @Header("client-type") clientType: String = "diary-mobile",
+        @Path("profileId") gamificationProfileId: String,
+        @Path("workId") workId: String
+    ): Response<WorkItem>
+
+    @POST("profiles/{profileId}/works/{workId}")
+    suspend fun joinWork(
+        @Header("Authorization") token: String,
+        @Header("Profile-id") profileId: Long,
+        @Header("X-Mes-Subsystem") subsystem: String = "familymp",
+        @Header("client-type") clientType: String = "diary-mobile",
+        @Path("profileId") gamificationProfileId: String,
+        @Path("workId") workId: String
+    ): Response<Unit>
 
     @PATCH("profiles/{profileId}/works/{workId}/points")
     suspend fun updateWorkPoints(
@@ -673,6 +832,17 @@ interface MeshGamificationApi {
     ): Response<ProfileRewardsResponse>
 }
 
+interface MeshPartnerLaunchApi {
+    @GET("api/ej/partners/v1/homeworks/launch")
+    suspend fun launchPartnerHomework(
+        @Header("Authorization") token: String,
+        @Header("X-Mes-Subsystem") subsystem: String = "familymp",
+        @Header("client-type") clientType: String = "diary-mobile",
+        @Query("material_id") materialId: String,
+        @Query("work_id") workId: String? = null
+    ): Response<okhttp3.ResponseBody>
+}
+
 interface MeshMealsApi {
     @GET("clients/balance")
     suspend fun getBalance(
@@ -738,6 +908,46 @@ interface MeshMaterialsApi {
         @Header("x-mes-globalroleid") globalRoleId: String = "2",
         @Body body: AdditionalMaterialsRequest
     ): Response<AdditionalMaterialsResponse>
+
+    @POST("api/family/materials/v1/additional_materials/count")
+    suspend fun getAdditionalMaterialsCount(
+        @Header("Authorization") token: String,
+        @Header("Profile-Id") profileId: Long,
+        @Header("x-mes-subsystem") subsystem: String = "familymp",
+        @Header("client-type") clientType: String = "diary-mobile",
+        @Body body: AdditionalMaterialsRequest
+    ): Response<com.google.gson.JsonElement>
+
+    @GET("api/family/materials/v1/compilations")
+    suspend fun getCompilations(
+        @Header("Authorization") token: String,
+        @Header("x-mes-subsystem") subsystem: String = "familymp",
+        @Header("x-mes-globalroleid") globalRoleId: String = "1",
+        @Query("lesson_id") lessonId: Long,
+        @Query("student_profile_id") studentProfileId: Long,
+        @Query("date") date: String? = null,
+        @Query("class_level_ids") classLevelIds: String? = null,
+        @Query("subject_ids") subjectIds: String? = null
+    ): Response<CompilationsResponseDTO>
+
+    @GET("api/family/materials/v1/profeducation/compilations")
+    suspend fun getProfeducationCompilations(
+        @Header("Authorization") token: String,
+        @Header("x-mes-subsystem") subsystem: String = "familypom",
+        @Header("x-mes-globalroleid") globalRoleId: String = "32",
+        @Query("lesson_id") lessonId: Long,
+        @Query("student_profile_id") studentProfileId: Long,
+        @Query("date") date: String? = null,
+        @Query("class_level_ids") classLevelIds: String? = null,
+        @Query("subject_ids") subjectIds: String? = null
+    ): Response<CompilationsResponseDTO>
+
+    @GET("api/family/materials/v1/material_selections")
+    suspend fun getMaterialSelections(
+        @Header("Authorization") token: String,
+        @Header("x-mes-subsystem") subsystem: String = "familymp",
+        @Query("student_profile_id") studentProfileId: Long
+    ): Response<com.google.gson.JsonElement>
 }
 
 object MeshNetworkClient {
@@ -775,6 +985,14 @@ object MeshNetworkClient {
                     urlBuilder.encodedPath(encodedPath.replaceFirst("/api/eventcalendar/", "/api/profeducation/eventcalendar/"))
                     urlChanged = true
                 }
+                encodedPath.startsWith("/api/family/ispp/") -> {
+                    urlBuilder.encodedPath(encodedPath.replaceFirst("/api/family/ispp/", "/api/profeducation/family/ispp/"))
+                    urlChanged = true
+                }
+                encodedPath == "/api/family/materials/v1/compilations" -> {
+                    urlBuilder.encodedPath("/api/family/materials/v1/profeducation/compilations")
+                    urlChanged = true
+                }
             }
         }
 
@@ -795,6 +1013,25 @@ object MeshNetworkClient {
             }
         }
 
+        if (region.isCollege && request.header("X-Mes-RoleId") == null) {
+            reqBuilder.addHeader("X-Mes-RoleId", "32")
+            reqChanged = true
+        }
+
+        val authHeader = request.header("Authorization")
+        val isMapiEndpoint = url.encodedPath.startsWith("/api/family/mobile/")
+        val needsAuthToken = region.isCollege ||
+            (targetHost.endsWith("mos.ru") && (!isMapiEndpoint || region.isMoscowRegion)) ||
+            url.encodedPath.contains("/acl/")
+        if (needsAuthToken &&
+            authHeader != null &&
+            authHeader.startsWith("Bearer ", ignoreCase = true) &&
+            request.header("Auth-Token") == null
+        ) {
+            reqBuilder.addHeader("Auth-Token", authHeader.substring(7).trim())
+            reqChanged = true
+        }
+
         val newRequest = if (reqChanged) reqBuilder.build() else request
         chain.proceed(newRequest)
     }
@@ -805,7 +1042,7 @@ object MeshNetworkClient {
     private val authInterceptor = okhttp3.Interceptor { chain ->
         val request = chain.request()
         val response = chain.proceed(request)
-        if (!response.isSuccessful && RegionRegistry.currentRegion.rgn != RegionRegistry.REGION_MOSCOW) {
+        if (!response.isSuccessful) {
             val snippet = try {
                 response.peekBody(512).string().replace("\n", " ")
             } catch (_: Exception) { "" }
@@ -908,6 +1145,22 @@ object MeshNetworkClient {
             .create(MeshGamificationApi::class.java)
     }
 
+    private val noRedirectOkHttpClient: OkHttpClient by lazy {
+        okHttpClient.newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
+    }
+
+    val partnerLaunchApi: MeshPartnerLaunchApi by lazy {
+        Retrofit.Builder()
+            .baseUrl("https://school.mos.ru/")
+            .client(noRedirectOkHttpClient)
+            .addConverterFactory(GsonConverterFactory.create(gson))
+            .build()
+            .create(MeshPartnerLaunchApi::class.java)
+    }
+
     val ratingApi: MeshRatingApi by lazy {
         Retrofit.Builder()
             .baseUrl(BASE_RATING)
@@ -988,6 +1241,14 @@ object MeshNetworkClient {
             .build()
             .create(MeshUchebnikExamsApi::class.java)
     }
+
+    fun <T> createSchoolService(serviceClass: Class<T>): T =
+        Retrofit.Builder()
+            .baseUrl("https://school.mos.ru/")
+            .client(okHttpClient)
+            .addConverterFactory(GsonConverterFactory.create(gson))
+            .build()
+            .create(serviceClass)
 }
 
 interface MeshPortfolioApi {

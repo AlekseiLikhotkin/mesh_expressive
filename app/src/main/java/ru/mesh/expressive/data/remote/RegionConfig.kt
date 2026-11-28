@@ -21,16 +21,34 @@ data class RegionConfig(
     val providerType: ProviderType = ProviderType.MESH,
     val mesSubsystem: String = "familymp",
     val isCollege: Boolean = false,
-    val aliases: List<String> = emptyList()
+    val aliases: List<String> = emptyList(),
+    val alternateRgnCodes: List<Int> = emptyList(),
+    val fosSlug: String = "fgismobile",
+    val aupdRoleCookie: String = "",
+    val deeplinkScheme: String = "dnevnik-myschool",
+    val transportStopListLabel: String? = null,
+    val transportStopListUrl: String? = null
 ) {
     val isGosuslugiProvider: Boolean
         get() = providerType == ProviderType.GOSUSLUGI_MY_SCHOOL
+
+    val isMoscowRegion: Boolean
+        get() = rgn == RegionRegistry.REGION_MOSCOW || rgn == RegionRegistry.REGION_MOSCOW_COLLEGE
+
+    val isRegionalFgisMesh: Boolean
+        get() = providerType == ProviderType.MESH && !isMoscowRegion
+
+    val supportsMoscowExclusiveFeatures: Boolean
+        get() = isMoscowRegion && !isCollege
 
     val ejApiPrefix: String
         get() = if (isCollege) "api/profeducation" else "api/ej"
 
     val eventCalendarPrefix: String
         get() = if (isCollege) "api/profeducation/eventcalendar" else "api/eventcalendar"
+
+    val aliceHostPath: String
+        get() = if (isRegionalFgisMesh) "api/voice_helper/region/v1" else "api/alice/v1"
 
     val apiHost: String
         get() = apiSchoolUrl.toHttpUrlOrNull()?.host ?: "school.mos.ru"
@@ -55,7 +73,10 @@ object RegionRegistry {
         apiBaseUrl = "https://dnevnik.mos.ru",
         authBaseUrl = "https://school.mos.ru",
         usesMosRuOAuth = true,
-        aliases = listOf("мэш", "москва", "mos", "moscow")
+        aliases = listOf("мэш", "москва", "mos", "moscow"),
+        fosSlug = "familymp",
+        aupdRoleCookie = "7:1",
+        deeplinkScheme = "dnevnik-mes"
     )
 
     val MOSCOW_COLLEGE = RegionConfig(
@@ -68,7 +89,10 @@ object RegionRegistry {
         usesMosRuOAuth = true,
         mesSubsystem = "familypom",
         isCollege = true,
-        aliases = listOf("колледж", "колледж мэш", "мой колледж", "спо", "college", "profeducation", "diary-po", "москва")
+        aliases = listOf("колледж", "колледж мэш", "мой колледж", "спо", "college", "profeducation", "diary-po", "москва"),
+        fosSlug = "mp_college",
+        aupdRoleCookie = "59:32",
+        deeplinkScheme = "diary-po"
     )
 
     private fun gosuslugiRegion(
@@ -221,8 +245,10 @@ object RegionRegistry {
             name = "Тюменская область",
             shortName = "Тюмень",
             apiSchoolUrl = "https://myschool.72to.ru",
-            apiBaseUrl = "https://myschool.72to.ru",
-            aliases = listOf("тюмень", "тюменская", "72to")
+            apiBaseUrl = "https://education.72to.ru",
+            aliases = listOf("тюмень", "тюменская", "72to"),
+            transportStopListLabel = "Подробная информация доступна на сайте ОАО «ТТС»",
+            transportStopListUrl = "https://www.oao-tts.ru/ttshelp/getting/index.php"
         ),
         RegionConfig(
             rgn = 40,
@@ -246,7 +272,9 @@ object RegionRegistry {
             shortName = "ЯНАО",
             apiSchoolUrl = "https://school.yanao.ru",
             apiBaseUrl = "https://yanao.ru",
-            aliases = listOf("янао", "ямал", "ямало-ненецкий", "салехард", "yanao")
+            aliases = listOf("янао", "ямал", "ямало-ненецкий", "салехард", "yanao", "189"),
+            alternateRgnCodes = listOf(189),
+            fosSlug = "fgismobile_89"
         ),
         RegionConfig(
             rgn = 35,
@@ -280,7 +308,9 @@ object RegionRegistry {
             apiBaseUrl = "https://dnevnik.tvobr.ru",
             aliases = listOf("тверь", "тверская", "tvobr")
         )
-    ) + GOSUSLUGI_OTHER_REGIONS
+    ) + GOSUSLUGI_OTHER_REGIONS.map { cfg ->
+        if (cfg.rgn == 20) cfg.copy(alternateRgnCodes = listOf(195), fosSlug = "fgismobile_95") else cfg
+    }
 
     @Volatile
     var currentRegion: RegionConfig = MOSCOW
@@ -301,7 +331,7 @@ object RegionRegistry {
                 )
             }
         }
-        return PRESET_REGIONS.firstOrNull { it.rgn == rgn } ?: MOSCOW
+        return PRESET_REGIONS.firstOrNull { it.rgn == rgn || rgn in it.alternateRgnCodes } ?: MOSCOW
     }
 
     fun setActiveRegion(rgn: Int, customUrl: String? = null): RegionConfig {
@@ -323,12 +353,18 @@ object RegionRegistry {
     }
 
     fun rewriteUrl(url: String): String {
-        val target = currentRegion.apiSchoolUrl.trimEnd('/')
-        if (target == "https://school.mos.ru") return url
+        val targetSchool = currentRegion.apiSchoolUrl.trimEnd('/')
+        val targetBase = currentRegion.apiBaseUrl.trimEnd('/')
         return when {
-            url.startsWith("https://school.mos.ru") -> target + url.removePrefix("https://school.mos.ru")
-            url.startsWith("http://school.mos.ru") -> target + url.removePrefix("http://school.mos.ru")
-            url.startsWith("/") -> "$target$url"
+            targetSchool != "https://school.mos.ru" && url.startsWith("https://school.mos.ru") ->
+                targetSchool + url.removePrefix("https://school.mos.ru")
+            targetSchool != "https://school.mos.ru" && url.startsWith("http://school.mos.ru") ->
+                targetSchool + url.removePrefix("http://school.mos.ru")
+            targetBase != "https://dnevnik.mos.ru" && url.startsWith("https://dnevnik.mos.ru") ->
+                targetBase + url.removePrefix("https://dnevnik.mos.ru")
+            targetBase != "https://dnevnik.mos.ru" && url.startsWith("http://dnevnik.mos.ru") ->
+                targetBase + url.removePrefix("http://dnevnik.mos.ru")
+            url.startsWith("/") -> "$targetSchool$url"
             else -> url
         }
     }
