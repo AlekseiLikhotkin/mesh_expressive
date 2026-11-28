@@ -149,9 +149,7 @@ class GosuslugiAuthManager(
             val rawScope = "http://esia.gosuslugi.ru/usr_inf?mode=w%20http://esia.gosuslugi.ru/usr_sec?mode=w"
             val encodedRedirect = Uri.encode(REDIRECT_URI)
             val encodedInstanceId = Uri.encode(entToken)
-            val encodedPermissions = Uri.encode(
-                Base64.encodeToString(entToken.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-            )
+            // Как в com.esiasdk.android.domain.b.a (EXTRA_PERMISSIONS не передаётся): без access_type и permissions.
             val authUriString = "$AUTHORIZE_ENDPOINT?" +
                 "client_id=$CLIENT_ID" +
                 "&client_secret=${Uri.encode(signData.secret)}" +
@@ -162,9 +160,7 @@ class GosuslugiAuthManager(
                 "&timestamp=$encodedTimestamp" +
                 "&code_challenge=${Uri.encode(codeChallenge)}" +
                 "&code_challenge_method=S256" +
-                "&instanceId=$encodedInstanceId" +
-                "&access_type=offline" +
-                "&permissions=$encodedPermissions"
+                "&instanceId=$encodedInstanceId"
 
             Result.success(Uri.parse(authUriString))
         } catch (e: Exception) {
@@ -462,13 +458,13 @@ class GosuslugiAuthManager(
             persistent = EntTokenPersistent(deviceId = deviceId),
             rndId = UUID.randomUUID().toString(),
             phoneModel = Build.MODEL.ifBlank { "Android" },
-            osType = "Android",
+            osType = "android",
             osVersion = Build.VERSION.RELEASE ?: "14"
         )
         val json = gson.toJson(payload)
         return Base64.encodeToString(
             json.toByteArray(Charsets.UTF_8),
-            Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP
+            Base64.NO_WRAP
         )
     }
 
