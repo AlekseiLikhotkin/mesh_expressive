@@ -3187,7 +3187,8 @@ class MeshRepository(val sessionManager: SessionManager) {
 
                     val hasFileExtension = Regex("\\.(pdf|doc|docx|odt|xls|xlsx|ppt|pptx|png|jpg|jpeg|zip|rar|7z|txt)$", RegexOption.IGNORE_CASE).containsMatchIn(mat.title.orEmpty())
                     val hasFileLink = mat.urls?.any { it.type == "file_link" || it.url?.contains("/attachments/files/") == true } == true
-                    val isExplicitFile = type == "attachments" || type == "attachment" || type == "file" || hasFileLink || hasFileExtension
+                    val isExplicitTest = type in DIGITAL_TEST_MATERIAL_TYPES || type.contains("test") || typeName.contains("тест")
+                    val isExplicitFile = !isExplicitTest && (type == "attachments" || type == "attachment" || type == "file" || hasFileLink || hasFileExtension)
 
                     if (isExplicitFile) {
                         val directFileUrl = mat.urls?.find { it.type == "file_link" }?.url
@@ -3406,7 +3407,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                             val hasFileExtension = Regex("\\.(pdf|doc|docx|odt|xls|xlsx|ppt|pptx|png|jpg|jpeg|zip|rar|7z|txt)$", RegexOption.IGNORE_CASE)
                                 .containsMatchIn(dMat.title.orEmpty())
                             val hasFileLink = dMat.urls?.any { it.type == "file_link" || it.url?.contains("/attachments/files/") == true } == true
-                            val isExplicitFile = type == "attachments" || type == "attachment" || type == "file" || hasFileLink || hasFileExtension
+                            val isExplicitTest = type in DIGITAL_TEST_MATERIAL_TYPES || type.contains("test") || typeName.contains("тест")
+                            val isExplicitFile = !isExplicitTest && (type == "attachments" || type == "attachment" || type == "file" || hasFileLink || hasFileExtension)
 
                             if (isExplicitFile) {
                                 val directUrl = dMat.urls?.find { it.type == "file_link" }?.url
