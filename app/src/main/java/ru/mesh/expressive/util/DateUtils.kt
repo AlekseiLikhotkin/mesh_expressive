@@ -1,5 +1,6 @@
 package ru.mesh.expressive.util
 
+import ru.mesh.expressive.data.model.CorePeriodItemDTO
 import ru.mesh.expressive.data.model.PeriodScheduleItemDTO
 import ru.mesh.expressive.data.model.StudyPeriodOption
 import ru.mesh.expressive.data.model.SubjectSummary
@@ -58,8 +59,8 @@ object DateUtils {
     }
 
     /**
-     * Преобразует полную дату со временем в относительный формат с секундами:
-     * Например: "Позавчера, 1 сентября в 10:19:00"
+     * Преобразует полную дату со временем в относительный формат без секунд:
+     * Например: "Позавчера, 1 сентября в 10:19"
      */
     fun formatRelativeDateTime(isoDateTimeStr: String?): String {
         if (isoDateTimeStr.isNullOrBlank()) return ""
@@ -74,8 +75,7 @@ object DateUtils {
                 val timeSub = timePart.split(":")
                 val h = timeSub.getOrNull(0) ?: "00"
                 val m = timeSub.getOrNull(1) ?: "00"
-                val s = timeSub.getOrNull(2) ?: "00"
-                "$relativeDate в $h:$m:$s"
+                "$relativeDate в $h:$m"
             } else {
                 relativeDate
             }
@@ -110,21 +110,72 @@ object DateUtils {
         return if (month >= Calendar.AUGUST) year else year - 1
     }
 
+    private val paWordRegex = Regex("(^|\\s|\\()па(\\)|\\s|$)", RegexOption.IGNORE_CASE)
+    private val isoDateRegex = Regex("^\\d{4}-\\d{2}-\\d{2}$")
+    private val ruFullDateRegex = Regex("^\\d{2}\\.\\d{2}\\.\\d{4}$")
+    private val ruShortDateRegex = Regex("^\\d{1,2}\\.\\d{1,2}$")
+
     fun shortenPeriodTitle(title: String): String {
-        return title
+        val trimmed = title.trim()
+        if (trimmed.equals("Промежуточная аттестация", ignoreCase = true) ||
+            trimmed.equals("Промежуточная аттестация (ПА)", ignoreCase = true) ||
+            trimmed.equals("ПА", ignoreCase = true)
+        ) {
+            return "ПА"
+        }
+        return trimmed
+            .replace(" промежуточная аттестация", " ПА", ignoreCase = true)
+            .replace("Промежуточная аттестация", "ПА", ignoreCase = true)
+            .replace(" аттестационный период", " АП", ignoreCase = true)
+            .replace("Аттестационный период", "АП", ignoreCase = true)
             .replace(" четверть", " четв.", ignoreCase = true)
             .replace(" полугодие", " полуг.", ignoreCase = true)
             .replace(" семестр", " сем.", ignoreCase = true)
             .replace(" триместр", " трим.", ignoreCase = true)
             .replace(" модуль", " мод.", ignoreCase = true)
+            .replace(" период", " пер.", ignoreCase = true)
     }
 
-    private fun isRecognizedPeriodTitle(title: String): Boolean {
+    private fun isNonStudyScheduleTitle(title: String): Boolean {
+        return title.contains("каникул", ignoreCase = true) ||
+            title.contains("праздн", ignoreCase = true) ||
+            title.contains("выходн", ignoreCase = true)
+    }
+
+    internal fun isRecognizedPeriodTitle(title: String): Boolean {
+        if (title.isBlank() || isNonStudyScheduleTitle(title)) return false
         return title.contains("четверть", ignoreCase = true) ||
             title.contains("полугодие", ignoreCase = true) ||
             title.contains("семестр", ignoreCase = true) ||
             title.contains("триместр", ignoreCase = true) ||
-            title.contains("модуль", ignoreCase = true)
+            title.contains("модуль", ignoreCase = true) ||
+            title.contains("промежуточн", ignoreCase = true) ||
+            title.contains("аттестац", ignoreCase = true) ||
+            title.contains("период", ignoreCase = true) ||
+            paWordRegex.containsMatchIn(title)
+    }
+
+    internal fun normalizePeriodDate(rawDate: String?, academicStartYear: Int): String {
+        val clean = rawDate?.substringBefore("T")?.substringBefore(" ")?.trim().orEmpty()
+        if (clean.isBlank()) return ""
+        return when {
+            isoDateRegex.matches(clean) -> clean
+            ruFullDateRegex.matches(clean) -> {
+                val parts = clean.split(".")
+                "${parts[2]}-${parts[1]}-${parts[0]}"
+            }
+            ruShortDateRegex.matches(clean) -> {
+                val parts = clean.split(".")
+                val day = parts[0].padStart(2, '0')
+                val rawMonth = parts[1]
+                // При числовой сериализации на бэкенде "28.10" превращается в "28.1"
+                val month = if (rawMonth == "1") "10" else rawMonth.padStart(2, '0')
+                val monthInt = month.toIntOrNull() ?: 9
+                val year = if (monthInt >= 8) academicStartYear else academicStartYear + 1
+                "$year-$month-$day"
+            }
+            else -> ""
+        }
     }
 
     private fun buildFallbackPeriods(mode: String, startYear: Int, today: String): List<StudyPeriodOption> {
@@ -160,55 +211,164 @@ object DateUtils {
     private fun markCurrentPeriod(periods: List<StudyPeriodOption>, today: String): List<StudyPeriodOption> {
         if (periods.isEmpty()) return emptyList()
         val withCurrent = periods.map { p ->
-            val isCur = p.startDate.isNotBlank() && p.endDate.isNotBlank() && today in p.startDate..p.endDate
+            val isCur = isoDateRegex.matches(p.startDate) &&
+                isoDateRegex.matches(p.endDate) &&
+                today in p.startDate..p.endDate
             p.copy(isCurrent = isCur)
         }
         if (withCurrent.any { it.isCurrent }) return withCurrent
-        val nextOrLast = withCurrent.firstOrNull { it.startDate > today } ?: withCurrent.last()
-        return withCurrent.map { if (it.id == nextOrLast.id) it.copy(isCurrent = true) else it }
+
+        // Логика getClosestLearningPeriod из официального клиента МЭШ:
+        // на каникулах/между периодами выбираем период с минимальной |end_date - today|
+        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val todayMs = runCatching { sdf.parse(today)?.time }.getOrNull()
+        val closest = if (todayMs != null) {
+            withCurrent
+                .filter { isoDateRegex.matches(it.endDate) }
+                .minByOrNull { p ->
+                    val endMs = runCatching { sdf.parse(p.endDate)?.time }.getOrNull() ?: Long.MAX_VALUE
+                    kotlin.math.abs(endMs - todayMs)
+                }
+        } else null
+
+        val chosen = closest
+            ?: withCurrent.firstOrNull { isoDateRegex.matches(it.startDate) && it.startDate > today }
+            ?: withCurrent.lastOrNull { isoDateRegex.matches(it.startDate) }
+            ?: withCurrent.last()
+        return withCurrent.map { if (it.id == chosen.id) it.copy(isCurrent = true) else it }
     }
 
     /**
-     * Вычисляет список учебных периодов (четверти / триместры / полугодия / модули).
+     * Вычисляет список учебных периодов (четверти / триместры / полугодия / модули / ПА).
      * В режиме AUTO:
-     *  1) приоритетно берет аттестационные периоды из subjectSummaries.periods (/subject_marks/short);
-     *  2) если их нет — парсит periodsSchedules (/periods_schedules), включая полугодия и модули;
-     *  3) fallback по номеру класса (10-11 классы -> полугодия, остальные -> четверти).
+     *  1) приоритетно берет реальные учебные периоды школы из /core/family/v1/periods_schedules (!is_vacation);
+     *  2) если их нет — берет аттестационные периоды из subjectSummaries.periods (/subject_marks/short);
+     *  3) затем календарь periodsSchedules (/periods_schedules);
+     *  4) fallback по номеру класса (10-11 классы -> полугодия, остальные -> четверти).
      */
     fun resolveStudyPeriods(
         periodsSchedules: List<PeriodScheduleItemDTO>,
         subjectSummaries: List<SubjectSummary>,
         periodMode: String = "AUTO",
-        className: String = ""
+        className: String = "",
+        todayOverride: String? = null,
+        corePeriods: List<CorePeriodItemDTO> = emptyList()
     ): List<StudyPeriodOption> {
-        val today = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+        val today = todayOverride?.takeIf { isoDateRegex.matches(it) }
+            ?: SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
         val startYear = getAcademicStartYear()
 
-        if (periodMode != "AUTO") {
-            return buildFallbackPeriods(periodMode, startYear, today)
-        }
+        // 0. Реальные периоды школы из core/family/v1/periods_schedules (исключая каникулы)
+        val coreOptions = corePeriods
+            .filter { it.isVacation != true }
+            .mapNotNull { p ->
+                val title = (p.name as String?)?.trim().orEmpty()
+                if (title.isBlank() || isNonStudyScheduleTitle(title)) return@mapNotNull null
+                val start = normalizePeriodDate(p.beginDate as String?, startYear)
+                val end = normalizePeriodDate(p.endDate as String?, startYear)
+                StudyPeriodOption(
+                    id = p.id?.toString() ?: title,
+                    title = title,
+                    shortTitle = shortenPeriodTitle(title),
+                    startDate = start,
+                    endDate = end,
+                    isCurrent = false
+                )
+            }
+            .distinctBy { it.title }
+            .sortedBy { it.startDate.ifBlank { "9999-12-31" } }
 
         // 1. Аттестационные периоды напрямую из /subject_marks/short
         val fromSubjects = linkedMapOf<String, Pair<String, String>>()
+        val periodSubjectCounts = linkedMapOf<String, Int>()
         subjectSummaries.forEach { subj ->
+            val seenTitlesForSubj = hashSetOf<String>()
             subj.periods.orEmpty().forEach { p ->
                 val title = (p.title as String?)?.trim().orEmpty()
-                val start = (p.startDate as String?)?.substringBefore("T")?.trim().orEmpty()
-                val end = (p.endDate as String?)?.substringBefore("T")?.trim().orEmpty()
-                if (title.isNotBlank() && isRecognizedPeriodTitle(title) && start.isNotBlank() && end.isNotBlank()) {
+                val start = normalizePeriodDate(p.startDate as String?, startYear)
+                val end = normalizePeriodDate(p.endDate as String?, startYear)
+                val isValidPeriod = title.isNotBlank() &&
+                    !isNonStudyScheduleTitle(title) &&
+                    (isRecognizedPeriodTitle(title) || (start.isNotBlank() && end.isNotBlank()))
+                if (isValidPeriod) {
+                    if (seenTitlesForSubj.add(title)) {
+                        periodSubjectCounts[title] = (periodSubjectCounts[title] ?: 0) + 1
+                    }
                     val existing = fromSubjects[title]
                     if (existing == null) {
                         fromSubjects[title] = start to end
                     } else {
-                        val minStart = minOf(existing.first, start)
-                        val maxEnd = maxOf(existing.second, end)
+                        val minStart = when {
+                            existing.first.isBlank() -> start
+                            start.isBlank() -> existing.first
+                            else -> minOf(existing.first, start)
+                        }
+                        val maxEnd = when {
+                            existing.second.isBlank() -> end
+                            end.isBlank() -> existing.second
+                            else -> maxOf(existing.second, end)
+                        }
                         fromSubjects[title] = minStart to maxEnd
                     }
                 }
             }
         }
+
+        if (periodMode != "AUTO") {
+            val modeKeyword = when (periodMode) {
+                "QUARTERS" -> "четверт"
+                "TRIMESTERS" -> "триместр"
+                "SEMESTERS" -> "полугод"
+                else -> null
+            }
+            val matchingCore = if (modeKeyword != null) {
+                coreOptions.filter { it.title.lowercase().contains(modeKeyword) }
+            } else emptyList()
+            if (matchingCore.isNotEmpty()) {
+                return markCurrentPeriod(matchingCore, today)
+            }
+            val matchingReal = if (modeKeyword != null) {
+                fromSubjects.filterKeys { it.lowercase().contains(modeKeyword) }
+            } else emptyMap()
+            if (matchingReal.isNotEmpty()) {
+                val sorted = matchingReal.map { (title, range) ->
+                    StudyPeriodOption(
+                        id = title,
+                        title = title,
+                        shortTitle = shortenPeriodTitle(title),
+                        startDate = range.first,
+                        endDate = range.second,
+                        isCurrent = false
+                    )
+                }.sortedBy { it.startDate.ifBlank { "9999-12-31" } }
+                return markCurrentPeriod(sorted, today)
+            }
+            return buildFallbackPeriods(periodMode, startYear, today)
+        }
+
+        if (coreOptions.isNotEmpty()) {
+            return markCurrentPeriod(coreOptions, today)
+        }
+
         if (fromSubjects.isNotEmpty()) {
-            val sorted = fromSubjects.map { (title, range) ->
+            // Если школа отдаёт смешанные типы периодов (напр. часть предметов по четвертям, часть по триместрам),
+            // оставляем доминирующую систему (плюс ПА), чтобы в селекторе не слипались четверти и триместры.
+            val hasQuarters = fromSubjects.keys.any { it.lowercase().contains("четверт") }
+            val hasTrimesters = fromSubjects.keys.any { it.lowercase().contains("триместр") }
+            val filteredSubjects = if (hasQuarters && hasTrimesters) {
+                val quarterScore = fromSubjects.keys
+                    .filter { it.lowercase().contains("четверт") }
+                    .sumOf { periodSubjectCounts[it] ?: 1 }
+                val trimesterScore = fromSubjects.keys
+                    .filter { it.lowercase().contains("триместр") }
+                    .sumOf { periodSubjectCounts[it] ?: 1 }
+                val dropKeyword = if (trimesterScore >= quarterScore) "четверт" else "триместр"
+                fromSubjects.filterKeys { !it.lowercase().contains(dropKeyword) }
+            } else {
+                fromSubjects
+            }
+
+            val sorted = filteredSubjects.map { (title, range) ->
                 StudyPeriodOption(
                     id = title,
                     title = title,
@@ -217,7 +377,7 @@ object DateUtils {
                     endDate = range.second,
                     isCurrent = false
                 )
-            }.sortedBy { it.startDate }
+            }.sortedBy { it.startDate.ifBlank { "9999-12-31" } }
             return markCurrentPeriod(sorted, today)
         }
 
@@ -225,7 +385,7 @@ object DateUtils {
         val groups = mutableMapOf<String, MutableList<String>>()
         periodsSchedules.forEach { item ->
             val t = (item.title as String?)?.trim().orEmpty()
-            val d = (item.date as String?)?.substringBefore("T")?.trim().orEmpty()
+            val d = normalizePeriodDate(item.date as String?, startYear)
             if (isRecognizedPeriodTitle(t) && d.isNotBlank()) {
                 groups.getOrPut(t) { mutableListOf() }.add(d)
             }
@@ -242,7 +402,7 @@ object DateUtils {
                     endDate = end,
                     isCurrent = false
                 )
-            }.sortedBy { it.startDate }
+            }.sortedBy { it.startDate.ifBlank { "9999-12-31" } }
             return markCurrentPeriod(sorted, today)
         }
 

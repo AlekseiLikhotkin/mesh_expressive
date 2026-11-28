@@ -51,6 +51,14 @@ class SessionManager(context: Context) {
         get() = prefs.getString("oauth_client_secret", null)
         set(value) = prefs.edit().putString("oauth_client_secret", value).apply()
 
+    var oauthClientIdPo: String?
+        get() = prefs.getString("oauth_client_id_po", null)
+        set(value) = prefs.edit().putString("oauth_client_id_po", value).apply()
+
+    var oauthClientSecretPo: String?
+        get() = prefs.getString("oauth_client_secret_po", null)
+        set(value) = prefs.edit().putString("oauth_client_secret_po", value).apply()
+
     var oauthCodeVerifier: String?
         get() = prefs.getString("oauth_code_verifier", null)
         set(value) = prefs.edit().putString("oauth_code_verifier", value).apply()
@@ -107,6 +115,18 @@ class SessionManager(context: Context) {
         get() = prefs.getString("epgu_client_secret", null)
         set(value) = prefs.edit().putString("epgu_client_secret", value).apply()
 
+    var epguRole: String?
+        get() = prefs.getString("epgu_role", null)
+        set(value) = prefs.edit().putString("epgu_role", value).apply()
+
+    var epguMdmId: String?
+        get() = prefs.getString("epgu_mdm_id", null)
+        set(value) = prefs.edit().putString("epgu_mdm_id", value).apply()
+
+    var epguIsCollege: Boolean
+        get() = prefs.getBoolean("epgu_is_college", false)
+        set(value) = prefs.edit().putBoolean("epgu_is_college", value).apply()
+
     var personId: Long
         get() = prefs.getLong("person_id", 0L)
         set(value) = prefs.edit().putLong("person_id", value).apply()
@@ -145,6 +165,10 @@ class SessionManager(context: Context) {
     var isCompactSchedule: Boolean
         get() = prefs.getBoolean("is_compact_schedule", false)
         set(value) = prefs.edit().putBoolean("is_compact_schedule", value).apply()
+
+    var hideExtraActivities: Boolean
+        get() = prefs.getBoolean("hide_extra_activities", false)
+        set(value) = prefs.edit().putBoolean("hide_extra_activities", value).apply()
 
     var showWeightedGpa: Boolean
         get() = prefs.getBoolean("show_weighted_gpa", true)
@@ -390,6 +414,10 @@ class SessionManager(context: Context) {
         get() = getJson("cached_periods_schedules")
         set(value) = saveJson("cached_periods_schedules", value)
 
+    var cachedCorePeriods: List<CorePeriodItemDTO>?
+        get() = getJson("cached_core_periods")
+        set(value) = saveJson("cached_core_periods", value)
+
     var cachedPortfolioAchievements: List<PortfolioAchievementItem>?
         get() = getJson("cached_portfolio_achievements")
         set(value) = saveJson("cached_portfolio_achievements", value)
@@ -501,6 +529,9 @@ class SessionManager(context: Context) {
             .remove("epgu_student_id")
             .remove("epgu_time_marker")
             .remove("epgu_client_secret")
+            .remove("epgu_role")
+            .remove("epgu_mdm_id")
+            .remove("epgu_is_college")
             .apply()
         clearCache()
     }
@@ -510,6 +541,7 @@ class SessionManager(context: Context) {
             .remove("cached_profile")
             .remove("cached_schedule_today")
             .remove("cached_schedule_tomorrow")
+            .remove("cached_week_schedule")
             .remove("cached_homework_list")
             .remove("cached_subject_summaries")
             .remove("cached_gamification_profile")
@@ -520,7 +552,22 @@ class SessionManager(context: Context) {
             .remove("cached_profile_rewards")
             .remove("cached_meals_balance")
             .remove("cached_rating_info")
+            .remove("cached_academic_ranks")
             .remove("cached_attendance")
+            .remove("cached_periods_schedules")
+            .remove("cached_core_periods")
+            .remove("cached_portfolio_achievements")
+            .remove("cached_portfolio_diagnostics")
+            .remove("cached_gov_exams")
+            .remove("cached_ege_oge_exams")
+            .remove("marks_notify_seen_ids")
+            .remove("marks_notify_baseline_init")
+            .remove("marks_notify_last_expiring_date")
+            .remove("marks_notify_last_birthday_date")
+            .remove("has_server_rounding_limits")
+            .remove("server_rounding_limit_3")
+            .remove("server_rounding_limit_4")
+            .remove("server_rounding_limit_5")
             .apply()
     }
 

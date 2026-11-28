@@ -58,6 +58,9 @@ class MeshMainViewModel(
     private val _isCompactSchedule = MutableStateFlow(sessionManager.isCompactSchedule)
     val isCompactSchedule: StateFlow<Boolean> = _isCompactSchedule.asStateFlow()
 
+    private val _hideExtraActivities = MutableStateFlow(sessionManager.hideExtraActivities)
+    val hideExtraActivities: StateFlow<Boolean> = _hideExtraActivities.asStateFlow()
+
     private val _showWeightedGpa = MutableStateFlow(sessionManager.showWeightedGpa)
     val showWeightedGpa: StateFlow<Boolean> = _showWeightedGpa.asStateFlow()
 
@@ -215,6 +218,7 @@ class MeshMainViewModel(
     val mealsBalance: StateFlow<MealsBalance> = repository.mealsBalance
     val attendance: StateFlow<AttendanceSummary> = repository.attendance
     val periodsSchedules: StateFlow<List<PeriodScheduleItemDTO>> = repository.periodsSchedules
+    val corePeriods: StateFlow<List<CorePeriodItemDTO>> = repository.corePeriods
     val vacationPeriods: StateFlow<List<VacationPeriodInfo>> = repository.vacationPeriods
     val upcomingVacation: StateFlow<VacationPeriodInfo?> = repository.upcomingVacation
     val portfolioAchievements: StateFlow<List<PortfolioAchievementItem>> = repository.portfolioAchievements
@@ -678,6 +682,11 @@ class MeshMainViewModel(
         _isCompactSchedule.value = enabled
     }
 
+    fun toggleHideExtraActivities(enabled: Boolean) {
+        sessionManager.hideExtraActivities = enabled
+        _hideExtraActivities.value = enabled
+    }
+
     fun toggleShowWeightedGpa(enabled: Boolean) {
         sessionManager.showWeightedGpa = enabled
         _showWeightedGpa.value = enabled
@@ -824,11 +833,11 @@ class MeshMainViewModel(
         }
     }
 
-    fun refreshData() {
+    fun refreshData(force: Boolean = true) {
         viewModelScope.launch {
             _isRefreshing.value = true
             try {
-                repository.fetchRemoteData()
+                repository.fetchRemoteData(forceRefresh = force)
             } catch (_: Exception) {
             } finally {
                 _isRefreshing.value = false
@@ -1071,23 +1080,48 @@ class MeshMainViewModel(
         } else null
         val lessonId = directLessonId?.takeIf { it > 0L } ?: fallbackLessonId
 
-        if (lessonId != null && lessonId > 0 && (homework.teacherFiles.isEmpty() || homework.testMaterials.isEmpty())) {
+        val needsMaterialsFetch = homework.teacherFiles.isEmpty() || homework.testMaterials.isEmpty()
+        val hasMaterialRefs = !homework.materialRefs.isNullOrEmpty() || homework.hasDigitalTest
+        if (needsMaterialsFetch && ((lessonId != null && lessonId > 0) || hasMaterialRefs)) {
             viewModelScope.launch {
                 try {
-                    val detailed = repository.fetchLessonDetails(lessonId)
-                    if (detailed != null && (detailed.fileMaterials.isNotEmpty() || detailed.testMaterials.isNotEmpty())) {
+                    var resolvedFiles = homework.teacherFiles
+                    var resolvedTests = homework.testMaterials
+
+                    if (lessonId != null && lessonId > 0) {
+                        val detailed = repository.fetchLessonDetails(lessonId)
+                        if (detailed != null) {
+                            if (detailed.fileMaterials.isNotEmpty()) resolvedFiles = detailed.fileMaterials
+                            if (detailed.testMaterials.isNotEmpty()) resolvedTests = detailed.testMaterials
+                        }
+                    }
+
+                    if (resolvedTests.isEmpty() && !homework.materialRefs.isNullOrEmpty()) {
+                        val (hwFiles, hwTests) = repository.fetchHomeworkMaterials(homework)
+                        if (resolvedFiles.isEmpty() && hwFiles.isNotEmpty()) resolvedFiles = hwFiles
+                        if (hwTests.isNotEmpty()) resolvedTests = hwTests
+                    }
+
+                    if (resolvedFiles.isNotEmpty() || resolvedTests.isNotEmpty()) {
+                        val firstTestUrl = resolvedTests.firstOrNull { !it.url.isNullOrBlank() }?.url
+                        repository.updateHomeworkWithMaterials(
+                            homeworkId = homework.id,
+                            lessonId = lessonId,
+                            fileMaterials = resolvedFiles,
+                            testMaterials = resolvedTests,
+                            digitalTestUrl = firstTestUrl
+                        )
                         val current = _selectedHomeworkForDetails.value
                         if (current?.id == homework.id) {
-                            val mergedTests = detailed.testMaterials.ifEmpty { current.testMaterials }
-                            val mergedFiles = detailed.fileMaterials.ifEmpty { current.teacherFiles }
-                            val firstTestUrl = mergedTests.firstOrNull { !it.url.isNullOrBlank() }?.url
+                            val mergedTests = resolvedTests.ifEmpty { current.testMaterials }
+                            val mergedFiles = resolvedFiles.ifEmpty { current.teacherFiles }
                             _selectedHomeworkForDetails.value = current.copy(
-                                lessonId = lessonId,
+                                lessonId = current.lessonId ?: lessonId,
                                 teacherFiles = mergedFiles,
                                 testMaterials = mergedTests,
                                 hasDigitalTest = current.hasDigitalTest || mergedTests.isNotEmpty(),
                                 digitalTestUrl = current.digitalTestUrl ?: firstTestUrl,
-                                materialsCount = mergedFiles.size + mergedTests.size
+                                materialsCount = maxOf(current.materialsCount, mergedFiles.size + mergedTests.size)
                             )
                         }
                     }
@@ -1141,7 +1175,13 @@ class MeshMainViewModel(
     private val _activeTestExecutionTitle = MutableStateFlow<String?>(null)
     val activeTestExecutionTitle: StateFlow<String?> = _activeTestExecutionTitle.asStateFlow()
 
+    private val _busyWorkId = MutableStateFlow<String?>(null)
+    val busyWorkId: StateFlow<String?> = _busyWorkId.asStateFlow()
+
+    private var isGamificationWorkWebView = false
+
     fun openTestExecution(url: String, title: String = "Тестовое задание") {
+        isGamificationWorkWebView = false
         _activeTestExecutionTitle.value = title
         viewModelScope.launch {
             val resolvedUrl = repository.resolveTestLaunchUrl(url)
@@ -1149,9 +1189,46 @@ class MeshMainViewModel(
         }
     }
 
+    fun startGamificationWork(work: WorkItem, onError: (String) -> Unit) {
+        if (_busyWorkId.value != null) return
+        viewModelScope.launch {
+            _busyWorkId.value = work.id
+            val result = repository.launchGamificationWork(work)
+            _busyWorkId.value = null
+            result.onSuccess { url ->
+                isGamificationWorkWebView = true
+                _activeTestExecutionTitle.value = work.title.ifBlank { "Задание за звезды" }
+                _activeTestExecutionUrl.value = url
+            }.onFailure { err ->
+                onError(err.message ?: "Не удалось открыть задание. Попробуй позже")
+            }
+        }
+    }
+
+    fun claimGamificationWorkPoints(work: WorkItem, onResult: (Boolean, String) -> Unit) {
+        if (_busyWorkId.value != null) return
+        viewModelScope.launch {
+            _busyWorkId.value = work.id
+            val result = repository.claimWorkPoints(work)
+            _busyWorkId.value = null
+            result.onSuccess { stars ->
+                onResult(true, "Звезды начислены (+$stars)")
+            }.onFailure { err ->
+                onResult(false, err.message ?: "Не удалось начислить звезды. Попробуй позже")
+            }
+        }
+    }
+
     fun closeTestExecution() {
+        val shouldRefreshWorks = isGamificationWorkWebView
+        isGamificationWorkWebView = false
         _activeTestExecutionUrl.value = null
         _activeTestExecutionTitle.value = null
+        if (shouldRefreshWorks) {
+            viewModelScope.launch {
+                repository.refreshGamificationWorks()
+            }
+        }
     }
 
     private val _isDownloadingFile = MutableStateFlow(false)
