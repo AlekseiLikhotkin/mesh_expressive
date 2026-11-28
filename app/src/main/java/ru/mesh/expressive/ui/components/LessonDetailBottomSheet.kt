@@ -58,7 +58,7 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
     val photoPickerLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         contract = androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
     ) { uri ->
-        val lessonId = selectedLesson?.id?.toLongOrNull()
+        val lessonId = selectedLesson?.id?.replace("ev_", "")?.substringBefore("_")?.toLongOrNull()
         android.util.Log.d("MeshWorkPhoto", "PhotoPicker result: uri=$uri lessonId=$lessonId")
         if (uri != null && lessonId != null) {
             viewModel.uploadLessonWorkPhoto(lessonId, uri, context)
@@ -68,7 +68,7 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
     val cameraLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         contract = androidx.activity.result.contract.ActivityResultContracts.TakePicture()
     ) { success ->
-        val lessonId = selectedLesson?.id?.toLongOrNull()
+        val lessonId = selectedLesson?.id?.replace("ev_", "")?.substringBefore("_")?.toLongOrNull()
         val uri = pendingCameraUriStr?.let { Uri.parse(it) }
         android.util.Log.d("MeshWorkPhoto", "TakePicture result: success=$success uri=$uri lessonId=$lessonId")
         if (success && uri != null && lessonId != null) {
@@ -175,9 +175,40 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                         val hasTime = lesson.startTime.isNotBlank() && lesson.endTime.isNotBlank()
                         val hasRoom = lesson.room.isNotBlank()
                         val hasTeacher = lesson.teacherName.isNotBlank() && lesson.teacherName != "Учитель"
-                        if (hasTime || hasRoom || hasTeacher) {
+                        val isControlWork = lesson.isControlWork ||
+                            lesson.lessonFormName?.contains("Контрольн", ignoreCase = true) == true
+                        if (hasTime || hasRoom || hasTeacher || isControlWork) {
                             Spacer(modifier = Modifier.height(12.dp))
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (isControlWork) {
+                                    item {
+                                        val badgeText = lesson.lessonFormName?.takeIf { it.isNotBlank() }
+                                            ?: "Контрольная работа"
+                                        Surface(
+                                            shape = PillShape,
+                                            color = MaterialTheme.colorScheme.errorContainer
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.Assignment,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(14.dp),
+                                                    tint = MaterialTheme.colorScheme.onErrorContainer
+                                                )
+                                                Text(
+                                                    text = badgeText,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                                 if (hasTime) {
                                     item {
                                         Surface(
@@ -442,7 +473,9 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                             }
                         }
 
-                        val uploadedForLesson = uploadedWorkPhotosMap[lesson.id.toLongOrNull()].orEmpty()
+                        val uploadedForLesson = uploadedWorkPhotosMap[
+                            lesson.id.replace("ev_", "").substringBefore("_").toLongOrNull()
+                        ].orEmpty()
                         if (uploadedForLesson.isNotEmpty()) {
                             Spacer(modifier = Modifier.height(8.dp))
                             uploadedForLesson.forEach { fileName ->
@@ -536,7 +569,7 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                             ExpressiveIconButton(
                                 tooltipText = "Ломанный файл",
                                 onClick = {
-                                    val lessonId = lesson.id.toLongOrNull()
+                                    val lessonId = lesson.id.replace("ev_", "").substringBefore("_").toLongOrNull()
                                     if (lessonId != null) {
                                         val brokenUri = ru.mesh.expressive.util.FakeCameraJpegGenerator
                                             .createBrokenCameraJpegUri(context)

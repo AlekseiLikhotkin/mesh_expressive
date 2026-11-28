@@ -90,6 +90,9 @@ class MeshMainViewModel(
     private val _isAutoUpdatesAndCounterEnabled = MutableStateFlow(sessionManager.isAutoUpdatesAndCounterEnabled)
     val isAutoUpdatesAndCounterEnabled: StateFlow<Boolean> = _isAutoUpdatesAndCounterEnabled.asStateFlow()
 
+    private val _bypassVpnForNetwork = MutableStateFlow(sessionManager.bypassVpnForNetwork)
+    val bypassVpnForNetwork: StateFlow<Boolean> = _bypassVpnForNetwork.asStateFlow()
+
     private val _availableUpdate = MutableStateFlow<GitHubReleaseInfo?>(null)
     val availableUpdate: StateFlow<GitHubReleaseInfo?> = _availableUpdate.asStateFlow()
 
@@ -554,6 +557,16 @@ class MeshMainViewModel(
         }
     }
 
+    fun toggleBypassVpn(context: android.content.Context, enabled: Boolean) {
+        sessionManager.bypassVpnForNetwork = enabled
+        _bypassVpnForNetwork.value = enabled
+        if (enabled) {
+            ru.mesh.expressive.MeshApplication.bindPhysicalNetwork(context.applicationContext)
+        } else {
+            ru.mesh.expressive.MeshApplication.unbindPhysicalNetwork(context.applicationContext)
+        }
+    }
+
     fun checkForUpdatesManual(onResult: (Boolean, String) -> Unit = { _, _ -> }) {
         if (_isCheckingUpdate.value) return
         _isCheckingUpdate.value = true
@@ -822,6 +835,9 @@ class MeshMainViewModel(
     }
 
     fun saveAuthToken(token: String) {
+        if (sessionManager.authToken != token) {
+            sessionManager.clearSessionIdentity(clearProfileId = true)
+        }
         sessionManager.authToken = token
         _currentTab.value = MainTab.DASHBOARD
         viewModelScope.launch {

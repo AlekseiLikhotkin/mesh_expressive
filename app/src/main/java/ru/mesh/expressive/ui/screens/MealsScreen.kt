@@ -17,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -26,6 +27,7 @@ import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
 @Composable
 fun MealsScreen(viewModel: MeshMainViewModel) {
     val meals by viewModel.mealsBalance.collectAsState()
+    val uriHandler = LocalUriHandler.current
 
     LazyColumn(
         modifier = Modifier
@@ -94,7 +96,11 @@ fun MealsScreen(viewModel: MeshMainViewModel) {
                     Spacer(modifier = Modifier.height(14.dp))
 
                     Button(
-                        onClick = { /* Open MosPay TopUp */ },
+                        onClick = {
+                            uriHandler.openUri(
+                                "https://pay.mos.ru/mospaynew/newportal/catalog?category=115428561900&page=1&service=115428584530"
+                            )
+                        },
                         modifier = Modifier.fillMaxWidth(),
                         shape = PillShape,
                         colors = ButtonDefaults.buttonColors(

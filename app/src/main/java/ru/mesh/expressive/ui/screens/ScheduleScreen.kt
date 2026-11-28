@@ -460,6 +460,8 @@ fun DetailedLessonCard(
     isCompact: Boolean = false,
     onClick: (() -> Unit)? = null
 ) {
+    val isControlWork = lesson.isControlWork ||
+        lesson.lessonFormName?.contains("Контрольн", ignoreCase = true) == true
     if (isCompact) {
         val compactShape = RoundedCornerShape(14.dp)
         val compactColor = if (lesson.isOngoing)
@@ -524,7 +526,25 @@ fun DetailedLessonCard(
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
-                            )
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (isControlWork) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = MaterialTheme.colorScheme.errorContainer
+                            ) {
+                                Text(
+                                    text = "КР",
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                            }
+                        }
                     }
 
                     val hasMark = lesson.mark != null || lesson.isPoint || !lesson.rawMark.isNullOrBlank()
@@ -647,8 +667,29 @@ fun DetailedLessonCard(
                         text = lesson.subject,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
+                    if (isControlWork) {
+                        val badgeText = lesson.lessonFormName?.takeIf { it.isNotBlank() } ?: "КР"
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Surface(
+                            shape = PillShape,
+                            color = MaterialTheme.colorScheme.errorContainer
+                        ) {
+                            Text(
+                                text = badgeText,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                     if (lesson.isOngoing) {
                         Spacer(modifier = Modifier.width(8.dp))
                         Surface(

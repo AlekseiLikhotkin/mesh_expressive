@@ -73,6 +73,7 @@ fun SettingsScreen(
     val hapticFeedbackEnabled by viewModel.hapticFeedbackEnabled.collectAsState()
     val hideCompletedHomework by viewModel.hideCompletedHomework.collectAsState()
     val isAutoUpdatesAndCounterEnabled by viewModel.isAutoUpdatesAndCounterEnabled.collectAsState()
+    val bypassVpnForNetwork by viewModel.bypassVpnForNetwork.collectAsState()
     val isCheckingUpdate by viewModel.isCheckingUpdate.collectAsState()
     val notifyConfig by viewModel.marksNotifyConfig.collectAsState()
 
@@ -853,9 +854,18 @@ fun SettingsScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 SettingsSectionHeader("Система")
+                ExpressiveSegmentedCard(index = 0, count = 4) {
+                    SettingsToggleRow(
+                        icon = Icons.Default.VpnLock,
+                        title = "Обход VPN для МЭШ",
+                        subtitle = "Пускать запросы напрямую, чтобы МЭШ и Госуслуги работали при включённом VPN",
+                        isChecked = bypassVpnForNetwork,
+                        onCheckedChange = { viewModel.toggleBypassVpn(context, it) }
+                    )
+                }
                 ExpressiveSegmentedCard(
-                    index = 0,
-                    count = 3,
+                    index = 1,
+                    count = 4,
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                 ) {
                     Row(
@@ -909,8 +919,8 @@ fun SettingsScreen(
                     }
                 }
                 ExpressiveSegmentedCard(
-                    index = 1,
-                    count = 3,
+                    index = 2,
+                    count = 4,
                     containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.25f)
                 ) {
                     Row(
@@ -964,8 +974,8 @@ fun SettingsScreen(
                     }
                 }
                 ExpressiveSegmentedCard(
-                    index = 2,
-                    count = 3,
+                    index = 3,
+                    count = 4,
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
                 ) {
                     Text(

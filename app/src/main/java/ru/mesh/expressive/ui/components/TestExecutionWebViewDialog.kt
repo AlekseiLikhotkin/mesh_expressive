@@ -82,49 +82,212 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                                 val wv = webViewRef ?: return@ExpressiveIconButton
                                 val js = """
                                     (function() {
+                                        function stripHtml(raw) {
+                                            if (raw === null || raw === undefined) return '';
+                                            var str = String(raw);
+                                            if (!str) return '';
+                                            var div = document.createElement('div');
+                                            div.innerHTML = str;
+                                            var imgs = div.querySelectorAll('img');
+                                            for (var i = 0; i < imgs.length; i++) {
+                                                var alt = imgs[i].getAttribute('alt') || imgs[i].getAttribute('data-tex') || imgs[i].getAttribute('data-latex') || '';
+                                                if (alt) {
+                                                    imgs[i].replaceWith(document.createTextNode(' ' + alt + ' '));
+                                                }
+                                            }
+                                            var text = (div.innerText || div.textContent || '').replace(/\s+/g, ' ').trim();
+                                            return text;
+                                        }
+
+                                        function extractQuestionText(task) {
+                                            var parts = [];
+                                            if (Array.isArray(task.question_elements)) {
+                                                for (var i = 0; i < task.question_elements.length; i++) {
+                                                    var el = task.question_elements[i];
+                                                    if (!el) continue;
+                                                    var candidate = el.text || el.html || el.content || el.value || '';
+                                                    var cleaned = stripHtml(candidate);
+                                                    if (cleaned) parts.push(cleaned);
+                                                    var formula = el.tex || el.latex || el.formula || el.alt || '';
+                                                    if (formula) {
+                                                        var cleanedFormula = stripHtml(formula);
+                                                        if (cleanedFormula && parts.indexOf(cleanedFormula) === -1) {
+                                                            parts.push(cleanedFormula);
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            if (parts.length === 0) {
+                                                var fallbackText = stripHtml(task.text || task.question || task.description || '');
+                                                if (fallbackText) parts.push(fallbackText);
+                                            }
+                                            return parts.join('\n').trim();
+                                        }
+
+                                        function extractOptions(answer) {
+                                            if (!answer || typeof answer !== 'object') return null;
+                                            var rawOpts = answer.options || answer.variants || answer.answers || answer.items;
+                                            if (!Array.isArray(rawOpts) || rawOpts.length === 0) return null;
+                                            var result = [];
+                                            for (var i = 0; i < rawOpts.length; i++) {
+                                                var opt = rawOpts[i];
+                                                if (opt === null || opt === undefined) continue;
+                                                if (typeof opt === 'string' || typeof opt === 'number') {
+                                                    var txt = stripHtml(opt);
+                                                    if (txt) result.push(txt);
+                                                } else if (typeof opt === 'object') {
+                                                    var optText = stripHtml(opt.text || opt.label || opt.title || opt.value || opt.content || opt.name || '');
+                                                    if (opt.id !== undefined && opt.id !== null) {
+                                                        result.push({ id: opt.id, text: optText });
+                                                    } else if (optText) {
+                                                        result.push(optText);
+                                                    }
+                                                }
+                                            }
+                                            return result.length > 0 ? result : null;
+                                        }
+
+                                        function findReduxStore() {
+                                            var root = document.getElementById('app') || document.getElementById('root');
+                                            if (!root) return null;
+                                            var keys = Object.keys(root);
+                                            var startFiber = null;
+                                            for (var i = 0; i < keys.length; i++) {
+                                                if (keys[i].indexOf('__reactContainer$') === 0 || keys[i].indexOf('__reactFiber$') === 0 || keys[i].indexOf('__reactInternalInstance$') === 0) {
+                                                    startFiber = root[keys[i]];
+                                                    break;
+                                                }
+                                            }
+                                            if (!startFiber) return null;
+                                            if (startFiber.current && !startFiber.child) {
+                                                startFiber = startFiber.current;
+                                            }
+                                            var queue = [startFiber];
+                                            var visited = 0;
+                                            while (queue.length > 0 && visited < 5000) {
+                                                var node = queue.shift();
+                                                visited++;
+                                                if (!node) continue;
+                                                var mp = node.memoizedProps;
+                                                if (mp) {
+                                                    if (mp.store && typeof mp.store.getState === 'function') return mp.store;
+                                                    if (mp.value && mp.value.store && typeof mp.value.store.getState === 'function') return mp.value.store;
+                                                }
+                                                var sn = node.stateNode;
+                                                if (sn && sn.store && typeof sn.store.getState === 'function') return sn.store;
+                                                if (node.child) queue.push(node.child);
+                                                if (node.sibling) queue.push(node.sibling);
+                                            }
+                                            return null;
+                                        }
+
                                         var tasks = [];
-                                        var selectors = [
-                                            '[data-testid*="question"]',
-                                            '[class*="question"]',
-                                            '[class*="Question"]',
-                                            '[class*="task-item"]',
-                                            '[class*="TaskItem"]'
-                                        ];
-                                        var nodes = [];
-                                        for (var i = 0; i < selectors.length; i++) {
-                                            var found = document.querySelectorAll(selectors[i]);
-                                            if (found && found.length > 0) {
-                                                nodes = Array.from(found);
-                                                break;
+                                        var source = 'none';
+                                        var store = findReduxStore();
+                                        if (store) {
+                                            try {
+                                                var state = store.getState();
+                                                var groups = state && state.PLAYER && state.PLAYER.challengeCurrentAttempt && state.PLAYER.challengeCurrentAttempt.groups;
+                                                if (Array.isArray(groups) && groups.length > 0) {
+                                                    var allTasks = [];
+                                                    for (var gIdx = 0; gIdx < groups.length; gIdx++) {
+                                                        var g = groups[gIdx];
+                                                        if (g && Array.isArray(g.tasks)) {
+                                                            for (var tIdx = 0; tIdx < g.tasks.length; tIdx++) {
+                                                                allTasks.push(g.tasks[tIdx]);
+                                                            }
+                                                        }
+                                                    }
+                                                    if (allTasks.length > 0) {
+                                                        source = 'redux';
+                                                        for (var idx = 0; idx < allTasks.length; idx++) {
+                                                            var t = allTasks[idx];
+                                                            if (!t) continue;
+                                                            var num = (t.taskNum !== undefined && t.taskNum !== null && String(t.taskNum).length > 0) ? t.taskNum : (idx + 1);
+                                                            var item = {
+                                                                number: num,
+                                                                id: t.id !== undefined ? t.id : null,
+                                                                answerType: (t.answer && t.answer.type) ? t.answer.type : (t.answerType || ''),
+                                                                text: extractQuestionText(t)
+                                                            };
+                                                            var opts = extractOptions(t.answer);
+                                                            if (opts) item.options = opts;
+                                                            if (t.user_answer !== undefined && t.user_answer !== null) {
+                                                                item.user_answer = t.user_answer;
+                                                            }
+                                                            tasks.push(item);
+                                                        }
+                                                    }
+                                                }
+                                            } catch (e) {}
+                                        }
+
+                                        if (tasks.length === 0) {
+                                            var selectors = [
+                                                '[data-testid*="question"]',
+                                                '[class*="question"]',
+                                                '[class*="Question"]',
+                                                '[class*="task-item"]',
+                                                '[class*="TaskItem"]'
+                                            ];
+                                            var nodes = [];
+                                            for (var i = 0; i < selectors.length; i++) {
+                                                var found = document.querySelectorAll(selectors[i]);
+                                                if (found && found.length > 0) {
+                                                    nodes = Array.from(found);
+                                                    break;
+                                                }
+                                            }
+                                            if (nodes.length > 0) {
+                                                source = 'dom';
+                                                nodes.forEach(function(el, idx) {
+                                                    var text = (el.innerText || el.textContent || '').trim();
+                                                    if (text.length > 0) {
+                                                        tasks.push({ number: idx + 1, text: text });
+                                                    }
+                                                });
                                             }
                                         }
-                                        if (nodes.length > 0) {
-                                            nodes.forEach(function(el, idx) {
-                                                var text = (el.innerText || el.textContent || '').trim();
-                                                if (text.length > 0) {
-                                                    tasks.push({ number: idx + 1, text: text });
-                                                }
-                                            });
-                                        }
+
                                         return JSON.stringify({
                                             title: document.title || '',
                                             url: window.location.href || '',
+                                            source: source,
                                             tasks: tasks,
                                             rawText: tasks.length === 0 ? ((document.body && document.body.innerText) ? document.body.innerText.trim() : '') : ''
                                         });
                                     })();
                                 """.trimIndent()
                                 wv.evaluateJavascript(js) { rawResult ->
-                                    val jsonText = try {
-                                        val unquoted = org.json.JSONTokener(rawResult ?: "{}").nextValue()?.toString() ?: "{}"
-                                        JSONObject(unquoted).toString(2)
+                                    val currentTitle = wv.title.orEmpty()
+                                    val currentUrl = wv.url.orEmpty()
+                                    val parsedObj = try {
+                                        val unquoted = org.json.JSONTokener(rawResult ?: "").nextValue()?.toString()
+                                        if (!unquoted.isNullOrBlank() && unquoted != "null") {
+                                            JSONObject(unquoted)
+                                        } else {
+                                            null
+                                        }
                                     } catch (_: Exception) {
-                                        JSONObject().apply {
-                                            put("title", activeTitle ?: "")
-                                            put("url", targetUrl)
-                                            put("rawText", rawResult ?: "")
-                                        }.toString(2)
+                                        null
                                     }
+                                    if (parsedObj == null) {
+                                        Toast.makeText(context, "Не удалось извлечь задания со страницы", Toast.LENGTH_SHORT).show()
+                                        return@evaluateJavascript
+                                    }
+                                    val tasksArr = parsedObj.optJSONArray("tasks")
+                                    val rawText = parsedObj.optString("rawText", "")
+                                    if ((tasksArr == null || tasksArr.length() == 0) && rawText.isBlank()) {
+                                        Toast.makeText(context, "На текущей странице задания не найдены", Toast.LENGTH_SHORT).show()
+                                        return@evaluateJavascript
+                                    }
+                                    if (parsedObj.optString("title").isBlank() && currentTitle.isNotBlank()) {
+                                        parsedObj.put("title", currentTitle)
+                                    }
+                                    if (parsedObj.optString("url").isBlank() && currentUrl.isNotBlank()) {
+                                        parsedObj.put("url", currentUrl)
+                                    }
+                                    val jsonText = parsedObj.toString(2)
                                     val prompt = "\n\nРеши все задания из JSON выше. Укажи номер каждого задания и правильный ответ строго в формате:\n1) a"
                                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                     clipboard.setPrimaryClip(ClipData.newPlainText("ЦДЗ JSON", jsonText + prompt))
@@ -174,6 +337,8 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                                     useWideViewPort = true
                                     allowFileAccess = false
                                     allowContentAccess = false
+                                    setSupportMultipleWindows(true)
+                                    javaScriptCanOpenWindowsAutomatically = true
                                     mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                                     userAgentString = settings.userAgentString
                                         .replace("; wv", "")
@@ -307,6 +472,53 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                                     override fun onProgressChanged(view: WebView?, newProgress: Int) {
                                         progress = newProgress
                                         if (newProgress >= 100) isPageLoading = false
+                                    }
+
+                                    override fun onCreateWindow(
+                                        view: WebView?,
+                                        isDialog: Boolean,
+                                        isUserGesture: Boolean,
+                                        resultMsg: android.os.Message?
+                                    ): Boolean {
+                                        val mainView = view ?: return false
+                                        val hitExtra = mainView.hitTestResult.extra
+                                        if (!hitExtra.isNullOrBlank() &&
+                                            (hitExtra.startsWith("http://") || hitExtra.startsWith("https://"))
+                                        ) {
+                                            mainView.loadUrl(hitExtra)
+                                            return false
+                                        }
+                                        val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+                                        val tempWebView = WebView(mainView.context)
+                                        var handled = false
+                                        val forwardToMain: (String?) -> Unit = { newUrl ->
+                                            if (!handled && !newUrl.isNullOrBlank() && newUrl != "about:blank") {
+                                                handled = true
+                                                mainView.post { mainView.loadUrl(newUrl) }
+                                                tempWebView.post { tempWebView.destroy() }
+                                            }
+                                        }
+                                        tempWebView.webViewClient = object : WebViewClient() {
+                                            override fun shouldOverrideUrlLoading(
+                                                wv: WebView?,
+                                                request: WebResourceRequest?
+                                            ): Boolean {
+                                                val reqUrl = request?.url?.toString()
+                                                forwardToMain(reqUrl)
+                                                return true
+                                            }
+
+                                            override fun onPageStarted(
+                                                wv: WebView?,
+                                                url: String?,
+                                                favicon: Bitmap?
+                                            ) {
+                                                forwardToMain(url)
+                                            }
+                                        }
+                                        transport.webView = tempWebView
+                                        resultMsg.sendToTarget()
+                                        return true
                                     }
                                 }
 

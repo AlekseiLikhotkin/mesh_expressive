@@ -393,6 +393,7 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
                     ) { _, subject ->
                         SubjectMarksCard(
                             subjectSummary = subject,
+                            selectedPeriod = selectedPeriod,
                             showWeightedGpa = showWeightedGpa,
                             onOpenCalculator = {
                                 viewModel.openMarkCalculator(subject)
@@ -874,6 +875,7 @@ fun getAttestationColors(value: String?, isDark: Boolean): Pair<Color, Color> {
 @Composable
 fun SubjectMarksCard(
     subjectSummary: SubjectSummary,
+    selectedPeriod: StudyPeriodOption? = null,
     showWeightedGpa: Boolean = true,
     onOpenCalculator: () -> Unit,
     onMarkClick: ((MarkItem) -> Unit)? = null
@@ -938,8 +940,21 @@ fun SubjectMarksCard(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     val predictedMark = if (effAvg >= 4.60) 5 else if (effAvg >= 3.60) 4 else if (effAvg >= 2.60) 3 else 2
+                    val finalMarkLabel = remember(selectedPeriod) {
+                        val t = selectedPeriod?.title?.lowercase().orEmpty()
+                        val id = selectedPeriod?.id?.lowercase().orEmpty()
+                        when {
+                            id == "all" || t.contains("год") || t.contains("весь") -> "Годовая оценка выставлена"
+                            t.contains("па") || t.contains("аттест") || t.contains("итог") || t.contains("экз") -> "Итоговая оценка выставлена"
+                            t.contains("полугод") || t.contains("семестр") -> "Полугодовая оценка выставлена"
+                            t.contains("триместр") -> "Триместровая оценка выставлена"
+                            t.contains("модул") -> "Модульная оценка выставлена"
+                            t.contains("четверт") -> "Четвертная оценка выставлена"
+                            else -> "Итоговая оценка выставлена"
+                        }
+                    }
                     val subtitleText = when {
-                        hasFinalMark -> "${subjectSummary.marks.size} оценок • Четвертная оценка выставлена"
+                        hasFinalMark -> "${subjectSummary.marks.size} оценок • $finalMarkLabel"
                         effAvg > 0.0 -> "${subjectSummary.marks.size} оценок • Прогноз: $predictedMark"
                         else -> "Оценок пока нет"
                     }

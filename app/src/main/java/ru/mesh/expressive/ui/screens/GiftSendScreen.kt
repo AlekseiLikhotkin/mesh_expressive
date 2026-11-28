@@ -151,7 +151,7 @@ fun GiftSendScreen(
     val activeRecipientId = if (isManualInputMode) manualRecipientId.trim().uppercase() else selectedRecipientId
     val userCoins = gamification.coinsCount
     val isInfinite = gamification.infiniteStarsOverride
-    val canAfford = isInfinite || userCoins >= giftCost
+    val canAfford = userCoins >= giftCost
     val canSend = canAfford && activeRecipientId.isNotBlank() && !isSending
 
     Scaffold(
@@ -231,6 +231,7 @@ fun GiftSendScreen(
                                 fontWeight = FontWeight.Bold
                             )
                             val statusText = when {
+                                isInfinite && !canAfford -> "В режиме бесконечных звезд отправка на сервер недоступна (нужно $giftCost реальных звезд)"
                                 !canAfford -> "Не хватает звезд на балансе"
                                 activeRecipientId.isBlank() -> "Выберите получателя ниже"
                                 else -> "Получатель: ${selectedRecipientName.ifBlank { activeRecipientId }}"
