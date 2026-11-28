@@ -360,7 +360,7 @@ object DateUtils {
                 val dominantKeyword = presentSystems.maxByOrNull { kw ->
                     fromSubjects.keys
                         .filter { it.lowercase().contains(kw) }
-                        .sumOf { periodSubjectCounts[it] ?: 1 }
+                        .maxOf { periodSubjectCounts[it] ?: 1 }
                 }
                 val droppedKeywords = presentSystems.filter { it != dominantKeyword }
                 fromSubjects.filterKeys { key ->

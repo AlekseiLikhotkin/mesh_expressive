@@ -492,6 +492,7 @@ class MeshRepository(val sessionManager: SessionManager) {
     val subjectSummaries: StateFlow<List<SubjectSummary>> = _subjectSummaries.asStateFlow()
 
     private val _gamificationProfile = MutableStateFlow(GamificationProfile())
+    private var realCoinsCount: Int? = null
     val gamificationProfile: StateFlow<GamificationProfile> = _gamificationProfile.asStateFlow()
 
     private val _starLeaders = MutableStateFlow<List<StarLeaderItem>>(emptyList())
@@ -632,7 +633,15 @@ class MeshRepository(val sessionManager: SessionManager) {
         sessionManager.cachedScheduleTomorrow?.let { _scheduleTomorrow.value = it }
         sessionManager.cachedHomeworkList?.let { _homeworkList.value = it }
         sessionManager.cachedSubjectSummaries?.let { _subjectSummaries.value = it }
-        sessionManager.cachedGamificationProfile?.let { _gamificationProfile.value = it }
+        sessionManager.cachedGamificationProfile?.let { cached ->
+            if (cached.coinsCount != 999999999) {
+                realCoinsCount = cached.coinsCount
+            }
+            _gamificationProfile.value = cached.copy(
+                infiniteStarsOverride = sessionManager.infiniteStarsOverride,
+                coinsCount = if (cached.coinsCount == 999999999) (realCoinsCount ?: 0) else cached.coinsCount
+            )
+        }
         sessionManager.cachedStarLeaders?.let { _starLeaders.value = it }
         sessionManager.cachedClassmates?.let { _classmates.value = it }
         sessionManager.cachedWorks?.let { _works.value = it }
@@ -755,7 +764,11 @@ class MeshRepository(val sessionManager: SessionManager) {
             return@withContext
         }
 
-        val cleanToken = if (rawToken.startsWith("Bearer ")) rawToken.substring(7) else rawToken
+        val cleanToken = if (rawToken.startsWith("Bearer ", ignoreCase = true)) {
+            rawToken.substring(7).trim()
+        } else {
+            rawToken.trim()
+        }
         if (ru.mesh.expressive.data.local.TokenUtils.isJwtExpired(cleanToken)) {
             notifyUnauthorized()
             return@withContext
@@ -785,29 +798,73 @@ class MeshRepository(val sessionManager: SessionManager) {
 
         // 1. Получение профиля (Mobile API / Profile Info)
         try {
+            fun selectPreferredProfile(items: List<ProfileInfoItemDTO>?): ProfileInfoItemDTO? {
+                if (items.isNullOrEmpty()) return null
+                return items.firstOrNull {
+                    it.type.equals("StudentProfile", ignoreCase = true) ||
+                        it.type.equals("ParentProfile", ignoreCase = true)
+                } ?: items.firstOrNull()
+            }
+
+            fun applyProfileRole(profile: ProfileInfoItemDTO?): Boolean {
+                val roleId = if (profile?.type.equals("ParentProfile", ignoreCase = true)) "2" else "32"
+                val changed = roleId != sessionManager.collegeRoleId
+                if (changed) {
+                    sessionManager.collegeRoleId = roleId
+                } else {
+                    RegionRegistry.setCollegeRoleId(roleId)
+                }
+                return changed
+            }
+
             if (dynamicProfileId == 0L) {
                 try {
-                    val infoResp = MeshNetworkClient.profileInfoApi.getProfileInfo(bearerToken, cleanToken)
+                    val infoResp = if (RegionRegistry.currentRegion.isCollege) {
+                        MeshNetworkClient.profileInfoApi.getCollegeProfileInfo(bearerToken, cleanToken)
+                    } else {
+                        MeshNetworkClient.profileInfoApi.getProfileInfo(bearerToken, cleanToken)
+                    }
                     if (infoResp.isSuccessful && !infoResp.body().isNullOrEmpty()) {
-                        val firstProfile = infoResp.body()!!.firstOrNull()
+                        val firstProfile = selectPreferredProfile(infoResp.body())
                         if (firstProfile != null && firstProfile.id != 0L) {
                             dynamicProfileId = firstProfile.id
                             sessionManager.profileId = dynamicProfileId.toString()
+                            applyProfileRole(firstProfile)
                         }
                     }
                 } catch (_: Exception) {}
+                if (dynamicProfileId == 0L && !RegionRegistry.currentRegion.isCollege) {
+                    try {
+                        val fallbackInfoResp = MeshNetworkClient.profileInfoApi.getCollegeProfileInfo(bearerToken, cleanToken)
+                        if (fallbackInfoResp.isSuccessful && !fallbackInfoResp.body().isNullOrEmpty()) {
+                            val firstProfile = selectPreferredProfile(fallbackInfoResp.body())
+                            if (firstProfile != null && firstProfile.id != 0L) {
+                                dynamicProfileId = firstProfile.id
+                                sessionManager.profileId = dynamicProfileId.toString()
+                                applyProfileRole(firstProfile)
+                            }
+                        }
+                    } catch (_: Exception) {}
+                }
             }
 
             var mobileProfileResp = MeshNetworkClient.familyMobileApi.getMobileProfile(bearerToken, dynamicProfileId)
             if (!mobileProfileResp.isSuccessful || mobileProfileResp.body() == null) {
                 try {
-                    val infoResp = MeshNetworkClient.profileInfoApi.getProfileInfo(bearerToken, cleanToken)
+                    val infoResp = if (RegionRegistry.currentRegion.isCollege) {
+                        MeshNetworkClient.profileInfoApi.getCollegeProfileInfo(bearerToken, cleanToken)
+                    } else {
+                        MeshNetworkClient.profileInfoApi.getProfileInfo(bearerToken, cleanToken)
+                    }
                     if (infoResp.isSuccessful && !infoResp.body().isNullOrEmpty()) {
-                        val firstProfile = infoResp.body()!!.firstOrNull()
-                        if (firstProfile != null && firstProfile.id != 0L && firstProfile.id != dynamicProfileId) {
-                            dynamicProfileId = firstProfile.id
-                            sessionManager.profileId = dynamicProfileId.toString()
-                            mobileProfileResp = MeshNetworkClient.familyMobileApi.getMobileProfile(bearerToken, dynamicProfileId)
+                        val firstProfile = selectPreferredProfile(infoResp.body())
+                        if (firstProfile != null && firstProfile.id != 0L) {
+                            val roleChanged = applyProfileRole(firstProfile)
+                            if (firstProfile.id != dynamicProfileId || roleChanged) {
+                                dynamicProfileId = firstProfile.id
+                                sessionManager.profileId = dynamicProfileId.toString()
+                                mobileProfileResp = MeshNetworkClient.familyMobileApi.getMobileProfile(bearerToken, dynamicProfileId)
+                            }
                         }
                     }
                 } catch (_: Exception) {}
@@ -818,14 +875,16 @@ class MeshRepository(val sessionManager: SessionManager) {
             if (RegionRegistry.currentRegion.rgn == RegionRegistry.REGION_MOSCOW &&
                 (!mobileProfileResp.isSuccessful || mobileProfileResp.body()?.children.isNullOrEmpty())
             ) {
+                val prevRoleId = sessionManager.collegeRoleId
                 try {
                     RegionRegistry.setActiveRegion(RegionRegistry.REGION_MOSCOW_COLLEGE)
                     var collegeProfileId = dynamicProfileId
-                    val collegeInfoResp = MeshNetworkClient.profileInfoApi.getProfileInfo(bearerToken, cleanToken)
+                    val collegeInfoResp = MeshNetworkClient.profileInfoApi.getCollegeProfileInfo(bearerToken, cleanToken)
                     if (collegeInfoResp.isSuccessful && !collegeInfoResp.body().isNullOrEmpty()) {
-                        val firstCollegeProfile = collegeInfoResp.body()!!.firstOrNull()
+                        val firstCollegeProfile = selectPreferredProfile(collegeInfoResp.body())
                         if (firstCollegeProfile != null && firstCollegeProfile.id != 0L) {
                             collegeProfileId = firstCollegeProfile.id
+                            applyProfileRole(firstCollegeProfile)
                         }
                     }
                     val collegeMobileResp = MeshNetworkClient.familyMobileApi.getMobileProfile(bearerToken, collegeProfileId)
@@ -841,9 +900,11 @@ class MeshRepository(val sessionManager: SessionManager) {
                             "Auto-switched region to MOSCOW_COLLEGE (profileId=$collegeProfileId)"
                         )
                     } else {
+                        sessionManager.collegeRoleId = prevRoleId
                         RegionRegistry.setActiveRegion(RegionRegistry.REGION_MOSCOW)
                     }
                 } catch (_: Exception) {
+                    sessionManager.collegeRoleId = prevRoleId
                     RegionRegistry.setActiveRegion(RegionRegistry.REGION_MOSCOW)
                 }
             }
@@ -983,6 +1044,10 @@ class MeshRepository(val sessionManager: SessionManager) {
                             markComment = firstMark?.comment,
                             homework = hwDesc,
                             topic = ev.lessonTheme ?: ev.title,
+                            isControlWork = ev.courseLessonType == "THEMATIC_TEST" ||
+                                ev.courseLessonType == "MODULE_TEST" ||
+                                ev.lessonForm?.name?.contains("контрольн", ignoreCase = true) == true,
+                            lessonFormName = ev.lessonForm?.name,
                             materialsCount = eventMatCount,
                             source = ev.source
                         )
@@ -1423,26 +1488,34 @@ class MeshRepository(val sessionManager: SessionManager) {
             }
         } catch (_: Exception) {}
 
-        try {
-            // 5. Геймификация и Звезды
-            if (activeGuid.isNotBlank()) {
-                val gamifResp = MeshNetworkClient.gamificationApi.getGamificationProfile(
-                    bearerToken, dynamicProfileId, "familymp", "diary-mobile", activeGuid
-                )
-                if (gamifResp.isSuccessful && gamifResp.body() != null) {
-                    val g = gamifResp.body()!!
-                    val updated = g.copy(
-                        infiniteStarsOverride = sessionManager.infiniteStarsOverride,
-                        coinsCount = if (sessionManager.infiniteStarsOverride) 999999999 else g.coinsCount,
-                        dailyGiftAvailable = false
+        if (!RegionRegistry.currentRegion.isCollege) {
+            try {
+                // 5. Геймификация и Звезды
+                var isGamificationProfileMissing = false
+                if (activeGuid.isNotBlank()) {
+                    val gamifResp = MeshNetworkClient.gamificationApi.getGamificationProfile(
+                        bearerToken, dynamicProfileId, "familymp", "diary-mobile", activeGuid
                     )
-                    _gamificationProfile.value = updated
-                    sessionManager.cachedGamificationProfile = updated
+                    if (gamifResp.isSuccessful && gamifResp.body() != null) {
+                        val g = gamifResp.body()!!
+                        realCoinsCount = g.coinsCount
+                        val updated = g.copy(
+                            infiniteStarsOverride = sessionManager.infiniteStarsOverride,
+                            coinsCount = g.coinsCount,
+                            dailyGiftAvailable = false
+                        )
+                        _gamificationProfile.value = updated
+                        sessionManager.cachedGamificationProfile = updated
+                    } else if (gamifResp.code() == 400) {
+                        val errStr = try { gamifResp.errorBody()?.string().orEmpty() } catch (_: Exception) { "" }
+                        if (errStr.contains("D001", ignoreCase = true)) {
+                            isGamificationProfileMissing = true
+                        }
+                    }
                 }
-            }
 
-            // 5.1 Реальный рейтинг щедрости (POST /persons/rating) и одноклассники
-            if (activeClassUid.isNotBlank()) {
+                // 5.1 Реальный рейтинг щедрости (POST /persons/rating) и одноклассники
+                if (!isGamificationProfileMissing && activeClassUid.isNotBlank()) {
                 _isClassmatesLoading.value = true
                 try {
                     val cal = java.util.Calendar.getInstance()
@@ -1560,32 +1633,37 @@ class MeshRepository(val sessionManager: SessionManager) {
             }
 
             val actualGamifId = (_gamificationProfile.value.id ?: dynamicProfileId).toString()
-            fetchGamificationWorksList(bearerToken, dynamicProfileId, actualGamifId)
+            if (!isGamificationProfileMissing && dynamicProfileId > 0L && actualGamifId != "0") {
+                fetchGamificationWorksList(bearerToken, dynamicProfileId, actualGamifId)
 
-            val rewardsResp = MeshNetworkClient.gamificationApi.searchRewards(
-                bearerToken, dynamicProfileId, "familymp", "diary-mobile", ru.mesh.expressive.data.remote.RewardsSearchRequestBody()
-            )
-            if (rewardsResp.isSuccessful && rewardsResp.body() != null && rewardsResp.body()!!.items.isNotEmpty()) {
-                _rewards.value = rewardsResp.body()!!.items
-                sessionManager.cachedRewards = rewardsResp.body()!!.items
-            }
+                val rewardsResp = MeshNetworkClient.gamificationApi.searchRewards(
+                    bearerToken, dynamicProfileId, "familymp", "diary-mobile", ru.mesh.expressive.data.remote.RewardsSearchRequestBody()
+                )
+                if (rewardsResp.isSuccessful && rewardsResp.body() != null && rewardsResp.body()!!.items.isNotEmpty()) {
+                    _rewards.value = rewardsResp.body()!!.items
+                    sessionManager.cachedRewards = rewardsResp.body()!!.items
+                }
 
-            val feedResp = MeshNetworkClient.gamificationApi.getProfileRewards(
-                token = bearerToken,
-                profileId = dynamicProfileId,
-                subsystem = "familymp",
-                clientType = "diary-mobile",
-                profileIdPath = actualGamifId,
-                request = ProfileRewardsRequestBody()
-            )
-            if (feedResp.isSuccessful && feedResp.body() != null) {
-                val feedItems = feedResp.body()!!.items
-                if (feedItems.isNotEmpty()) {
-                    _profileRewards.value = feedItems
-                    sessionManager.cachedProfileRewards = feedItems
+                val feedResp = MeshNetworkClient.gamificationApi.getProfileRewards(
+                    token = bearerToken,
+                    profileId = dynamicProfileId,
+                    subsystem = "familymp",
+                    clientType = "diary-mobile",
+                    profileIdPath = actualGamifId,
+                    request = ProfileRewardsRequestBody()
+                )
+                if (feedResp.isSuccessful && feedResp.body() != null) {
+                    val feedItems = feedResp.body()!!.items
+                    if (feedItems.isNotEmpty()) {
+                        _profileRewards.value = feedItems
+                        sessionManager.cachedProfileRewards = feedItems
+                    }
                 }
             }
-        } catch (_: Exception) {}
+            } catch (_: Exception) {}
+        } else {
+            _isClassmatesLoading.value = false
+        }
 
         try {
             // 6. Москвёнок (Питание)
@@ -2071,6 +2149,9 @@ class MeshRepository(val sessionManager: SessionManager) {
         profileId: Long,
         gamifProfileId: String
     ) = coroutineScope {
+        if (profileId <= 0L || gamifProfileId.isBlank() || gamifProfileId == "0") {
+            return@coroutineScope
+        }
         val parallelIds = _studentProfile.value.classLevelId.takeIf { it > 0 }?.let { listOf(it) }
         val accessibleDeferred = async(Dispatchers.IO) {
             runCatching {
@@ -2122,6 +2203,7 @@ class MeshRepository(val sessionManager: SessionManager) {
         val bearerToken = if (token.startsWith("Bearer ")) token else "Bearer $token"
         val profileId = sessionManager.profileId.toLongOrNull() ?: 0L
         val actualGamifId = (_gamificationProfile.value.id ?: profileId).toString()
+        if (profileId <= 0L || actualGamifId.isBlank() || actualGamifId == "0") return@withContext
         try {
             fetchGamificationWorksList(bearerToken, profileId, actualGamifId)
         } catch (_: Exception) {}
@@ -2135,31 +2217,37 @@ class MeshRepository(val sessionManager: SessionManager) {
         val bearerToken = if (token.startsWith("Bearer ")) token else "Bearer $token"
 
         try {
+            val region = RegionRegistry.currentRegion
+            val baseSchoolUrl = region.apiSchoolUrl.trimEnd('/')
+            val launchUrl = "$baseSchoolUrl/${region.ejApiPrefix}/partners/v1/homeworks/launch"
+            val profileId = sessionManager.profileId.ifBlank { _studentProfile.value.id }
             val resp = MeshNetworkClient.partnerLaunchApi.launchPartnerHomework(
+                url = launchUrl,
                 token = bearerToken,
-                subsystem = "familymp",
+                profileId = profileId,
+                subsystem = region.mesSubsystem,
                 clientType = "diary-mobile",
                 materialId = materialId,
                 workId = work.id
             )
             val code = resp.code()
             if (code in 300..399) {
-                val location = resp.headers()["Location"]?.trim()
-                if (!location.isNullOrBlank()) {
-                    return@withContext Result.success(location)
+                val resolvedLocation = resolveLaunchUrlCandidate(resp.headers()["Location"], baseSchoolUrl)
+                if (!resolvedLocation.isNullOrBlank()) {
+                    return@withContext Result.success(resolvedLocation)
                 }
             }
-            if (resp.isSuccessful) {
-                val rawBody = resp.body()?.string()?.trim().orEmpty()
-                if (rawBody.startsWith("http://") || rawBody.startsWith("https://")) {
-                    return@withContext Result.success(rawBody)
-                }
-                if (rawBody.startsWith("{")) {
-                    val json = org.json.JSONObject(rawBody)
-                    val parsedUrl = json.optString("url").ifBlank { json.optString("link") }
-                    if (parsedUrl.isNotBlank()) {
-                        return@withContext Result.success(parsedUrl)
-                    }
+            if (resp.isSuccessful || code in 300..399) {
+                val rawBody = (resp.body() ?: resp.errorBody())?.string()?.trim().orEmpty()
+                val jsonUrl = if (rawBody.startsWith("{")) {
+                    runCatching {
+                        val json = org.json.JSONObject(rawBody)
+                        json.optString("url").ifBlank { json.optString("link") }
+                    }.getOrNull()
+                } else null
+                val resolvedBodyUrl = resolveLaunchUrlCandidate(jsonUrl ?: rawBody, baseSchoolUrl)
+                if (!resolvedBodyUrl.isNullOrBlank()) {
+                    return@withContext Result.success(resolvedBodyUrl)
                 }
             }
             Result.failure(IllegalStateException("Не удалось получить ссылку на задание (HTTP $code)"))
@@ -2219,8 +2307,10 @@ class MeshRepository(val sessionManager: SessionManager) {
                     )
                     if (profResp.isSuccessful && profResp.body() != null) {
                         val g = profResp.body()!!
+                        realCoinsCount = g.coinsCount
                         val synced = g.copy(
-                            coinsCount = if (sessionManager.infiniteStarsOverride) 999999999 else g.coinsCount,
+                            infiniteStarsOverride = sessionManager.infiniteStarsOverride,
+                            coinsCount = g.coinsCount,
                             dailyGiftAvailable = false
                         )
                         _gamificationProfile.value = synced
@@ -2363,10 +2453,19 @@ class MeshRepository(val sessionManager: SessionManager) {
 
     fun setInfiniteStars(enabled: Boolean) {
         sessionManager.infiniteStarsOverride = enabled
-        _gamificationProfile.value = _gamificationProfile.value.copy(
-            coinsCount = if (enabled) 999999999 else _gamificationProfile.value.coinsCount,
+        val current = _gamificationProfile.value
+        val restoredCoins = if (current.coinsCount == 999999999) {
+            realCoinsCount ?: 0
+        } else {
+            realCoinsCount = current.coinsCount
+            current.coinsCount
+        }
+        val updated = current.copy(
+            coinsCount = restoredCoins,
             infiniteStarsOverride = enabled
         )
+        _gamificationProfile.value = updated
+        sessionManager.cachedGamificationProfile = updated
     }
 
     fun unlockReward(id: String) {
@@ -2397,14 +2496,23 @@ class MeshRepository(val sessionManager: SessionManager) {
         if (rawToken.isNullOrBlank()) {
             return@withContext Pair(false, "Необходимо войти в аккаунт через mos.ru")
         }
-        val cleanToken = if (rawToken.startsWith("Bearer ")) rawToken.substring(7) else rawToken
+        val cleanToken = if (rawToken.startsWith("Bearer ", ignoreCase = true)) {
+            rawToken.substring(7).trim()
+        } else {
+            rawToken.trim()
+        }
         val bearerToken = "Bearer $cleanToken"
         val profileId = sessionManager.profileId.toLongOrNull() ?: 0L
         val senderGamifId = _gamificationProfile.value.id?.toString() ?: profileId.toString()
 
         val currentStars = _gamificationProfile.value.coinsCount
-        if (!_gamificationProfile.value.infiniteStarsOverride && currentStars < costStars) {
-            return@withContext Pair(false, "Недостаточно звезд на балансе")
+        if (currentStars < costStars) {
+            val msg = if (_gamificationProfile.value.infiniteStarsOverride) {
+                "В режиме бесконечных звезд отправка подарка на сервер недоступна без реальных звезд"
+            } else {
+                "Недостаточно звезд на балансе"
+            }
+            return@withContext Pair(false, msg)
         }
 
         if (rawToken.isNullOrBlank()) {
@@ -2472,14 +2580,15 @@ class MeshRepository(val sessionManager: SessionManager) {
             )
 
             if (sendResp.isSuccessful) {
-                if (!_gamificationProfile.value.infiniteStarsOverride) {
-                    val newBalance = (_gamificationProfile.value.coinsCount - costStars).coerceAtLeast(0)
-                    val newSpent = _gamificationProfile.value.coinsSpent + costStars
-                    _gamificationProfile.value = _gamificationProfile.value.copy(
-                        coinsCount = newBalance,
-                        coinsSpent = newSpent
-                    )
-                }
+                val newBalance = (_gamificationProfile.value.coinsCount - costStars).coerceAtLeast(0)
+                val newSpent = _gamificationProfile.value.coinsSpent + costStars
+                realCoinsCount = newBalance
+                val updated = _gamificationProfile.value.copy(
+                    coinsCount = newBalance,
+                    coinsSpent = newSpent
+                )
+                _gamificationProfile.value = updated
+                sessionManager.cachedGamificationProfile = updated
 
                 val targetReward = _rewards.value.find { it.id == rewardId }
                 val nowIso = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US).format(java.util.Date())
@@ -2670,8 +2779,11 @@ class MeshRepository(val sessionManager: SessionManager) {
         }
         val token = sessionManager.authToken ?: return@withContext emptyList()
         val bearerToken = if (token.startsWith("Bearer ")) token else "Bearer $token"
-        val effectiveGuid = sessionManager.cachedProfile?.contingentGuid
-            ?: _studentProfile.value.contingentGuid.ifBlank { "3473f068-8ec0-47a1-920a-a18e75d6c389" }
+        val effectiveGuid = (sessionManager.cachedProfile?.contingentGuid
+            ?: _studentProfile.value.contingentGuid).trim()
+        if (effectiveGuid.isBlank()) {
+            return@withContext emptyList()
+        }
         val effectiveClassUnitId = if (_studentProfile.value.classUnitId > 0) _studentProfile.value.classUnitId else sessionManager.classUnitId
         val requestDate = targetDate?.takeIf { it.isNotBlank() }
             ?: SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
@@ -2829,8 +2941,11 @@ class MeshRepository(val sessionManager: SessionManager) {
         }
         val token = sessionManager.authToken ?: return@withContext emptyList()
         val bearerToken = if (token.startsWith("Bearer ")) token else "Bearer $token"
-        val effectiveGuid = sessionManager.cachedProfile?.contingentGuid
-            ?: _studentProfile.value.contingentGuid.ifBlank { "3473f068-8ec0-47a1-920a-a18e75d6c389" }
+        val effectiveGuid = (sessionManager.cachedProfile?.contingentGuid
+            ?: _studentProfile.value.contingentGuid).trim()
+        if (effectiveGuid.isBlank()) {
+            return@withContext emptyList()
+        }
         val effectiveClassUnitId = if (_studentProfile.value.classUnitId > 0) _studentProfile.value.classUnitId else sessionManager.classUnitId
         val lessonDate = lesson.date.ifBlank {
             lesson.markCreatedAt?.take(10) ?: SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
@@ -2954,18 +3069,23 @@ class MeshRepository(val sessionManager: SessionManager) {
         emptyList()
     }
 
-    suspend fun fetchLessonDetails(lessonId: Long): LessonScheduleItem? = withContext(Dispatchers.IO) {
+    suspend fun fetchLessonDetails(lessonId: Long, lessonType: String? = null): LessonScheduleItem? = withContext(Dispatchers.IO) {
+        val idStr = lessonId.toString()
+        val cachedLesson = _weekSchedule.value.values.flatten().firstOrNull { it.id == idStr }
+            ?: _scheduleToday.value.firstOrNull { it.id == idStr }
+            ?: _scheduleTomorrow.value.firstOrNull { it.id == idStr }
         if (RegionRegistry.currentRegion.isGosuslugiProvider) {
-            val idStr = lessonId.toString()
-            return@withContext _weekSchedule.value.values.flatten().firstOrNull { it.id == idStr }
-                ?: _scheduleToday.value.firstOrNull { it.id == idStr }
-                ?: _scheduleTomorrow.value.firstOrNull { it.id == idStr }
+            return@withContext cachedLesson
         }
         val token = sessionManager.authToken ?: return@withContext null
         val bearerToken = if (token.startsWith("Bearer ")) token else "Bearer $token"
-        val effectiveGuid = sessionManager.cachedProfile?.contingentGuid ?: "3473f068-8ec0-47a1-920a-a18e75d6c389"
+        val effectiveGuid = sessionManager.cachedProfile?.contingentGuid?.takeIf { it.isNotBlank() }
+            ?: _studentProfile.value.contingentGuid
         val dynamicProfileId = sessionManager.profileId.toLongOrNull() ?: 0L
         val studentId = sessionManager.studentId
+        val effectiveType = lessonType?.takeIf { it.isNotBlank() }
+            ?: cachedLesson?.source?.takeIf { it.isNotBlank() }
+            ?: "PLAN"
 
         try {
             val resp = MeshNetworkClient.familyMobileApi.getLessonScheduleItemDetails(
@@ -2976,7 +3096,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                 lessonId = lessonId,
                 studentId = studentId,
                 personId = effectiveGuid,
-                type = "PLAN"
+                type = effectiveType
             )
             if (resp.isSuccessful && resp.body() != null) {
                 val b = resp.body()!!
@@ -3086,30 +3206,14 @@ class MeshRepository(val sessionManager: SessionManager) {
                             )
                         }
                     } else {
-                        val isTest = mat.selectedMode.equals("execute", ignoreCase = true) ||
-                            type.contains("test") ||
-                            type == "kim_variant" ||
-                            type == "test_specification" ||
-                            type == "final_test" ||
-                            type == "functional_grammar_test" ||
-                            type == "game_app" ||
-                            type == "laboratory" ||
-                            type == "laboratory_exercise" ||
-                            type == "workbook" ||
-                            type == "self_education" ||
-                            type == "composed_document" ||
-                            type == "interactive_presentation" ||
-                            type == "lesson_template" ||
-                            type == "lesson_template_meeting" ||
-                            type == "lesson_template_thematic" ||
-                            type == "illustration_abstract" ||
-                            type == "video_lesson" ||
-                            type == "spec" ||
-                            typeName.contains("тест") ||
-                            title.contains("тест") ||
-                            actionName.contains("пройти") ||
-                            actionName.contains("изучить") ||
-                            actionName.contains("выполнить")
+                        val isTest = isDigitalTestMaterial(
+                            isHomeworkMaterial = isHw,
+                            selectedMode = mat.selectedMode,
+                            type = type,
+                            typeName = typeName,
+                            actionName = actionName,
+                            title = title
+                        )
 
                         val detailed = mat.uuid?.let {
                             if (isHw) hwDetailedMap[it] ?: lessonDetailedMap[it]
@@ -3221,6 +3325,10 @@ class MeshRepository(val sessionManager: SessionManager) {
                     markCreatedAt = firstMark?.createdAt,
                     homework = hw,
                     topic = b.details?.lessonTopic,
+                    isControlWork = b.courseLessonType == "THEMATIC_TEST" ||
+                        b.courseLessonType == "MODULE_TEST" ||
+                        b.lessonTypeNsi?.name?.contains("контрольн", ignoreCase = true) == true,
+                    lessonFormName = b.lessonTypeNsi?.name,
                     testMaterials = testMaterials,
                     fileMaterials = fileMaterials,
                     materialsCount = fileMaterials.size + testMaterials.size
@@ -3274,6 +3382,7 @@ class MeshRepository(val sessionManager: SessionManager) {
             )
             if (matResp.isSuccessful) {
                 matResp.body()?.additionalMaterials.orEmpty().forEach { wrapper ->
+                    val isHomeworkGroup = !wrapper.purpose.equals("for_lesson", ignoreCase = true)
                     wrapper.materialGroups.orEmpty().forEach { group ->
                         val hwEntryId = group.homeworkEntryStudentId ?: homework.homeworkEntryStudentId
                         val mode = group.selectedMode.orEmpty()
@@ -3301,30 +3410,14 @@ class MeshRepository(val sessionManager: SessionManager) {
                                     )
                                 }
                             } else {
-                                val isTest = mode.equals("execute", ignoreCase = true) ||
-                                    type.contains("test") ||
-                                    type == "kim_variant" ||
-                                    type == "test_specification" ||
-                                    type == "final_test" ||
-                                    type == "functional_grammar_test" ||
-                                    type == "game_app" ||
-                                    type == "laboratory" ||
-                                    type == "laboratory_exercise" ||
-                                    type == "workbook" ||
-                                    type == "self_education" ||
-                                    type == "composed_document" ||
-                                    type == "interactive_presentation" ||
-                                    type == "lesson_template" ||
-                                    type == "lesson_template_meeting" ||
-                                    type == "lesson_template_thematic" ||
-                                    type == "illustration_abstract" ||
-                                    type == "video_lesson" ||
-                                    type == "spec" ||
-                                    typeName.contains("тест") ||
-                                    title.contains("тест") ||
-                                    actionName.contains("пройти") ||
-                                    actionName.contains("изучить") ||
-                                    actionName.contains("выполнить")
+                                val isTest = isDigitalTestMaterial(
+                                    isHomeworkMaterial = isHomeworkGroup,
+                                    selectedMode = mode,
+                                    type = type,
+                                    typeName = typeName,
+                                    actionName = actionName,
+                                    title = title
+                                )
 
                                 if (isTest) {
                                     val partnerLaunchUrl = if (hwEntryId != null && !dMat.uuid.isNullOrBlank()) {
@@ -3449,14 +3542,10 @@ class MeshRepository(val sessionManager: SessionManager) {
                             ?: obj.get("link")?.takeIf { !it.isJsonNull }?.asString
                     }.getOrNull()?.trim()
                 } else null
-                val bodyUrl = rawBody.removeSurrounding("\"").takeIf { it.startsWith("http") }
-                val resolvedLocation = when {
-                    location.isNullOrBlank() -> null
-                    location.startsWith("http") -> location
-                    location.startsWith("/") -> "$baseSchoolUrl$location"
-                    else -> null
-                }
-                val resolved = jsonUrl ?: bodyUrl ?: resolvedLocation
+                val resolvedJsonUrl = resolveLaunchUrlCandidate(jsonUrl, baseSchoolUrl)
+                val resolvedBodyUrl = if (rawBody.startsWith("{")) null else resolveLaunchUrlCandidate(rawBody, baseSchoolUrl)
+                val resolvedLocation = resolveLaunchUrlCandidate(location, baseSchoolUrl)
+                val resolved = resolvedJsonUrl ?: resolvedBodyUrl ?: resolvedLocation
                 if (!resolved.isNullOrBlank()) {
                     launchUrlCache[cacheKey] = resolved to nowMs
                 } else {
@@ -3472,6 +3561,47 @@ class MeshRepository(val sessionManager: SessionManager) {
             }
         } catch (_: Exception) {
             null
+        }
+    }
+
+    /**
+     * Distinguishes executable CDZ tests from lesson scenarios and study materials
+     * according to MESH `sortHomeworkMaterials` rules.
+     */
+    private fun isDigitalTestMaterial(
+        isHomeworkMaterial: Boolean,
+        selectedMode: String?,
+        type: String,
+        typeName: String,
+        actionName: String,
+        title: String
+    ): Boolean {
+        if (!isHomeworkMaterial) return false
+        val mode = selectedMode.orEmpty().trim().lowercase()
+        if (mode == "learn" || mode == "homework_creation") return false
+        if (type in LESSON_SCENARIO_MATERIAL_TYPES) return false
+        if (actionName.contains("изучить")) return false
+        if (mode == "execute") return true
+
+        return type.contains("test") ||
+            type in DIGITAL_TEST_MATERIAL_TYPES ||
+            typeName.contains("тест") ||
+            title.contains("тест") ||
+            actionName.contains("пройти") ||
+            actionName.contains("выполнить")
+    }
+
+    /**
+     * Resolves an absolute or relative launch URL candidate against [baseSchoolUrl].
+     */
+    private fun resolveLaunchUrlCandidate(candidate: String?, baseSchoolUrl: String): String? {
+        val cleaned = candidate?.trim()?.removeSurrounding("\"")?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        return when {
+            cleaned.startsWith("http://", ignoreCase = true) ||
+                cleaned.startsWith("https://", ignoreCase = true) -> cleaned
+            cleaned.startsWith("//") -> "https:$cleaned"
+            cleaned.startsWith("/") -> "$baseSchoolUrl$cleaned"
+            else -> null
         }
     }
 
@@ -4171,6 +4301,10 @@ class MeshRepository(val sessionManager: SessionManager) {
                         markComment = firstMark?.comment,
                         homework = hwDesc,
                         topic = ev.lessonTheme ?: ev.title,
+                        isControlWork = ev.courseLessonType == "THEMATIC_TEST" ||
+                            ev.courseLessonType == "MODULE_TEST" ||
+                            ev.lessonForm?.name?.contains("контрольн", ignoreCase = true) == true,
+                        lessonFormName = ev.lessonForm?.name,
                         materialsCount = eventMatCount,
                         source = ev.source
                     )
@@ -4727,7 +4861,7 @@ class MeshRepository(val sessionManager: SessionManager) {
         profileId: Long,
         contingentGuid: String
     ) = kotlinx.coroutines.coroutineScope {
-        val activeGuid = contingentGuid.ifBlank { "3473f068-8ec0-47a1-920a-a18e75d6c389" }
+        val activeGuid = contingentGuid.trim()
         val mandatorySubjects = setOf(
             "русский язык",
             "математика",
@@ -4738,7 +4872,7 @@ class MeshRepository(val sessionManager: SessionManager) {
             "итоговое собеседование"
         )
 
-        val govJob = launch {
+        val govJob = if (activeGuid.isNotBlank() && !RegionRegistry.currentRegion.isCollege) launch {
             try {
                 val govResp = MeshNetworkClient.portfolioApi.getGovExamsList(
                     token = bearerToken,
@@ -4779,7 +4913,7 @@ class MeshRepository(val sessionManager: SessionManager) {
             } catch (e: Exception) {
                 android.util.Log.e("MeshExams", "govexams/list error", e)
             }
-        }
+        } else null
 
         val prepJob = launch {
             try {
@@ -4820,7 +4954,7 @@ class MeshRepository(val sessionManager: SessionManager) {
             }
         }
 
-        govJob.join()
+        govJob?.join()
         prepJob.join()
     }
 
@@ -4873,7 +5007,13 @@ class MeshRepository(val sessionManager: SessionManager) {
         profileId: Long,
         contingentGuid: String
     ) = kotlinx.coroutines.coroutineScope {
-        val activeGuid = contingentGuid.ifBlank { "3473f068-8ec0-47a1-920a-a18e75d6c389" }
+        if (RegionRegistry.currentRegion.isCollege) {
+            return@coroutineScope
+        }
+        val activeGuid = contingentGuid.trim()
+        if (activeGuid.isBlank()) {
+            return@coroutineScope
+        }
 
         val rewardsDeferred = async {
             try {
@@ -5214,3 +5354,26 @@ class MeshRepository(val sessionManager: SessionManager) {
         }.getOrDefault(false)
     }
 }
+
+private val LESSON_SCENARIO_MATERIAL_TYPES = setOf(
+    "lesson_template",
+    "lesson_template_meeting",
+    "lesson_template_thematic",
+    "interactive_presentation",
+    "composed_document",
+    "illustration_abstract",
+    "video_lesson",
+    "workbook",
+    "self_education",
+    "spec",
+    "game_app",
+    "laboratory",
+    "laboratory_exercise"
+)
+
+private val DIGITAL_TEST_MATERIAL_TYPES = setOf(
+    "kim_variant",
+    "test_specification",
+    "final_test",
+    "functional_grammar_test"
+)

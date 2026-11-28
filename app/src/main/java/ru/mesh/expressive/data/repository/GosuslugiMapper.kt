@@ -46,7 +46,8 @@ object GosuslugiMapper {
         objType: String,
         clazz: Class<T>
     ): List<T> {
-        val result = mutableListOf<T>()
+        val dedupMap = LinkedHashMap<String, T>()
+        val unkeyedResult = mutableListOf<T>()
         for (resp in responses) {
             if (resp.objType != objType) continue
             if (resp.dataStatus.equals("error", ignoreCase = true)) {
@@ -59,9 +60,21 @@ object GosuslugiMapper {
             val items = resp.data ?: continue
             for (jsonObj in items) {
                 val action = jsonObj.get("obj_action")?.takeIf { !it.isJsonNull }?.asString
-                if (action == "delete") continue
+                val itemKey = jsonObj.get("marks_id")?.takeIf { !it.isJsonNull }?.asString?.takeIf { it.isNotBlank() }
+                    ?: jsonObj.get("object_id")?.takeIf { !it.isJsonNull }?.asString?.takeIf { it.isNotBlank() }
+                if (action.equals("delete", ignoreCase = true)) {
+                    if (itemKey != null) {
+                        dedupMap.remove(itemKey)
+                    }
+                    continue
+                }
                 try {
-                    result.add(gson.fromJson(jsonObj, clazz))
+                    val parsed = gson.fromJson(jsonObj, clazz)
+                    if (itemKey != null) {
+                        dedupMap[itemKey] = parsed
+                    } else {
+                        unkeyedResult.add(parsed)
+                    }
                 } catch (e: Exception) {
                     ru.mesh.expressive.util.RegionDiagnosticsLog.log(
                         "EPGU_MAP",
@@ -70,7 +83,9 @@ object GosuslugiMapper {
                 }
             }
         }
-        return result
+        return if (unkeyedResult.isEmpty()) dedupMap.values.toList()
+        else if (dedupMap.isEmpty()) unkeyedResult
+        else dedupMap.values.toList() + unkeyedResult
     }
 
     fun mapStudentProfile(
@@ -451,6 +466,9 @@ object GosuslugiMapper {
 
     fun mapMarks(marks: List<EpguMarkDto>, targetStudentId: String? = null): List<MarkItem> {
         return marks.mapNotNull { dto ->
+            if (!targetStudentId.isNullOrBlank() && !dto.studentId.isNullOrBlank() && dto.studentId != targetStudentId) {
+                return@mapNotNull null
+            }
             val parsed = parseMarkValue(dto, targetStudentId)
             if (parsed.rawValue.isBlank()) return@mapNotNull null
 
@@ -485,6 +503,9 @@ object GosuslugiMapper {
         targetStudentId: String? = null
     ): List<SubjectSummary> {
         val mappedMarks = mapMarks(marks, targetStudentId)
+        val markPeriodById = marks
+            .filter { !it.marksId.isNullOrBlank() && !it.periodId.isNullOrBlank() }
+            .associate { it.marksId!! to it.periodId!! }
         val marksBySubject = mappedMarks.groupBy { it.subject }
 
         val periodItemsBySubject = periodMarks
@@ -535,8 +556,14 @@ object GosuslugiMapper {
             val periods = subjPeriodItems.sortedBy { it.periodNum ?: 0 }.map { p ->
                 val start = extractDate(p.periodStartDate)
                 val end = extractDate(p.periodEndDate)
+                val targetPeriodId = p.periodId?.takeIf { it.isNotBlank() }
                 val pMarks = subjMarks.filter { m ->
-                    (start.isBlank() || m.date >= start) && (end.isBlank() || m.date <= end)
+                    val markPeriodId = markPeriodById[m.id]
+                    if (targetPeriodId != null && markPeriodId != null) {
+                        markPeriodId == targetPeriodId
+                    } else {
+                        (start.isBlank() || m.date >= start) && (end.isBlank() || m.date <= end)
+                    }
                 }
                 val pValid = pMarks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 2..5 }
                 val pAvg = if (pValid.isNotEmpty()) {

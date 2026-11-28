@@ -294,6 +294,14 @@ interface MeshProfileInfoApi {
         @Header("Partner-Source-Id") partnerSourceId: String = "MOBILE",
         @Header("x-mes-subsystem") subsystem: String = "familymp"
     ): Response<List<ProfileInfoItemDTO>>
+
+    @GET("api/profeducation/acl/v1/mod-acl/users/profile_info")
+    suspend fun getCollegeProfileInfo(
+        @Header("Authorization") bearerToken: String,
+        @Header("Auth-Token") authToken: String,
+        @Header("Partner-Source-Id") partnerSourceId: String = "MOBILE",
+        @Header("x-mes-subsystem") subsystem: String = "familypom"
+    ): Response<List<ProfileInfoItemDTO>>
 }
 
 interface MeshEmiasApi {
@@ -833,10 +841,12 @@ interface MeshGamificationApi {
 }
 
 interface MeshPartnerLaunchApi {
-    @GET("api/ej/partners/v1/homeworks/launch")
+    @GET
     suspend fun launchPartnerHomework(
+        @retrofit2.http.Url url: String,
         @Header("Authorization") token: String,
-        @Header("X-Mes-Subsystem") subsystem: String = "familymp",
+        @Header("Profile-Id") profileId: String,
+        @Header("x-mes-subsystem") subsystem: String = "familymp",
         @Header("client-type") clientType: String = "diary-mobile",
         @Query("material_id") materialId: String,
         @Query("work_id") workId: String? = null
@@ -961,9 +971,33 @@ object MeshNetworkClient {
     var onUnauthorizedListener: (() -> Unit)? = null
 
     private val regionHostInterceptor = okhttp3.Interceptor { chain ->
-        val request = chain.request()
+        val newRequest = applyRegionAndAuthHeaders(
+            request = chain.request(),
+            region = RegionRegistry.currentRegion,
+            collegeRoleId = RegionRegistry.collegeRoleId
+        )
+        chain.proceed(newRequest)
+    }
+
+    internal fun computeRowLimit(profileId: Long, studentId: Long): String {
+        var sum = 0
+        for (ch in profileId.toString()) {
+            if (ch.isDigit()) sum += ch - '0'
+        }
+        if (studentId > 0L) {
+            for (ch in studentId.toString()) {
+                if (ch.isDigit()) sum += ch - '0'
+            }
+        }
+        return sum.toString()
+    }
+
+    internal fun applyRegionAndAuthHeaders(
+        request: okhttp3.Request,
+        region: RegionConfig = RegionRegistry.currentRegion,
+        collegeRoleId: String = RegionRegistry.collegeRoleId
+    ): okhttp3.Request {
         val url = request.url
-        val region = RegionRegistry.currentRegion
         val targetHost = region.apiHost
 
         var urlChanged = false
@@ -1013,21 +1047,42 @@ object MeshNetworkClient {
             }
         }
 
-        if (region.isCollege && request.header("X-Mes-RoleId") == null) {
-            reqBuilder.addHeader("X-Mes-RoleId", "32")
+        val path = url.encodedPath
+        if (region.isCollege && !path.contains("/acl/") && request.header("X-Mes-RoleId") == null) {
+            reqBuilder.addHeader("X-Mes-RoleId", collegeRoleId)
+            reqChanged = true
+        } else if (region.isMoscowRegion && !region.isCollege && path.startsWith("/api/family/mobile/") && request.header("X-Mes-RoleId") == null) {
+            reqBuilder.addHeader("X-Mes-RoleId", if (collegeRoleId == "2") "2" else "1")
+            reqChanged = true
+        }
+
+        if (path.startsWith("/api/family/mobile/")) {
+            if (request.header("Accept") == null) {
+                reqBuilder.addHeader("Accept", "application/json")
+                reqChanged = true
+            }
+            if (request.header("x-row-limit") == null) {
+                val pid = request.header("Profile-Id")?.toLongOrNull() ?: 0L
+                val sid = url.queryParameter("student_id")?.toLongOrNull() ?: 0L
+                if (pid > 0L || sid > 0L) {
+                    reqBuilder.addHeader("x-row-limit", computeRowLimit(pid, sid))
+                    reqChanged = true
+                }
+            }
+        }
+
+        if (path.startsWith("/api/portfolio/") && request.header("Cookie") == null) {
+            reqBuilder.addHeader("Cookie", "aupd_current_role=4:2")
             reqChanged = true
         }
 
         val authHeader = request.header("Authorization")
-        val path = url.encodedPath
         val needsAuthToken = path.contains("/acl/") ||
             path.startsWith("/api/family/web/") ||
             (path.startsWith("/api/family/mobile/") && (region.isMoscowRegion || region.isCollege)) ||
             path.startsWith("/api/family/materials/") ||
             path.startsWith("/api/ej/rating/") ||
             path.startsWith("/api/profeducation/rating/") ||
-            path.startsWith("/api/gamification/") ||
-            path.startsWith("/api/portfolio/") ||
             path.startsWith("/api/avatarmanagement/")
         if (needsAuthToken &&
             authHeader != null &&
@@ -1038,8 +1093,7 @@ object MeshNetworkClient {
             reqChanged = true
         }
 
-        val newRequest = if (reqChanged) reqBuilder.build() else request
-        chain.proceed(newRequest)
+        return if (reqChanged) reqBuilder.build() else request
     }
 
     @Volatile

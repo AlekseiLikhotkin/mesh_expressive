@@ -1,9 +1,11 @@
 package ru.mesh.expressive.data.remote
 
 import com.google.gson.JsonParser
+import okhttp3.Request
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import ru.mesh.expressive.data.model.AttendanceType
@@ -14,6 +16,7 @@ class RegionConfigAndGosuslugiTest {
     @After
     fun resetRegion() {
         RegionRegistry.setActiveRegion(RegionRegistry.REGION_MOSCOW)
+        RegionRegistry.setCollegeRoleId("32")
     }
 
     @Test
@@ -177,5 +180,68 @@ class RegionConfigAndGosuslugiTest {
         assertEquals("task.pdf", mapped[0].attachments.first().name)
         assertEquals("Тест", mapped[0].teacherFiles.first().title)
         assertEquals("https://uchebnik.mos.ru/test", mapped[0].digitalTestUrl)
+    }
+
+    @Test
+    fun `college and moscow interceptors set expected Auth-Token, Cookie, x-row-limit and role headers`() {
+        val college = RegionRegistry.findById(RegionRegistry.REGION_MOSCOW_COLLEGE)
+
+        val mapiReq = Request.Builder()
+            .url("https://school.mos.ru/api/family/mobile/v1/profile")
+            .header("Authorization", "Bearer jwt-token")
+            .header("Profile-Id", "123")
+            .header("x-mes-subsystem", "familymp")
+            .build()
+        val mapiOut = MeshNetworkClient.applyRegionAndAuthHeaders(mapiReq, college, "32")
+        assertEquals("jwt-token", mapiOut.header("Auth-Token"))
+        assertEquals("familypom", mapiOut.header("X-Mes-Subsystem"))
+        assertEquals("32", mapiOut.header("X-Mes-RoleId"))
+        assertEquals("application/json", mapiOut.header("Accept"))
+        assertEquals("6", mapiOut.header("x-row-limit"))
+
+        val gamifReq = Request.Builder()
+            .url("https://school.mos.ru/api/gamification/v1/rewards/search")
+            .header("Authorization", "Bearer jwt-token")
+            .header("X-Mes-Subsystem", "familymp")
+            .build()
+        val gamifOut = MeshNetworkClient.applyRegionAndAuthHeaders(gamifReq, college, "2")
+        assertNull(gamifOut.header("Auth-Token"))
+        assertEquals("familypom", gamifOut.header("X-Mes-Subsystem"))
+        assertEquals("2", gamifOut.header("X-Mes-RoleId"))
+
+        val aclReq = Request.Builder()
+            .url("https://school.mos.ru/api/ej/acl/v1/mod-acl/users/profile_info")
+            .header("Authorization", "Bearer jwt-token")
+            .header("x-mes-subsystem", "familymp")
+            .build()
+        val aclOut = MeshNetworkClient.applyRegionAndAuthHeaders(aclReq, college, "32")
+        assertEquals("/api/profeducation/acl/v1/mod-acl/users/profile_info", aclOut.url.encodedPath)
+        assertEquals("jwt-token", aclOut.header("Auth-Token"))
+        assertEquals("familypom", aclOut.header("X-Mes-Subsystem"))
+        assertNull(aclOut.header("X-Mes-RoleId"))
+
+        val portfolioReq = Request.Builder()
+            .url("https://school.mos.ru/api/portfolio/app/persons/abc/rewards/list")
+            .header("Authorization", "Bearer jwt-token")
+            .header("x-mes-subsystem", "familymp")
+            .build()
+        val portfolioOut = MeshNetworkClient.applyRegionAndAuthHeaders(portfolioReq, college, "32")
+        assertNull(portfolioOut.header("Auth-Token"))
+        assertEquals("aupd_current_role=4:2", portfolioOut.header("Cookie"))
+        assertEquals("familypom", portfolioOut.header("X-Mes-Subsystem"))
+        assertEquals("32", portfolioOut.header("X-Mes-RoleId"))
+
+        val moscow = RegionRegistry.MOSCOW
+        val moscowOut = MeshNetworkClient.applyRegionAndAuthHeaders(mapiReq, moscow, "32")
+        assertEquals("jwt-token", moscowOut.header("Auth-Token"))
+        assertEquals("1", moscowOut.header("X-Mes-RoleId"))
+        assertEquals("application/json", moscowOut.header("Accept"))
+        assertEquals("6", moscowOut.header("x-row-limit"))
+
+        val mo = RegionRegistry.findById(50)
+        val moOut = MeshNetworkClient.applyRegionAndAuthHeaders(mapiReq, mo, "32")
+        assertEquals("authedu.mosreg.ru", moOut.url.host)
+        assertNull(moOut.header("Auth-Token"))
+        assertNull(moOut.header("X-Mes-RoleId"))
     }
 }

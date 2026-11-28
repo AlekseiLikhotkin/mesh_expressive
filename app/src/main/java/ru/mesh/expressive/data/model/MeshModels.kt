@@ -56,7 +56,9 @@ data class LessonScheduleItem(
     val testMaterials: List<LessonMaterialItem> = emptyList(),
     val fileMaterials: List<LessonMaterialItem> = emptyList(),
     val materialsCount: Int = 0,
-    val source: String? = null
+    val source: String? = null,
+    val isControlWork: Boolean = false,
+    val lessonFormName: String? = null
 ) {
     val isExtraActivity: Boolean
         get() = source.equals("AE", ignoreCase = true) || source.equals("EC", ignoreCase = true)
@@ -106,7 +108,13 @@ data class LessonDetailDTO(
     @SerializedName("teacher") val teacher: TeacherResponseDTO? = null,
     @SerializedName("marks") val marks: List<LessonDetailMarkDTO>? = null,
     @SerializedName("lesson_homeworks") val lessonHomeworks: List<LessonDetailHomeworkDTO>? = null,
-    @SerializedName("details") val details: LessonDetailInnerDTO? = null
+    @SerializedName("details") val details: LessonDetailInnerDTO? = null,
+    @SerializedName("course_lesson_type") val courseLessonType: String? = null,
+    @SerializedName("lesson_type_nsi") val lessonTypeNsi: LessonFormDTO? = null
+)
+
+data class LessonFormDTO(
+    @SerializedName("name") val name: String? = null
 )
 
 data class LessonDetailInnerDTO(
@@ -361,7 +369,9 @@ data class EventCalendarItemDTO(
     @SerializedName("marks") val marks: List<EventMarkDTO>? = null,
     @SerializedName("lesson_theme") val lessonTheme: String? = null,
     @SerializedName("title") val title: String? = null,
-    @SerializedName("bell_id") val bellId: Long? = null
+    @SerializedName("bell_id") val bellId: Long? = null,
+    @SerializedName("course_lesson_type") val courseLessonType: String? = null,
+    @SerializedName("lesson_form") val lessonForm: LessonFormDTO? = null
 )
 
 data class EventMaterialsCountDTO(
