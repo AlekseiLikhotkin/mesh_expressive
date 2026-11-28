@@ -3588,17 +3588,21 @@ class MeshRepository(val sessionManager: SessionManager) {
         actionName: String,
         title: String
     ): Boolean {
-        if (!isHomeworkMaterial) return false
         val mode = selectedMode.orEmpty().trim().lowercase()
-        if (mode == "learn" || mode == "homework_creation") return false
+        if (mode == "homework_creation") return false
         if (type in LESSON_SCENARIO_MATERIAL_TYPES) return false
         if (actionName.contains("изучить")) return false
+
+        val isExplicitTestType = type in DIGITAL_TEST_MATERIAL_TYPES ||
+            type.contains("test") ||
+            typeName.contains("тест")
+        if (isExplicitTestType) return true
+
+        if (!isHomeworkMaterial) return false
+        if (mode == "learn") return false
         if (mode == "execute") return true
 
-        return type.contains("test") ||
-            type in DIGITAL_TEST_MATERIAL_TYPES ||
-            typeName.contains("тест") ||
-            title.contains("тест") ||
+        return title.contains("тест") ||
             actionName.contains("пройти") ||
             actionName.contains("выполнить")
     }
