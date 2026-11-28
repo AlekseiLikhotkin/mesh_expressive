@@ -171,11 +171,12 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                                     databaseEnabled = true
                                     loadWithOverviewMode = true
                                     useWideViewPort = true
-                                    mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                                    userAgentString = settings.userAgentString + " MeshClient/2.0 MobileApp"
+                                    allowFileAccess = false
+                                    allowContentAccess = false
+                                    mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                                 }
 
-                                // Setup cookies with student session
+                                // Setup cookies strictly matching official LessonMaterial WebView
                                 val cookieManager = CookieManager.getInstance()
                                 cookieManager.setAcceptCookie(true)
                                 cookieManager.setAcceptThirdPartyCookies(this, true)
@@ -185,6 +186,7 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
 
                                 val activeRegion = viewModel.sessionManager.getActiveRegion()
                                 if (token.isNotBlank()) {
+                                    val rolePair = if (activeRegion.isCollege) "2:32" else "2:1"
                                     val cookieTargets = listOf(
                                         activeRegion.apiSchoolUrl,
                                         activeRegion.apiBaseUrl,
@@ -192,18 +194,35 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                                         "https://uchebnik.mos.ru"
                                     ).distinct()
                                     val cookieList = buildList {
-                                        add("auth_token=$token")
                                         add("aupd_token=$token")
+                                        add("aupd_current_role=$rolePair")
                                         if (contingentGuid.isNotBlank()) {
                                             add("student_person_id=$contingentGuid")
                                         }
-                                        add("aupd_current_role=2:1")
-                                        add("profile_id=${profile.profileId}")
-                                        add("token=$token")
                                     }
                                     cookieTargets.forEach { targetUrlStr ->
+                                        val targetHost = Uri.parse(targetUrlStr).host.orEmpty().lowercase()
+                                        val cookieDomain = listOf(
+                                            "mos.ru",
+                                            "mosreg.ru",
+                                            "tatar.ru",
+                                            "admoblkaluga.ru",
+                                            "05edu.ru",
+                                            "72to.ru",
+                                            "yanao.ru",
+                                            "edu35.ru",
+                                            "mso51.ru",
+                                            "tvobr.ru",
+                                            "edurb.ru"
+                                        ).firstOrNull { root ->
+                                            targetHost == root || targetHost.endsWith(".$root")
+                                        }?.let { ".$it" }
+                                        val domainAttr = if (cookieDomain != null) "Domain=$cookieDomain; " else ""
+                                        // Очищаем auth_token и token, чтобы test_player.js не уводил на /catalogue?waitingForLogin
+                                        cookieManager.setCookie(targetUrlStr, "auth_token=; ${domainAttr}Path=/; Max-Age=0")
+                                        cookieManager.setCookie(targetUrlStr, "token=; ${domainAttr}Path=/; Max-Age=0")
                                         cookieList.forEach { cookie ->
-                                            cookieManager.setCookie(targetUrlStr, "$cookie; Path=/; Secure; SameSite=None")
+                                            cookieManager.setCookie(targetUrlStr, "$cookie; ${domainAttr}Path=/; Secure")
                                         }
                                     }
                                     cookieManager.flush()
@@ -212,21 +231,17 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                                 webViewClient = object : WebViewClient() {
                                     override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                                         val reqUri = request?.url ?: return false
-                                        val host = reqUri.host.orEmpty()
-                                        if (host == "login.mos.ru" || host.endsWith(".login.mos.ru")) {
-                                            try {
-                                                val customTabsIntent = androidx.browser.customtabs.CustomTabsIntent.Builder()
-                                                    .setShowTitle(true)
-                                                    .build()
-                                                customTabsIntent.launchUrl(ctx, reqUri)
-                                            } catch (_: Exception) {
-                                                val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, reqUri).apply {
-                                                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        val scheme = reqUri.scheme.orEmpty().lowercase()
+                                        if (scheme != "http" && scheme != "https") {
+                                            return try {
+                                                val intent = Intent(Intent.ACTION_VIEW, reqUri).apply {
+                                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                                 }
                                                 ctx.startActivity(intent)
+                                                true
+                                            } catch (_: Exception) {
+                                                true
                                             }
-                                            viewModel.closeTestExecution()
-                                            return true
                                         }
                                         return false
                                     }
@@ -247,21 +262,7 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                                     }
                                 }
 
-                                if (!activeRegion.isGosuslugiProvider &&
-                                    (targetUrl.contains("school.mos.ru") ||
-                                        targetUrl.contains(activeRegion.apiHost) ||
-                                        targetUrl.contains(activeRegion.portalHost))
-                                ) {
-                                    val headers = mutableMapOf<String, String>()
-                                    if (token.isNotBlank()) {
-                                        headers["Authorization"] = "Bearer $token"
-                                        headers["x-mes-subsystem"] = "familymp"
-                                        headers["client-type"] = "diary-mobile"
-                                    }
-                                    loadUrl(targetUrl, headers)
-                                } else {
-                                    loadUrl(targetUrl)
-                                }
+                                loadUrl(targetUrl)
                             }
                         }
                     )
