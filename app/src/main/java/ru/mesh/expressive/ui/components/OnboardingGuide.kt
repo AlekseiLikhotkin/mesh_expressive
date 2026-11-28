@@ -53,8 +53,10 @@ class SpeechBubbleShape(
         val width = size.width
         val height = size.height
 
+        val minArrowX = cornerRadius + arrowWidth
+        val maxArrowX = (width - cornerRadius - arrowWidth).coerceAtLeast(minArrowX)
         val computedArrowX = when {
-            arrowCenterXPx > 0f -> arrowCenterXPx.coerceIn(cornerRadius + arrowWidth, width - cornerRadius - arrowWidth)
+            arrowCenterXPx > 0f -> arrowCenterXPx.coerceIn(minArrowX, maxArrowX)
             arrowDirection == ArrowDirection.TOP_LEFT -> 48f
             arrowDirection == ArrowDirection.TOP_RIGHT -> width - 48f
             else -> width / 2f

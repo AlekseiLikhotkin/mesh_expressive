@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -453,11 +454,11 @@ fun DashboardContent(
                 )
             }
         } else {
-            items(
+            itemsIndexed(
                 items = currentSchedule,
-                key = { it.id.ifBlank { "${dashboardDay.name}_${it.lessonNumber}_${it.startTime}_${it.subject}" } },
-                contentType = { "lesson" }
-            ) { lesson ->
+                key = { index, it -> "${index}_${it.id.ifBlank { "${dashboardDay.name}_${it.lessonNumber}_${it.startTime}_${it.subject}" }}" },
+                contentType = { _, _ -> "lesson" }
+            ) { _, lesson ->
                 LessonCard(
                     lesson = lesson,
                     isCompact = isCompactSchedule,
@@ -496,11 +497,11 @@ fun DashboardContent(
                 )
             }
         } else {
-            items(
+            itemsIndexed(
                 items = displayedHw,
-                key = { it.id },
-                contentType = { "homework" }
-            ) { hw ->
+                key = { index, it -> "${index}_${it.id}" },
+                contentType = { _, _ -> "homework" }
+            ) { _, hw ->
                 HomeworkCard(
                     homework = hw,
                     onClick = { onOpenHomeworkDetails(hw) },

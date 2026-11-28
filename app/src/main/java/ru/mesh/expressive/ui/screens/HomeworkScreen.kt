@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -185,7 +186,7 @@ fun HomeworkScreen(viewModel: MeshMainViewModel) {
                     )
                 }
             } else {
-                items(filteredList, key = { it.id }) { hw ->
+                itemsIndexed(filteredList, key = { index, it -> "${index}_${it.id}" }) { _, hw ->
                     val hwColor = if (hw.isDone)
                         MaterialTheme.colorScheme.surfaceContainerLowest
                     else

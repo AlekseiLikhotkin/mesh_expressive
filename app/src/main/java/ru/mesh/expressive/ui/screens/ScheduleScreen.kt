@@ -13,6 +13,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -426,11 +427,11 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
                     )
                 }
             } else {
-                items(
+                itemsIndexed(
                     items = lessons,
-                    key = { it.id.ifBlank { "${selectedDayIndex}_${it.lessonNumber}_${it.startTime}_${it.subject}" } },
-                    contentType = { "lesson" }
-                ) { lesson ->
+                    key = { index, it -> "${index}_${it.id.ifBlank { "${selectedDayIndex}_${it.lessonNumber}_${it.startTime}_${it.subject}" }}" },
+                    contentType = { _, _ -> "lesson" }
+                ) { _, lesson ->
                     DetailedLessonCard(
                         lesson = lesson,
                         isCompact = isCompactSchedule,

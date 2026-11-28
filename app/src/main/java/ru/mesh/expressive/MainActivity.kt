@@ -77,7 +77,8 @@ class MainActivity : ComponentActivity() {
 
     private fun handleDeepLink(intent: android.content.Intent?) {
         val uri = intent?.data ?: return
-        if (uri.scheme == "dnevnik-mes") {
+        if (uri.scheme == "dnevnik-mes" || uri.scheme == "gosuslugi-school") {
+            intent.data = null
             viewModelRef?.handleAuthDeepLink(uri)
         }
     }
@@ -1212,270 +1213,188 @@ fun ExpressiveFloatingDock(
 ) {
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
-
     val tabs = remember {
         listOf(
             Triple(MainTab.DASHBOARD, Icons.Filled.Home to Icons.Outlined.Home, "Главная"),
-            Triple(MainTab.SCHEDULE, Icons.Filled.CalendarToday to Icons.Outlined.CalendarToday, "Расписание"),
-            Triple(MainTab.HOMEWORK, Icons.Filled.EditNote to Icons.Outlined.EditNote, "Задания"),
+            Triple(MainTab.SCHEDULE, Icons.Filled.CalendarToday to Icons.Outlined.CalendarToday, "Уроки"),
+            Triple(MainTab.HOMEWORK, Icons.Filled.EditNote to Icons.Outlined.EditNote, "ДЗ"),
             Triple(MainTab.MARKS, Icons.Filled.Grade to Icons.Outlined.Grade, "Оценки")
         )
     }
 
     val currentTabState by rememberUpdatedState(currentTab)
     val onTabSelectedState by rememberUpdatedState(onTabSelected)
-
-    val coroutineScope = rememberCoroutineScope()
-    val textMeasurer = androidx.compose.ui.text.rememberTextMeasurer()
-    val labelStyle = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
-
-    val dropletWidthPx = density.run { 68.dp.toPx() }
-    val dropletHeightPx = density.run { 42.dp.toPx() }
-
-    // Precalculate deterministic resting expanded width for every tab
-    val fullTabWidthsPx = remember(density) {
-        tabs.associate { (tab, _, label) ->
-            val tw = textMeasurer.measure(label, labelStyle).size.width
-            val totalPx = density.run { 56.dp.toPx() } + tw
-            tab to totalPx
-        }
-    }
-
-    val animDropletLeft = remember { Animatable(0f) }
-    val settleProgress = remember { Animatable(1f) }
-
-    var isDragging by remember { mutableStateOf(false) }
-    var isSettling by remember { mutableStateOf(false) }
-    val isDropletActive = isDragging || isSettling
-
-    var releaseLeft by remember { mutableFloatStateOf(0f) }
-    var releaseWidth by remember { mutableFloatStateOf(0f) }
-
-    var fingerX by remember { mutableFloatStateOf(0f) }
-    var lastDeltaX by remember { mutableFloatStateOf(0f) }
     var dockWidth by remember { mutableFloatStateOf(0f) }
+    var isDragging by remember { mutableStateOf(false) }
 
-    val activeIndex = remember(currentTab) { tabs.indexOfFirst { it.first == currentTab }.coerceAtLeast(0) }
-    val targetLeft = density.run { (activeIndex * 50).dp.toPx() }
-    val targetWidth = fullTabWidthsPx[currentTab] ?: dropletWidthPx
-
-    val curDropletLeft = if (isDragging) {
-        animDropletLeft.value
-    } else {
-        releaseLeft + (targetLeft - releaseLeft) * settleProgress.value
-    }
-
-    val curDropletWidth = if (isDragging) {
-        dropletWidthPx
-    } else {
-        releaseWidth + (targetWidth - releaseWidth) * settleProgress.value
-    }
-
-    val curScale = if (isDragging) {
-        1.12f
-    } else {
-        1.12f - (0.12f * settleProgress.value)
-    }
-
-    val curElevation = if (isDragging) {
-        density.run { 8.dp.toPx() }
-    } else {
-        density.run { 8.dp.toPx() } * (1f - settleProgress.value)
-    }
-
-    // Liquid squish & stretch physics (active only during active drag)
-    val stretchX = if (isDragging) {
-        1f + (lastDeltaX.coerceIn(-20f, 20f) / 90f).let { kotlin.math.abs(it) }
-    } else 1.0f
-    val stretchY = 1f / kotlin.math.sqrt(stretchX)
+    val spatialSpring = remember { spring<Float>(dampingRatio = 0.85f, stiffness = 500f) }
+    val dpSpring = remember { spring<androidx.compose.ui.unit.Dp>(dampingRatio = 0.85f, stiffness = 500f) }
+    val colorSpring = remember { spring<Color>(dampingRatio = 1f, stiffness = 900f) }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
-        Surface(
-            shape = PillShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f),
-            shadowElevation = 8.dp,
-            border = androidx.compose.foundation.BorderStroke(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-            )
-        ) {
-            Box(
-                modifier = Modifier
-                    .onGloballyPositioned { coords ->
-                        dockWidth = coords.size.width.toFloat()
-                    }
-                    .pointerInput(Unit) {
-                        awaitPointerEventScope {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .onGloballyPositioned { coords ->
+                    dockWidth = coords.size.width.toFloat()
+                }
+                .pointerInput(Unit) {
+                    val dragThresholdPx = density.run { 10.dp.toPx() }
+                    awaitPointerEventScope {
+                        while (true) {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val touchStartX = down.position.x
+                            var dragActive = false
+
                             while (true) {
-                                val down = awaitFirstDown(requireUnconsumed = false)
-                                val curTab = currentTabState
-                                val curIndex = tabs.indexOfFirst { it.first == curTab }.coerceAtLeast(0)
-                                val activeLeft = density.run { (curIndex * 50).dp.toPx() }
-                                val activeW = fullTabWidthsPx[curTab] ?: dropletWidthPx
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) break
 
-                                val isOverActive = down.position.x >= activeLeft - 20.dp.toPx() &&
-                                    down.position.x <= activeLeft + activeW + 20.dp.toPx()
+                                val dx = change.position.x - touchStartX
+                                val uptime = change.uptimeMillis - down.uptimeMillis
 
-                                if (!isOverActive) {
-                                    continue
-                                }
-
-                                val touchStartX = down.position.x
-                                fingerX = touchStartX
-                                lastDeltaX = 0f
-
-                                var dragActive = false
-
-                                while (true) {
-                                    val event = awaitPointerEvent()
-                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-
-                                    if (!change.pressed) {
-                                        break
-                                    }
-
-                                    val dx = change.position.x - touchStartX
-                                    val uptime = change.uptimeMillis - down.uptimeMillis
-
-                                    // Hold threshold for liquid drag
-                                    if (!dragActive && (uptime > 150L || kotlin.math.abs(dx.toDouble()) > 14.0)) {
-                                        dragActive = true
-                                        isDragging = true
-                                        isSettling = false
-                                        fingerX = change.position.x
-                                        val curDropX = (fingerX - dropletWidthPx / 2f).coerceIn(4f, (dockWidth - dropletWidthPx - 4f).coerceAtLeast(4f))
-                                        coroutineScope.launch {
-                                            animDropletLeft.snapTo(curDropX)
-                                            settleProgress.snapTo(0f)
-                                        }
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    }
-
-                                    if (dragActive) {
-                                        change.consume()
-                                        lastDeltaX = change.position.x - fingerX
-                                        fingerX = change.position.x
-                                        val curDropX = (fingerX - dropletWidthPx / 2f).coerceIn(4f, (dockWidth - dropletWidthPx - 4f).coerceAtLeast(4f))
-
-                                        coroutineScope.launch {
-                                            animDropletLeft.snapTo(curDropX)
-                                        }
-
-                                        // Use static slot boundaries to prevent hysteresis vibration
-                                        if (dockWidth > 0f) {
-                                            val slotWidth = dockWidth / tabs.size.toFloat()
-                                            val slotIndex = (fingerX / slotWidth).toInt().coerceIn(0, tabs.size - 1)
-                                            val closest = tabs[slotIndex].first
-
-                                            if (closest != currentTabState) {
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                onTabSelectedState(closest)
-                                            }
-                                        }
-                                    }
+                                if (!dragActive && (uptime > 150L || kotlin.math.abs(dx) > dragThresholdPx)) {
+                                    dragActive = true
+                                    isDragging = true
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 }
 
                                 if (dragActive) {
-                                    releaseLeft = animDropletLeft.value
-                                    releaseWidth = dropletWidthPx
-                                    isDragging = false
-                                    isSettling = true
-                                    lastDeltaX = 0f
-
-                                    coroutineScope.launch {
-                                        settleProgress.snapTo(0f)
-                                        settleProgress.animateTo(
-                                            targetValue = 1f,
-                                            animationSpec = spring(
-                                                dampingRatio = 0.76f,
-                                                stiffness = 320f
-                                            )
-                                        )
-                                        isSettling = false
+                                    change.consume()
+                                    if (dockWidth > 0f) {
+                                        val slotWidth = dockWidth / tabs.size.toFloat()
+                                        val slotIndex = (change.position.x / slotWidth).toInt().coerceIn(0, tabs.lastIndex)
+                                        val targetTab = tabs[slotIndex].first
+                                        if (targetTab != currentTabState) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onTabSelectedState(targetTab)
+                                        }
                                     }
                                 }
                             }
+
+                            if (dragActive) {
+                                isDragging = false
+                            }
                         }
                     }
-                    .padding(horizontal = 6.dp, vertical = 6.dp)
-            ) {
-                // 1. Fluid Droplet Selection Card — RENDERED WHILE DRAGGING OR SETTLING!
-                if (isDropletActive) {
-                    val wDp = density.run { curDropletWidth.toDp() }
-                    val hDp = density.run { dropletHeightPx.toDp() }
-                    Box(
-                        modifier = Modifier
-                            .offset { IntOffset(curDropletLeft.roundToInt(), 0) }
-                            .size(width = wDp, height = hDp)
-                            .graphicsLayer {
-                                this.scaleX = curScale * stretchX
-                                this.scaleY = curScale * stretchY
-                                this.shadowElevation = curElevation
-                                this.shape = PillShape
-                            }
-                            .clip(PillShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer)
-                    )
-                }
+                },
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            tabs.forEachIndexed { index, (tab, icons, label) ->
+                val isSelected = currentTab == tab
+                val isFirst = index == 0
+                val isLast = index == tabs.lastIndex
 
-                // 2. Tab Items Row
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                val segmentWeight by animateFloatAsState(
+                    targetValue = if (isSelected) 2.1f else 1f,
+                    animationSpec = spatialSpring,
+                    label = "dockWeight_$index"
+                )
+                val startRadius by animateDpAsState(
+                    targetValue = if (isSelected || isFirst) 28.dp else 12.dp,
+                    animationSpec = dpSpring,
+                    label = "dockStartRadius_$index"
+                )
+                val endRadius by animateDpAsState(
+                    targetValue = if (isSelected || isLast) 28.dp else 12.dp,
+                    animationSpec = dpSpring,
+                    label = "dockEndRadius_$index"
+                )
+                val containerColor by animateColorAsState(
+                    targetValue = if (isSelected) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    },
+                    animationSpec = colorSpring,
+                    label = "dockBg_$index"
+                )
+                val contentColor by animateColorAsState(
+                    targetValue = if (isSelected) {
+                        MaterialTheme.colorScheme.onPrimary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    animationSpec = colorSpring,
+                    label = "dockFg_$index"
+                )
+                val shadowElevation by animateDpAsState(
+                    targetValue = when {
+                        isSelected && isDragging -> 8.dp
+                        isSelected -> 4.dp
+                        else -> 1.dp
+                    },
+                    animationSpec = dpSpring,
+                    label = "dockElev_$index"
+                )
+                val activeScale by animateFloatAsState(
+                    targetValue = if (isSelected && isDragging) 1.04f else 1f,
+                    animationSpec = spatialSpring,
+                    label = "dockScale_$index"
+                )
+
+                val segmentShape = RoundedCornerShape(
+                    topStart = startRadius,
+                    bottomStart = startRadius,
+                    topEnd = endRadius,
+                    bottomEnd = endRadius
+                )
+
+                Surface(
+                    modifier = Modifier
+                        .weight(segmentWeight)
+                        .fillMaxHeight()
+                        .graphicsLayer {
+                            scaleX = activeScale
+                            scaleY = activeScale
+                        }
+                        .clip(segmentShape)
+                        .clickable { onTabSelected(tab) },
+                    shape = segmentShape,
+                    color = containerColor,
+                    shadowElevation = shadowElevation
                 ) {
-                    tabs.forEach { (tab, icons, label) ->
-                        val isSelected = currentTab == tab
-
-                        // Normal tap background: starts fading in on release, perfectly matching the droplet
-                        val animBgColor by animateColorAsState(
-                            targetValue = if (isSelected && !isDragging) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-                            animationSpec = spring(dampingRatio = 0.75f, stiffness = 400f),
-                            label = "dockItemBg"
-                        )
-                        val contentColor by animateColorAsState(
-                            targetValue = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                            animationSpec = spring(dampingRatio = 0.8f, stiffness = 400f),
-                            label = "dockItemColor"
-                        )
-
-                        Surface(
-                            shape = PillShape,
-                            color = animBgColor,
-                            modifier = Modifier
-                                .clip(PillShape)
-                                .clickable { onTabSelected(tab) }
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = if (isSelected) 14.dp else 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = if (isSelected) 14.dp else 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                            Icon(
+                                imageVector = if (isSelected) icons.first else icons.second,
+                                contentDescription = label,
+                                tint = contentColor,
+                                modifier = Modifier.size(if (isSelected) 20.dp else 22.dp)
+                            )
+                            AnimatedVisibility(
+                                visible = isSelected,
+                                enter = fadeIn(animationSpec = spring(dampingRatio = 1f, stiffness = 1600f)) +
+                                    expandHorizontally(animationSpec = spring(dampingRatio = 0.9f, stiffness = 700f)),
+                                exit = fadeOut(animationSpec = spring(dampingRatio = 1f, stiffness = 1600f)) +
+                                    shrinkHorizontally(animationSpec = spring(dampingRatio = 0.9f, stiffness = 700f))
                             ) {
-                                Icon(
-                                    imageVector = if (isSelected) icons.first else icons.second,
-                                    contentDescription = label,
-                                    tint = contentColor,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                                AnimatedVisibility(
-                                    visible = isSelected,
-                                    enter = fadeIn() + expandHorizontally(),
-                                    exit = fadeOut() + shrinkHorizontally()
-                                ) {
-                                    Row {
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = contentColor,
-                                            maxLines = 1
-                                        )
-                                    }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = contentColor,
+                                        maxLines = 1
+                                    )
                                 }
                             }
                         }

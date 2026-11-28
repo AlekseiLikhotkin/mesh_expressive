@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -345,11 +346,11 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
                         )
                     }
                 } else if (viewMode == MarksViewMode.BY_SUBJECT) {
-                    items(
+                    itemsIndexed(
                         items = displaySubjectSummaries,
-                        key = { "${it.subjectId}_${it.subject}" },
-                        contentType = { "subject" }
-                    ) { subject ->
+                        key = { index, it -> "${index}_${it.subjectId}_${it.subject}" },
+                        contentType = { _, _ -> "subject" }
+                    ) { _, subject ->
                         SubjectMarksCard(
                             subjectSummary = subject,
                             showWeightedGpa = showWeightedGpa,

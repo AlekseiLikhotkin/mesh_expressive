@@ -777,7 +777,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                             val formattedDate = formatApiDateToReadable(dateKey, todayStr, tomorrowStr)
                             extraHwList.add(
                                 HomeworkItem(
-                                    id = "ev_hw_${ev.id ?: lessonNum}",
+                                    id = "ev_hw_${ev.id ?: 0}_${dateKey}_${lessonNum}_${hwDesc.hashCode()}",
                                     lessonId = ev.id,
                                     subject = ev.subjectName ?: "Предмет",
                                     description = hwDesc,
@@ -817,7 +817,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                 )
                 val primaryHwList = if (hwResp.isSuccessful && hwResp.body() != null) {
                     val payload = hwResp.body()!!.payload.orEmpty()
-                    payload.map { item ->
+                    payload.mapIndexed { idx, item ->
                         val dateAssigned = item.dateAssignedOn ?: ""
                         val dueDate = item.date ?: ""
                         val lessonDateTime = item.lessonDateTime ?: ""
@@ -825,7 +825,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                         val formattedDueDate = formatApiDateToReadable(dueDate, todayStr, tomorrowStr)
                         val formattedTargetDate = formatApiDateToReadable(rawTargetDate, todayStr, tomorrowStr)
                         HomeworkItem(
-                            id = item.homeworkEntryStudentId?.toString() ?: "",
+                            id = item.homeworkEntryStudentId?.toString()
+                                ?: "hw_${item.lessonId ?: 0}_${item.subjectId ?: 0}_${dueDate}_${idx}",
                             homeworkEntryStudentId = item.homeworkEntryStudentId,
                             lessonId = item.lessonId,
                             subject = item.subjectName ?: "Предмет",
@@ -1218,6 +1219,18 @@ class MeshRepository(val sessionManager: SessionManager) {
                     }
                     _classmates.value = classmatesList
                     sessionManager.cachedClassmates = classmatesList
+
+                    val birthdayNames = classmatesList
+                        .filter { it.isBirthdayToday && !it.isCurrentUser }
+                        .map { "${it.firstName} ${it.lastName}".trim() }
+                        .filter { it.isNotBlank() }
+                    if (birthdayNames.isNotEmpty()) {
+                        ru.mesh.expressive.MeshApplication.appContext?.let { ctx ->
+                            ru.mesh.expressive.util.MarksNotificationManager.notifyClassmateBirthdaysIfNeeded(
+                                ctx, sessionManager, birthdayNames
+                            )
+                        }
+                    }
                 }
             }
 

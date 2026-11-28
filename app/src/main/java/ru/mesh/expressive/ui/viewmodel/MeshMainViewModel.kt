@@ -136,6 +136,7 @@ class MeshMainViewModel(
         val notifyPoint: Boolean,
         val notifyPointExpiring: Boolean,
         val notifyFinal: Boolean,
+        val notifyBirthdays: Boolean,
         val notifyValues: Set<Int>,
         val showDetails: Boolean,
         val showGpaDelta: Boolean,
@@ -150,6 +151,7 @@ class MeshMainViewModel(
         notifyPoint = sessionManager.marksNotifyPoint,
         notifyPointExpiring = sessionManager.marksNotifyPointExpiring,
         notifyFinal = sessionManager.marksNotifyFinal,
+        notifyBirthdays = sessionManager.marksNotifyBirthdays,
         notifyValues = sessionManager.marksNotifyValues,
         showDetails = sessionManager.marksNotifyShowDetails,
         showGpaDelta = sessionManager.marksNotifyShowGpaDelta,
@@ -171,6 +173,7 @@ class MeshMainViewModel(
         sessionManager.marksNotifyPoint = next.notifyPoint
         sessionManager.marksNotifyPointExpiring = next.notifyPointExpiring
         sessionManager.marksNotifyFinal = next.notifyFinal
+        sessionManager.marksNotifyBirthdays = next.notifyBirthdays
         sessionManager.marksNotifyValues = next.notifyValues
         sessionManager.marksNotifyShowDetails = next.showDetails
         sessionManager.marksNotifyShowGpaDelta = next.showGpaDelta
@@ -793,6 +796,7 @@ class MeshMainViewModel(
             _isRefreshing.value = true
             try {
                 repository.saveAuthToken(token)
+            } catch (_: Exception) {
             } finally {
                 _isRefreshing.value = false
             }
@@ -802,8 +806,12 @@ class MeshMainViewModel(
     fun refreshData() {
         viewModelScope.launch {
             _isRefreshing.value = true
-            repository.fetchRemoteData()
-            _isRefreshing.value = false
+            try {
+                repository.fetchRemoteData()
+            } catch (_: Exception) {
+            } finally {
+                _isRefreshing.value = false
+            }
         }
     }
 
@@ -1199,7 +1207,9 @@ class MeshMainViewModel(
 
     fun loadScheduleForDates(beginDate: String, endDate: String) {
         viewModelScope.launch {
-            repository.loadScheduleForDateRange(beginDate, endDate)
+            try {
+                repository.loadScheduleForDateRange(beginDate, endDate)
+            } catch (_: Exception) {}
         }
     }
 
