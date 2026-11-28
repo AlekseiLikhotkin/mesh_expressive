@@ -3081,7 +3081,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                                 !rewritten.isNullOrBlank() -> rewritten
                                 !mat.uuid.isNullOrBlank() -> "$baseSchoolUrl$launcherPath?activity_url=${java.net.URLEncoder.encode("https://uchebnik.mos.ru/cms/materials/${mat.uuid}/launch", "UTF-8")}"
                                 mat.id != null -> "$baseSchoolUrl$launcherPath?activity_url=${java.net.URLEncoder.encode("https://uchebnik.mos.ru/cms/materials/${mat.id}/launch", "UTF-8")}"
-                                else -> "https://uchebnik.mos.ru"
+                                else -> null
                             }
 
                             val matTitle = detailed?.title?.takeIf { it.isNotBlank() }
@@ -3282,7 +3282,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                                             "$baseSchoolUrl$launcherPath?activity_url=${java.net.URLEncoder.encode(rewritten, "UTF-8")}"
                                         !dMat.uuid.isNullOrBlank() ->
                                             "$baseSchoolUrl$launcherPath?activity_url=${java.net.URLEncoder.encode("https://uchebnik.mos.ru/cms/materials/${dMat.uuid}/launch", "UTF-8")}"
-                                        else -> "https://uchebnik.mos.ru"
+                                        else -> null
                                     }
                                     testMaterials.add(
                                         LessonMaterialItem(

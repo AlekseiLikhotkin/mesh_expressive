@@ -1063,36 +1063,56 @@ class MeshMainViewModel(
     private val _selectedHomeworkForDetails = MutableStateFlow<ru.mesh.expressive.data.model.HomeworkItem?>(null)
     val selectedHomeworkForDetails: StateFlow<ru.mesh.expressive.data.model.HomeworkItem?> = _selectedHomeworkForDetails.asStateFlow()
 
-    fun openHomeworkDetails(homework: ru.mesh.expressive.data.model.HomeworkItem) {
+    private val _isLoadingHomeworkMaterials = MutableStateFlow(false)
+    val isLoadingHomeworkMaterials: StateFlow<Boolean> = _isLoadingHomeworkMaterials.asStateFlow()
+
+    private fun findLessonIdInSchedule(homework: ru.mesh.expressive.data.model.HomeworkItem): Long? {
+        val targetDate = homework.rawTargetDate.ifBlank { homework.rawDueDate }.substringBefore("T")
+        val candidates = if (targetDate.isNotBlank()) weekSchedule.value[targetDate].orEmpty() else emptyList()
+        val matched = candidates.firstOrNull {
+            it.subject.equals(homework.subject, ignoreCase = true)
+        } ?: weekSchedule.value.values.flatten().firstOrNull {
+            it.subject.equals(homework.subject, ignoreCase = true) &&
+                !it.homework.isNullOrBlank() &&
+                it.homework.trim() == homework.description.trim()
+        }
+        return matched?.id?.toLongOrNull()
+    }
+
+    fun openHomeworkDetails(
+        homework: ru.mesh.expressive.data.model.HomeworkItem,
+        forceRefresh: Boolean = false
+    ) {
         _selectedHomeworkForDetails.value = homework
-        val directLessonId = homework.lessonId
-        val fallbackLessonId = if (directLessonId == null || directLessonId <= 0L) {
-            val targetDate = homework.rawTargetDate.ifBlank { homework.rawDueDate }.substringBefore("T")
-            val candidates = if (targetDate.isNotBlank()) weekSchedule.value[targetDate].orEmpty() else emptyList()
-            val matched = candidates.firstOrNull {
-                it.subject.equals(homework.subject, ignoreCase = true)
-            } ?: weekSchedule.value.values.flatten().firstOrNull {
-                it.subject.equals(homework.subject, ignoreCase = true) &&
-                    !it.homework.isNullOrBlank() &&
-                    it.homework.trim() == homework.description.trim()
-            }
-            matched?.id?.toLongOrNull()
-        } else null
-        val lessonId = directLessonId?.takeIf { it > 0L } ?: fallbackLessonId
+        val directLessonId = homework.lessonId?.takeIf { it > 0L }
+        val initialLessonId = directLessonId ?: findLessonIdInSchedule(homework)
+        val targetDate = homework.rawTargetDate.ifBlank { homework.rawDueDate }.substringBefore("T")
 
         val hasUnenrichedTestUrl = homework.testMaterials.any { item ->
             val u = item.url.orEmpty()
             u.contains("/launcher/") && !u.contains("context=") && !u.contains("registration=")
         }
-        val needsMaterialsFetch = homework.teacherFiles.isEmpty() ||
+        val needsMaterialsFetch = forceRefresh ||
+            homework.teacherFiles.isEmpty() ||
             homework.testMaterials.isEmpty() ||
-            hasUnenrichedTestUrl
+            hasUnenrichedTestUrl ||
+            (homework.hasDigitalTest && homework.digitalTestUrl.isNullOrBlank())
         val hasMaterialRefs = !homework.materialRefs.isNullOrEmpty() || homework.hasDigitalTest
-        if (needsMaterialsFetch && ((lessonId != null && lessonId > 0) || hasMaterialRefs)) {
+        val canLoadDateRange = initialLessonId == null && targetDate.length == 10 && homework.hasDigitalTest
+        if (needsMaterialsFetch && ((initialLessonId != null && initialLessonId > 0) || hasMaterialRefs || canLoadDateRange)) {
+            _isLoadingHomeworkMaterials.value = true
             viewModelScope.launch {
                 try {
-                    var resolvedFiles = homework.teacherFiles
-                    var resolvedTests = if (hasUnenrichedTestUrl) emptyList() else homework.testMaterials
+                    var lessonId = initialLessonId
+                    if (lessonId == null && targetDate.length == 10) {
+                        val loaded = repository.loadScheduleForDateRange(targetDate, targetDate)
+                        if (loaded) {
+                            lessonId = findLessonIdInSchedule(homework)
+                        }
+                    }
+
+                    var resolvedFiles = if (forceRefresh) emptyList() else homework.teacherFiles
+                    var resolvedTests = if (forceRefresh || hasUnenrichedTestUrl) emptyList() else homework.testMaterials
 
                     if (lessonId != null && lessonId > 0) {
                         val detailed = repository.fetchLessonDetails(lessonId)
@@ -1131,12 +1151,18 @@ class MeshMainViewModel(
                             )
                         }
                     }
-                } catch (_: Exception) {}
+                } catch (_: Exception) {
+                } finally {
+                    _isLoadingHomeworkMaterials.value = false
+                }
             }
+        } else {
+            _isLoadingHomeworkMaterials.value = false
         }
     }
 
     fun closeHomeworkDetails() {
+        _isLoadingHomeworkMaterials.value = false
         _selectedHomeworkForDetails.value = null
     }
 

@@ -49,6 +49,7 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
         var progress by remember { mutableIntStateOf(0) }
         var isPageLoading by remember { mutableStateOf(true) }
         var webViewRef by remember { mutableStateOf<WebView?>(null) }
+        var loadErrorText by remember(targetUrl) { mutableStateOf<String?>(null) }
 
         Dialog(
             onDismissRequest = { viewModel.closeTestExecution() },
@@ -248,10 +249,32 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
 
                                     override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                                         isPageLoading = true
+                                        loadErrorText = null
                                     }
 
                                     override fun onPageFinished(view: WebView?, url: String?) {
                                         isPageLoading = false
+                                    }
+
+                                    override fun onReceivedError(
+                                        view: WebView?,
+                                        request: WebResourceRequest?,
+                                        error: WebResourceError?
+                                    ) {
+                                        if (request?.isForMainFrame == true) {
+                                            isPageLoading = false
+                                            val desc = error?.description?.toString().orEmpty()
+                                            loadErrorText = when {
+                                                desc.contains("ERR_ACCESS_DENIED", ignoreCase = true) ||
+                                                    desc.contains("ERR_TIMED_OUT", ignoreCase = true) ||
+                                                    desc.contains("ERR_CONNECTION", ignoreCase = true) ->
+                                                    "Нет доступа к ${request.url.host ?: "серверу МЭШ"} ($desc). Если включён VPN или блокировщик сети, добавьте приложение в исключения и повторите попытку."
+                                                desc.isNotBlank() ->
+                                                    "Не удалось открыть страницу: $desc"
+                                                else ->
+                                                    "Не удалось открыть страницу (код ${error?.errorCode ?: -1})"
+                                            }
+                                        }
                                     }
                                 }
 
@@ -266,6 +289,51 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                             }
                         }
                     )
+
+                    if (loadErrorText != null) {
+                        Surface(
+                            modifier = Modifier.fillMaxSize(),
+                            color = MaterialTheme.colorScheme.surface
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(24.dp),
+                                verticalArrangement = Arrangement.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = "Страница не загрузилась",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = loadErrorText!!,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(modifier = Modifier.height(16.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Button(onClick = {
+                                        loadErrorText = null
+                                        webViewRef?.reload()
+                                    }) {
+                                        Text("Повторить")
+                                    }
+                                    OutlinedButton(onClick = {
+                                        try {
+                                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl))
+                                            context.startActivity(intent)
+                                        } catch (_: Exception) {}
+                                    }) {
+                                        Text("В браузере")
+                                    }
+                                }
+                            }
+                        }
+                    }
 
                     if (isPageLoading && progress < 100) {
                         LinearProgressIndicator(

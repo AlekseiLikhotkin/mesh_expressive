@@ -28,6 +28,7 @@ import ru.mesh.expressive.util.DateUtils
 @Composable
 fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
     val selectedHw by viewModel.selectedHomeworkForDetails.collectAsState()
+    val isLoadingMaterials by viewModel.isLoadingHomeworkMaterials.collectAsState()
 
     if (selectedHw != null) {
         val hw = selectedHw!!
@@ -336,20 +337,48 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
                                         Text(
-                                            text = "Задание из библиотеки МЭШ",
+                                            text = when {
+                                                !hw.digitalTestUrl.isNullOrBlank() -> "Задание из библиотеки МЭШ"
+                                                isLoadingMaterials -> "Загружаем ссылку на задание..."
+                                                else -> "Не удалось получить ссылку на тест"
+                                            },
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
-                                Button(
-                                    onClick = {
-                                        val url = hw.digitalTestUrl ?: "https://uchebnik.mos.ru"
-                                        viewModel.openTestExecution(url, "${hw.subject}: Тест")
-                                    },
-                                    shape = PillShape
-                                ) {
-                                    Text("Выполнить", style = MaterialTheme.typography.labelMedium)
+                                val directUrl = hw.digitalTestUrl?.takeIf { it.isNotBlank() }
+                                when {
+                                    directUrl != null -> {
+                                        Button(
+                                            onClick = {
+                                                viewModel.openTestExecution(directUrl, "${hw.subject}: Тест")
+                                            },
+                                            shape = PillShape
+                                        ) {
+                                            Text("Выполнить", style = MaterialTheme.typography.labelMedium)
+                                        }
+                                    }
+                                    isLoadingMaterials -> {
+                                        FilledTonalButton(
+                                            onClick = {},
+                                            enabled = false,
+                                            shape = PillShape
+                                        ) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(14.dp),
+                                                strokeWidth = 2.dp
+                                            )
+                                        }
+                                    }
+                                    else -> {
+                                        FilledTonalButton(
+                                            onClick = { viewModel.openHomeworkDetails(hw, forceRefresh = true) },
+                                            shape = PillShape
+                                        ) {
+                                            Text("Повторить", style = MaterialTheme.typography.labelMedium)
+                                        }
+                                    }
                                 }
                             }
                         }
