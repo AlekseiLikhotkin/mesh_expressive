@@ -187,4 +187,37 @@ class DateUtilsTest {
         assertTrue(resolved[0].isCurrent)
         assertFalse(resolved[1].isCurrent)
     }
+
+    @Test
+    fun `resolveStudyPeriods keeps semesters from subjectSummaries even when corePeriods has 5 school periods`() {
+        val core = listOf(
+            CorePeriodItemDTO(id = 1L, name = "1 четверть", beginDate = "2025-09-01", endDate = "2025-10-25", isVacation = false),
+            CorePeriodItemDTO(id = 2L, name = "2 четверть", beginDate = "2025-11-05", endDate = "2025-12-28", isVacation = false),
+            CorePeriodItemDTO(id = 3L, name = "3 четверть", beginDate = "2026-01-12", endDate = "2026-03-20", isVacation = false),
+            CorePeriodItemDTO(id = 4L, name = "4 четверть", beginDate = "2026-03-30", endDate = "2026-05-25", isVacation = false),
+            CorePeriodItemDTO(id = 5L, name = "Промежуточная аттестация", beginDate = "2026-05-26", endDate = "2026-05-31", isVacation = false)
+        )
+        val summaries = listOf(
+            SubjectSummary(
+                subject = "Алгебра",
+                periods = listOf(
+                    SubjectPeriodInfo(title = "1 полугодие", startDate = "2025-09-01", endDate = "2025-12-28"),
+                    SubjectPeriodInfo(title = "2 полугодие", startDate = "2026-01-12", endDate = "2026-05-31")
+                )
+            )
+        )
+
+        val resolved = DateUtils.resolveStudyPeriods(
+            periodsSchedules = emptyList(),
+            subjectSummaries = summaries,
+            periodMode = "AUTO",
+            className = "10А",
+            todayOverride = "2025-11-28",
+            corePeriods = core
+        )
+
+        assertEquals(listOf("1 полугодие", "2 полугодие"), resolved.map { it.title })
+        assertTrue(resolved[0].isCurrent)
+        assertFalse(resolved[1].isCurrent)
+    }
 }

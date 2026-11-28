@@ -319,66 +319,75 @@ object DateUtils {
                 "QUARTERS" -> "четверт"
                 "TRIMESTERS" -> "триместр"
                 "SEMESTERS" -> "полугод"
+                "MODULES" -> "модул"
                 else -> null
             }
             val matchingCore = if (modeKeyword != null) {
                 coreOptions.filter { it.title.lowercase().contains(modeKeyword) }
             } else emptyList()
-            if (matchingCore.isNotEmpty()) {
-                return markCurrentPeriod(matchingCore, today)
-            }
             val matchingReal = if (modeKeyword != null) {
                 fromSubjects.filterKeys { it.lowercase().contains(modeKeyword) }
             } else emptyMap()
             if (matchingReal.isNotEmpty()) {
+                val coreByTitle = matchingCore.associateBy { it.title.lowercase() }
                 val sorted = matchingReal.map { (title, range) ->
+                    val coreMatch = coreByTitle[title.lowercase()]
                     StudyPeriodOption(
-                        id = title,
+                        id = coreMatch?.id ?: title,
                         title = title,
                         shortTitle = shortenPeriodTitle(title),
-                        startDate = range.first,
-                        endDate = range.second,
+                        startDate = range.first.ifBlank { coreMatch?.startDate.orEmpty() },
+                        endDate = range.second.ifBlank { coreMatch?.endDate.orEmpty() },
                         isCurrent = false
                     )
                 }.sortedBy { it.startDate.ifBlank { "9999-12-31" } }
                 return markCurrentPeriod(sorted, today)
             }
+            if (matchingCore.isNotEmpty()) {
+                return markCurrentPeriod(matchingCore, today)
+            }
             return buildFallbackPeriods(periodMode, startYear, today)
         }
 
-        if (coreOptions.isNotEmpty()) {
-            return markCurrentPeriod(coreOptions, today)
-        }
-
         if (fromSubjects.isNotEmpty()) {
-            // Если школа отдаёт смешанные типы периодов (напр. часть предметов по четвертям, часть по триместрам),
-            // оставляем доминирующую систему (плюс ПА), чтобы в селекторе не слипались четверти и триместры.
-            val hasQuarters = fromSubjects.keys.any { it.lowercase().contains("четверт") }
-            val hasTrimesters = fromSubjects.keys.any { it.lowercase().contains("триместр") }
-            val filteredSubjects = if (hasQuarters && hasTrimesters) {
-                val quarterScore = fromSubjects.keys
-                    .filter { it.lowercase().contains("четверт") }
-                    .sumOf { periodSubjectCounts[it] ?: 1 }
-                val trimesterScore = fromSubjects.keys
-                    .filter { it.lowercase().contains("триместр") }
-                    .sumOf { periodSubjectCounts[it] ?: 1 }
-                val dropKeyword = if (trimesterScore >= quarterScore) "четверт" else "триместр"
-                fromSubjects.filterKeys { !it.lowercase().contains(dropKeyword) }
+            // Если школа отдаёт смешанные типы периодов (напр. часть предметов по четвертям/триместрам/полугодиям),
+            // оставляем доминирующую систему (плюс ПА), чтобы в селекторе не слипались разные шкалы.
+            val systemKeywords = listOf("четверт", "триместр", "полугод", "модул")
+            val presentSystems = systemKeywords.filter { kw ->
+                fromSubjects.keys.any { it.lowercase().contains(kw) }
+            }
+            val filteredSubjects = if (presentSystems.size > 1) {
+                val dominantKeyword = presentSystems.maxByOrNull { kw ->
+                    fromSubjects.keys
+                        .filter { it.lowercase().contains(kw) }
+                        .sumOf { periodSubjectCounts[it] ?: 1 }
+                }
+                val droppedKeywords = presentSystems.filter { it != dominantKeyword }
+                fromSubjects.filterKeys { key ->
+                    val low = key.lowercase()
+                    droppedKeywords.none { kw -> low.contains(kw) }
+                }
             } else {
                 fromSubjects
             }
 
+            val coreByTitle = coreOptions.associateBy { it.title.lowercase() }
             val sorted = filteredSubjects.map { (title, range) ->
+                val coreMatch = coreByTitle[title.lowercase()]
                 StudyPeriodOption(
-                    id = title,
+                    id = coreMatch?.id ?: title,
                     title = title,
                     shortTitle = shortenPeriodTitle(title),
-                    startDate = range.first,
-                    endDate = range.second,
+                    startDate = range.first.ifBlank { coreMatch?.startDate.orEmpty() },
+                    endDate = range.second.ifBlank { coreMatch?.endDate.orEmpty() },
                     isCurrent = false
                 )
             }.sortedBy { it.startDate.ifBlank { "9999-12-31" } }
             return markCurrentPeriod(sorted, today)
+        }
+
+        if (coreOptions.isNotEmpty()) {
+            return markCurrentPeriod(coreOptions, today)
         }
 
         // 2. Периоды из /periods_schedules (включая полугодия и модули)
