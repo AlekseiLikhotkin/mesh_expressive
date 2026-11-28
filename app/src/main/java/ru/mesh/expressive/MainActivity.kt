@@ -345,7 +345,7 @@ fun MeshMainApp(
 
     val achievementServices = remember {
         listOf(
-            DrawerEntry(MainTab.PORTFOLIO, "Портфолио и Олимпиады", Icons.Default.MilitaryTech),
+            DrawerEntry(MainTab.PORTFOLIO, "Портфолио и Экзамены", Icons.Default.MilitaryTech),
             DrawerEntry(MainTab.GIFTS, "Подарки и Звёзды", Icons.Default.CardGiftcard),
             DrawerEntry(MainTab.RATING, "Рейтинг успеваемости", Icons.Default.EmojiEvents)
         )
@@ -798,7 +798,8 @@ fun MeshMainApp(
                                         MainTab.SCHEDULE -> "Расписание"
                                         MainTab.HOMEWORK -> "Задания"
                                         MainTab.MARKS -> "Оценки"
-                                        MainTab.PORTFOLIO -> "Портфолио и Олимпиады"
+                                        MainTab.EXAMS -> "Портфолио и Экзамены"
+                                        MainTab.PORTFOLIO -> "Портфолио и Экзамены"
                                         MainTab.GIFTS -> "Подарки и Звезды"
                                         MainTab.CLASSMATES -> "Мой класс"
                                         MainTab.RATING -> "Рейтинг"
@@ -938,6 +939,7 @@ fun MeshMainApp(
                         label = "SecondaryScreen"
                     ) { tab ->
                         when (tab) {
+                            MainTab.EXAMS -> PortfolioScreen(viewModel = viewModel, initialTabIndex = 3)
                             MainTab.PORTFOLIO -> PortfolioScreen(viewModel = viewModel)
                             MainTab.GIFTS -> GiftsScreen(viewModel = viewModel)
                             MainTab.CLASSMATES -> ClassmatesScreen(viewModel = viewModel)
@@ -1120,7 +1122,8 @@ private fun tabTitle(tab: MainTab): String = when (tab) {
     MainTab.SCHEDULE -> "Расписание"
     MainTab.HOMEWORK -> "Задания"
     MainTab.MARKS -> "Оценки"
-    MainTab.PORTFOLIO -> "Портфолио и Олимпиады"
+    MainTab.EXAMS -> "Портфолио и Экзамены"
+    MainTab.PORTFOLIO -> "Портфолио и Экзамены"
     MainTab.GIFTS -> "Звезды и подарки"
     MainTab.CLASSMATES -> "Мой класс"
     MainTab.RATING -> "Рейтинг класса"
@@ -1145,6 +1148,7 @@ private fun TabScreenContent(
         MainTab.SCHEDULE -> ScheduleScreen(viewModel = viewModel)
         MainTab.HOMEWORK -> HomeworkScreen(viewModel = viewModel)
         MainTab.MARKS -> MarksScreen(viewModel = viewModel)
+        MainTab.EXAMS -> PortfolioScreen(viewModel = viewModel, initialTabIndex = 3)
         MainTab.PORTFOLIO -> PortfolioScreen(viewModel = viewModel)
         MainTab.GIFTS -> GiftsScreen(viewModel = viewModel)
         MainTab.CLASSMATES -> ClassmatesScreen(viewModel = viewModel)

@@ -898,6 +898,24 @@ object MeshNetworkClient {
             .build()
             .create(MeshPortfolioApi::class.java)
     }
+
+    val examsApi: MeshExamsApi by lazy {
+        Retrofit.Builder()
+            .baseUrl("https://school.mos.ru/")
+            .client(okHttpClient)
+            .addConverterFactory(GsonConverterFactory.create(gson))
+            .build()
+            .create(MeshExamsApi::class.java)
+    }
+
+    val uchebnikExamsApi: MeshUchebnikExamsApi by lazy {
+        Retrofit.Builder()
+            .baseUrl("https://uchebnik.mos.ru/")
+            .client(okHttpClient)
+            .addConverterFactory(GsonConverterFactory.create(gson))
+            .build()
+            .create(MeshUchebnikExamsApi::class.java)
+    }
 }
 
 interface MeshPortfolioApi {
@@ -920,4 +938,69 @@ interface MeshPortfolioApi {
         @Path("personId") personGuid: String,
         @Query("size") size: Int = 50
     ): Response<PortfolioEventResponse>
+
+    @GET("api/portfolio/app/persons/{personId}/govexams/list")
+    suspend fun getGovExamsList(
+        @Header("Authorization") token: String,
+        @Header("Profile-Id") profileId: Long,
+        @Header("x-mes-subsystem") subsystem: String = "familymp",
+        @Header("client-type") clientType: String = "diary-mobile",
+        @Path("personId") personGuid: String
+    ): Response<GovExamResponse>
+
+    @GET("api/portfolio/app/persons/{personId}/diagnostic/independent-rating")
+    suspend fun getIndependentDiagnosticRating(
+        @Header("Authorization") token: String,
+        @Header("Profile-Id") profileId: Long,
+        @Header("x-mes-subsystem") subsystem: String = "familymp",
+        @Header("client-type") clientType: String = "diary-mobile",
+        @Path("personId") personGuid: String
+    ): Response<PortfolioDiagnosticRatingResponse>
+
+    @GET("api/portfolio/app/portfolio/v2/items/{entityType}/{id}")
+    suspend fun getPortfolioItemDetails(
+        @Header("Authorization") token: String,
+        @Header("Profile-Id") profileId: Long,
+        @Header("x-mes-subsystem") subsystem: String = "familymp",
+        @Header("client-type") clientType: String = "diary-mobile",
+        @Path("entityType") entityType: String,
+        @Path("id") id: Long
+    ): Response<PortfolioItemDetailResponse>
+}
+
+interface MeshExamsApi {
+    @GET("api/nsicache/v1/egeoge")
+    suspend fun getEgeOgeList(
+        @Header("Authorization") token: String,
+        @Header("x-mes-subsystem") subsystem: String = "familymp"
+    ): Response<com.google.gson.JsonElement>
+
+    @GET("api/exam/v1/rest/secure/challenge/stateexam/{materialType}/{materialId}/preview")
+    suspend fun getMaterialPreview(
+        @Header("Authorization") token: String,
+        @Header("x-mes-globalRoleId") profileRoleId: Long = 1L,
+        @Path("materialType") materialType: String,
+        @Path("materialId") materialId: Long
+    ): Response<EgeOgePreviewResponse>
+}
+
+interface MeshUchebnikExamsApi {
+    @GET("api/nsicache/v1/egeoge")
+    suspend fun getEgeOgeList(
+        @Header("Authorization") token: String,
+        @Header("x-mes-subsystem") subsystem: String = "familymp"
+    ): Response<com.google.gson.JsonElement>
+
+    @GET("egeoge/{examId}.json")
+    suspend fun getExamTasks(
+        @Header("Cache-Control") cacheControl: String = "no-cache",
+        @Path("examId") examId: Long
+    ): Response<EgeOgeSubjectDetailDTO>
+
+    @GET("egeoge/{examId}/{taskId}.json")
+    suspend fun getTaskMaterials(
+        @Header("Cache-Control") cacheControl: String = "no-cache",
+        @Path("examId") examId: Long,
+        @Path("taskId") taskId: Long
+    ): Response<EgeOgeTaskMaterialsDTO>
 }

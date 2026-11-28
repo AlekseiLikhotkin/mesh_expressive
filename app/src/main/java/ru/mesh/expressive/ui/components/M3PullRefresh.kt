@@ -22,15 +22,15 @@ fun ExpressivePullToRefreshBox(
 ) {
     val state = rememberPullToRefreshState()
 
-    if (state.isRefreshing) {
-        LaunchedEffect(true) {
+    LaunchedEffect(state.isRefreshing) {
+        if (state.isRefreshing && !isRefreshing) {
             onRefresh()
         }
     }
 
     LaunchedEffect(isRefreshing) {
         if (isRefreshing) {
-            state.startRefresh()
+            if (!state.isRefreshing) state.startRefresh()
         } else {
             state.endRefresh()
         }
@@ -41,11 +41,13 @@ fun ExpressivePullToRefreshBox(
     ) {
         content()
 
-        PullToRefreshContainer(
-            state = state,
-            modifier = Modifier.align(Alignment.TopCenter),
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-        )
+        if (state.isRefreshing || state.progress > 0.05f) {
+            PullToRefreshContainer(
+                state = state,
+                modifier = Modifier.align(Alignment.TopCenter),
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+        }
     }
 }

@@ -19,7 +19,7 @@ import ru.mesh.expressive.data.repository.AutoCompleteResult
 import ru.mesh.expressive.data.repository.MeshRepository
 
 enum class MainTab {
-    DASHBOARD, SCHEDULE, HOMEWORK, MARKS, GIFTS, RATING, CLASSMATES, ATTENDANCE, MEALS, PORTFOLIO, SETTINGS, AUTH
+    DASHBOARD, SCHEDULE, HOMEWORK, MARKS, EXAMS, GIFTS, RATING, CLASSMATES, ATTENDANCE, MEALS, PORTFOLIO, SETTINGS, AUTH
 }
 
 enum class DashboardDay {
@@ -215,6 +215,9 @@ class MeshMainViewModel(
     val vacationPeriods: StateFlow<List<VacationPeriodInfo>> = repository.vacationPeriods
     val upcomingVacation: StateFlow<VacationPeriodInfo?> = repository.upcomingVacation
     val portfolioAchievements: StateFlow<List<PortfolioAchievementItem>> = repository.portfolioAchievements
+    val portfolioDiagnostics: StateFlow<List<PortfolioDiagnosticItem>> = repository.portfolioDiagnostics
+    val govExams: StateFlow<List<GovExamItem>> = repository.govExams
+    val egeOgeExams: StateFlow<List<EgeOgeExamDTO>> = repository.egeOgeExams
     val isOffline: StateFlow<Boolean> = repository.isOffline
 
     val activeGpa: StateFlow<Double> = combine(
@@ -1198,6 +1201,100 @@ class MeshMainViewModel(
         viewModelScope.launch {
             repository.loadScheduleForDateRange(beginDate, endDate)
         }
+    }
+
+    private val _isExamsLoading = MutableStateFlow(false)
+    val isExamsLoading: StateFlow<Boolean> = _isExamsLoading.asStateFlow()
+
+    private val _selectedPrepExamDetail = MutableStateFlow<EgeOgeSubjectDetailDTO?>(null)
+    val selectedPrepExamDetail: StateFlow<EgeOgeSubjectDetailDTO?> = _selectedPrepExamDetail.asStateFlow()
+
+    private val _isPrepDetailLoading = MutableStateFlow(false)
+    val isPrepDetailLoading: StateFlow<Boolean> = _isPrepDetailLoading.asStateFlow()
+
+    private val _selectedTaskMaterials = MutableStateFlow<EgeOgeTaskMaterialsDTO?>(null)
+    val selectedTaskMaterials: StateFlow<EgeOgeTaskMaterialsDTO?> = _selectedTaskMaterials.asStateFlow()
+
+    private val _isTaskMaterialsLoading = MutableStateFlow(false)
+    val isTaskMaterialsLoading: StateFlow<Boolean> = _isTaskMaterialsLoading.asStateFlow()
+
+    fun refreshExams() {
+        viewModelScope.launch {
+            refreshExamsSuspend()
+        }
+    }
+
+    suspend fun refreshExamsSuspend() {
+        _isExamsLoading.value = true
+        try {
+            repository.refreshExams()
+        } finally {
+            _isExamsLoading.value = false
+        }
+    }
+
+    fun loadPrepExamTasks(examId: Long) {
+        viewModelScope.launch {
+            _isPrepDetailLoading.value = true
+            _selectedPrepExamDetail.value = null
+            try {
+                _selectedPrepExamDetail.value = repository.fetchExamTasks(examId)
+            } finally {
+                _isPrepDetailLoading.value = false
+            }
+        }
+    }
+
+    fun clearPrepExamDetail() {
+        _selectedPrepExamDetail.value = null
+        _selectedTaskMaterials.value = null
+    }
+
+    fun loadPrepTaskMaterials(examId: Long, taskId: Long) {
+        viewModelScope.launch {
+            _isTaskMaterialsLoading.value = true
+            _selectedTaskMaterials.value = null
+            try {
+                _selectedTaskMaterials.value = repository.fetchTaskMaterials(examId, taskId)
+            } finally {
+                _isTaskMaterialsLoading.value = false
+            }
+        }
+    }
+
+    fun clearPrepTaskMaterials() {
+        _selectedTaskMaterials.value = null
+    }
+
+    suspend fun resolveExamMaterialUrl(materialType: String, materialId: Long): String? {
+        return repository.resolveExamMaterialUrl(materialType, materialId)
+    }
+
+    private val _selectedPortfolioDetail = MutableStateFlow<PortfolioItemDetailDTO?>(null)
+    val selectedPortfolioDetail: StateFlow<PortfolioItemDetailDTO?> = _selectedPortfolioDetail.asStateFlow()
+
+    private val _isPortfolioDetailLoading = MutableStateFlow(false)
+    val isPortfolioDetailLoading: StateFlow<Boolean> = _isPortfolioDetailLoading.asStateFlow()
+
+    suspend fun refreshPortfolioSuspend() {
+        repository.refreshPortfolio()
+        repository.refreshExams()
+    }
+
+    fun loadPortfolioItemDetail(entityType: String, id: Long) {
+        viewModelScope.launch {
+            _isPortfolioDetailLoading.value = true
+            _selectedPortfolioDetail.value = null
+            try {
+                _selectedPortfolioDetail.value = repository.fetchPortfolioItemDetail(entityType, id)
+            } finally {
+                _isPortfolioDetailLoading.value = false
+            }
+        }
+    }
+
+    fun clearPortfolioItemDetail() {
+        _selectedPortfolioDetail.value = null
     }
 
     class Factory(

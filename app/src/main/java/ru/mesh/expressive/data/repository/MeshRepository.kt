@@ -424,6 +424,15 @@ class MeshRepository(val sessionManager: SessionManager) {
     private val _portfolioAchievements = MutableStateFlow<List<PortfolioAchievementItem>>(emptyList())
     val portfolioAchievements: StateFlow<List<PortfolioAchievementItem>> = _portfolioAchievements.asStateFlow()
 
+    private val _portfolioDiagnostics = MutableStateFlow<List<PortfolioDiagnosticItem>>(emptyList())
+    val portfolioDiagnostics: StateFlow<List<PortfolioDiagnosticItem>> = _portfolioDiagnostics.asStateFlow()
+
+    private val _govExams = MutableStateFlow<List<GovExamItem>>(emptyList())
+    val govExams: StateFlow<List<GovExamItem>> = _govExams.asStateFlow()
+
+    private val _egeOgeExams = MutableStateFlow<List<EgeOgeExamDTO>>(emptyList())
+    val egeOgeExams: StateFlow<List<EgeOgeExamDTO>> = _egeOgeExams.asStateFlow()
+
     private val _isOffline = MutableStateFlow(false)
     val isOffline: StateFlow<Boolean> = _isOffline.asStateFlow()
 
@@ -519,6 +528,12 @@ class MeshRepository(val sessionManager: SessionManager) {
             _upcomingVacation.value = vacs.find { v -> v.isCurrent || v.isUpcoming }
         }
         sessionManager.cachedPortfolioAchievements?.let { _portfolioAchievements.value = it }
+        sessionManager.cachedPortfolioDiagnostics?.let { cached ->
+            val valid = cached.filter { it.id > 0L || it.percent > 0.0 || it.resultMark > 0 }
+            if (valid.isNotEmpty()) _portfolioDiagnostics.value = valid
+        }
+        sessionManager.cachedGovExams?.let { _govExams.value = it }
+        sessionManager.cachedEgeOgeExams?.let { _egeOgeExams.value = it }
     }
 
     suspend fun saveAuthToken(token: String) {
@@ -543,6 +558,10 @@ class MeshRepository(val sessionManager: SessionManager) {
         _mealsBalance.value = MealsBalance()
         _ratingInfo.value = RatingInfo()
         _attendance.value = AttendanceSummary()
+        _portfolioAchievements.value = emptyList()
+        _portfolioDiagnostics.value = emptyList()
+        _govExams.value = emptyList()
+        _egeOgeExams.value = emptyList()
     }
 
     private val isFetchingRemote = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -893,54 +912,14 @@ class MeshRepository(val sessionManager: SessionManager) {
             }
         } catch (_: Exception) {}
 
-        // 3.2. Портфолио и достижения (Portfolio Gateway API)
+        // 3.2. Портфолио, олимпиады, награды и диагностики (Portfolio Gateway API)
         try {
-            val activeGuid = _studentProfile.value.contingentGuid.ifBlank { "3473f068-8ec0-47a1-920a-a18e75d6c389" }
-            val rewardsResp = MeshNetworkClient.portfolioApi.getRewardsList(
-                token = bearerToken,
-                profileId = dynamicProfileId,
-                personGuid = activeGuid,
-                size = 50
-            )
-            val eventsResp = MeshNetworkClient.portfolioApi.getEventsList(
-                token = bearerToken,
-                profileId = dynamicProfileId,
-                personGuid = activeGuid,
-                size = 50
-            )
+            fetchPortfolioInternal(bearerToken, dynamicProfileId, _studentProfile.value.contingentGuid)
+        } catch (_: Exception) {}
 
-            val achievements = mutableListOf<PortfolioAchievementItem>()
-            rewardsResp.body()?.data.orEmpty().forEach { r ->
-                achievements.add(
-                    PortfolioAchievementItem(
-                        id = r.id,
-                        title = r.name.ifBlank { "Награда" },
-                        category = r.category?.value ?: "Достижение",
-                        level = r.levelReward?.value ?: "Школьный",
-                        type = r.rewardType?.value ?: "Награда",
-                        date = r.date.orEmpty(),
-                        organization = ""
-                    )
-                )
-            }
-            eventsResp.body()?.data.orEmpty().forEach { ev ->
-                achievements.add(
-                    PortfolioAchievementItem(
-                        id = ev.id,
-                        title = ev.name.ifBlank { "Мероприятие" },
-                        category = ev.category?.value ?: "Мероприятие",
-                        level = ev.levelEvent?.value ?: "Школьный",
-                        type = "Мероприятие",
-                        date = ev.startDate.orEmpty(),
-                        organization = ev.organizators.orEmpty()
-                    )
-                )
-            }
-            if (achievements.isNotEmpty()) {
-                val sorted = achievements.sortedByDescending { it.date }
-                _portfolioAchievements.value = sorted
-                sessionManager.cachedPortfolioAchievements = sorted
-            }
+        // 3.3. Экзамены ГИА / Пробные и Подготовка ЕГЭ/ОГЭ
+        try {
+            fetchExamsInternal(bearerToken, dynamicProfileId, _studentProfile.value.contingentGuid)
         } catch (_: Exception) {}
 
         // 4. Оценки и сводки по предметам (Mobile API)
@@ -3297,6 +3276,356 @@ class MeshRepository(val sessionManager: SessionManager) {
                 isFromServer = sessionManager.hasServerRoundingLimits,
                 isManualOverride = false
             )
+        }
+    }
+
+    private suspend fun fetchExamsInternal(
+        bearerToken: String,
+        profileId: Long,
+        contingentGuid: String
+    ) = kotlinx.coroutines.coroutineScope {
+        val activeGuid = contingentGuid.ifBlank { "3473f068-8ec0-47a1-920a-a18e75d6c389" }
+        val mandatorySubjects = setOf(
+            "русский язык",
+            "математика",
+            "математика базовая",
+            "математика (базовый уровень)",
+            "итоговое сочинение",
+            "итоговое изложение",
+            "итоговое собеседование"
+        )
+
+        val govJob = launch {
+            try {
+                val govResp = MeshNetworkClient.portfolioApi.getGovExamsList(
+                    token = bearerToken,
+                    profileId = profileId,
+                    personGuid = activeGuid
+                )
+                android.util.Log.d("MeshExams", "govexams/list code=${govResp.code()} guid=$activeGuid size=${govResp.body()?.data?.size}")
+                if (govResp.isSuccessful && govResp.body() != null) {
+                    val list = govResp.body()!!.data.orEmpty().map { dto ->
+                        val subjLower = dto.name.trim().lowercase()
+                        GovExamItem(
+                            id = dto.id,
+                            examsId = dto.examsId ?: dto.id,
+                            name = dto.name.ifBlank { "Экзамен" },
+                            date = dto.date.orEmpty(),
+                            formaGia = dto.formaGia.orEmpty(),
+                            isApprobation = dto.approbation == true,
+                            subjectId = dto.subjectId ?: 0L,
+                            normalizedMarkValue = dto.normalizedMarkValue.orEmpty(),
+                            normalizedMarkBasis = dto.normalizedMarkBasis.orEmpty(),
+                            primaryMarkValue = dto.primaryMarkValue,
+                            primaryMarkBasis = dto.primaryMarkBasis,
+                            positiveResultThreshold = dto.positiveResultThreshold ?: 0,
+                            percentMarkValue = dto.percentMarkValue,
+                            isCredit = (dto.isCredit ?: 0) == 1,
+                            variant = dto.examResult?.variant,
+                            scoreA = dto.examResult?.scoreA,
+                            scoreB = dto.examResult?.scoreB,
+                            scoreC = dto.examResult?.scoreC,
+                            scoreD = dto.examResult?.scoreD,
+                            resultUrl = dto.examResult?.url?.takeIf { it.isNotBlank() },
+                            isMandatory = mandatorySubjects.any { subjLower.contains(it) }
+                        )
+                    }.sortedByDescending { it.date }
+                    _govExams.value = list
+                    sessionManager.cachedGovExams = list
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("MeshExams", "govexams/list error", e)
+            }
+        }
+
+        val prepJob = launch {
+            try {
+                var egeOgeResp = MeshNetworkClient.uchebnikExamsApi.getEgeOgeList(token = bearerToken)
+                android.util.Log.d("MeshExams", "uchebnik egeoge code=${egeOgeResp.code()}")
+                if (!egeOgeResp.isSuccessful) {
+                    egeOgeResp = MeshNetworkClient.examsApi.getEgeOgeList(token = bearerToken)
+                    android.util.Log.d("MeshExams", "school egeoge code=${egeOgeResp.code()}")
+                }
+                if (egeOgeResp.isSuccessful && egeOgeResp.body() != null) {
+                    val root = egeOgeResp.body()!!
+                    val gson = com.google.gson.Gson()
+                    val levels: List<EgeOgeLevelDTO> = when {
+                        root.isJsonArray -> root.asJsonArray.mapNotNull { el ->
+                            try { gson.fromJson(el, EgeOgeLevelDTO::class.java) } catch (_: Exception) { null }
+                        }
+                        root.isJsonObject -> listOfNotNull(
+                            try { gson.fromJson(root, EgeOgeLevelDTO::class.java) } catch (_: Exception) { null }
+                        )
+                        else -> emptyList()
+                    }
+                    val flattened = levels.flatMap { lvl ->
+                        val lvlName = lvl.levelName
+                        lvl.exam.orEmpty().map { ex ->
+                            if (ex.levelName.isNullOrBlank() && !lvlName.isNullOrBlank()) {
+                                ex.copy(levelName = lvlName)
+                            } else ex
+                        }
+                    }
+                    android.util.Log.d("MeshExams", "egeoge parsed count=${flattened.size}")
+                    if (flattened.isNotEmpty()) {
+                        _egeOgeExams.value = flattened
+                        sessionManager.cachedEgeOgeExams = flattened
+                    }
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("MeshExams", "egeoge error", e)
+            }
+        }
+
+        govJob.join()
+        prepJob.join()
+    }
+
+    suspend fun refreshExams() = withContext(Dispatchers.IO) {
+        val rawToken = sessionManager.authToken
+        val profileId = sessionManager.profileId.toLongOrNull() ?: 0L
+        if (!rawToken.isNullOrBlank() && profileId > 0L) {
+            val bearer = if (rawToken.startsWith("Bearer ")) rawToken else "Bearer $rawToken"
+            fetchExamsInternal(bearer, profileId, _studentProfile.value.contingentGuid)
+        }
+    }
+
+    suspend fun fetchExamTasks(examId: Long): EgeOgeSubjectDetailDTO? = withContext(Dispatchers.IO) {
+        try {
+            val resp = MeshNetworkClient.uchebnikExamsApi.getExamTasks(examId = examId)
+            if (resp.isSuccessful) resp.body() else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun fetchTaskMaterials(examId: Long, taskId: Long): EgeOgeTaskMaterialsDTO? = withContext(Dispatchers.IO) {
+        try {
+            val resp = MeshNetworkClient.uchebnikExamsApi.getTaskMaterials(examId = examId, taskId = taskId)
+            if (resp.isSuccessful) resp.body() else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun resolveExamMaterialUrl(materialType: String, materialId: Long): String? = withContext(Dispatchers.IO) {
+        val rawToken = sessionManager.authToken ?: return@withContext null
+        val bearer = if (rawToken.startsWith("Bearer ")) rawToken else "Bearer $rawToken"
+        try {
+            val resp = MeshNetworkClient.examsApi.getMaterialPreview(
+                token = bearer,
+                materialType = materialType,
+                materialId = materialId
+            )
+            if (resp.isSuccessful) {
+                resp.body()?.url?.takeIf { it.isNotBlank() } ?: resp.body()?.previewUrl?.takeIf { it.isNotBlank() }
+            } else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private suspend fun fetchPortfolioInternal(
+        bearerToken: String,
+        profileId: Long,
+        contingentGuid: String
+    ) = kotlinx.coroutines.coroutineScope {
+        val activeGuid = contingentGuid.ifBlank { "3473f068-8ec0-47a1-920a-a18e75d6c389" }
+
+        val rewardsDeferred = async {
+            try {
+                MeshNetworkClient.portfolioApi.getRewardsList(
+                    token = bearerToken,
+                    profileId = profileId,
+                    personGuid = activeGuid,
+                    size = 9999
+                ).body()?.data.orEmpty()
+            } catch (_: Exception) { emptyList() }
+        }
+
+        val eventsDeferred = async {
+            try {
+                MeshNetworkClient.portfolioApi.getEventsList(
+                    token = bearerToken,
+                    profileId = profileId,
+                    personGuid = activeGuid,
+                    size = 200
+                ).body()?.data.orEmpty()
+            } catch (_: Exception) { emptyList() }
+        }
+
+        val diagDeferred = async {
+            try {
+                val resp = MeshNetworkClient.portfolioApi.getIndependentDiagnosticRating(
+                    token = bearerToken,
+                    profileId = profileId,
+                    personGuid = activeGuid
+                )
+                android.util.Log.d("MeshPortfolio", "diagRating code=${resp.code()} years=${resp.body()?.data?.size}")
+                resp.body()?.data.orEmpty()
+            } catch (_: Exception) { emptyList() }
+        }
+
+        val rewards = rewardsDeferred.await()
+        val events = eventsDeferred.await()
+        val diagYears = diagDeferred.await()
+
+        val rewardsByEntityId = rewards
+            .filter { !it.entityId.isNullOrBlank() }
+            .associateBy { it.entityId!!.trim() }
+        val matchedRewardIds = mutableSetOf<Long>()
+
+        val achievements = mutableListOf<PortfolioAchievementItem>()
+
+        events.forEach { ev ->
+            val linkedReward = rewardsByEntityId[ev.id.toString()]
+            if (linkedReward != null) matchedRewardIds.add(linkedReward.id)
+
+            val stages = ev.olympiadResult.orEmpty().map { res ->
+                OlympiadStageResult(
+                    name = res.nameContest?.takeIf { it.isNotBlank() } ?: "Этап",
+                    score = res.contestScore ?: 0.0,
+                    maxScore = res.maxContestScore ?: 0.0
+                )
+            }
+            val totalScore = stages.lastOrNull()?.score
+            val maxScore = stages.lastOrNull()?.maxScore?.takeIf { it > 0.0 } ?: ev.maxScore?.toDouble()
+            val isOlympiad = ev.typeCode == 8 ||
+                ev.name.contains("олимпиад", ignoreCase = true) ||
+                ev.name.contains("всош", ignoreCase = true) ||
+                ev.name.contains("мош", ignoreCase = true) ||
+                stages.isNotEmpty()
+
+            val evFiles = (ev.fileReferences.orEmpty() + linkedReward?.fileReferences.orEmpty())
+                .filter { it.deleted != true && it.id > 0L }
+                .distinctBy { it.id }
+                .map { PortfolioFileAttachment(id = it.id, name = it.name.ifBlank { "Документ_${it.id}.pdf" }) }
+
+            achievements.add(
+                PortfolioAchievementItem(
+                    id = ev.id,
+                    title = ev.name.ifBlank { "Мероприятие" },
+                    category = ev.category?.value ?: if (isOlympiad) "Наука" else "Мероприятие",
+                    subcategory = ev.subcategory.orEmpty(),
+                    level = ev.levelOlympiad?.value ?: ev.levelEvent?.value ?: linkedReward?.levelReward?.value ?: "Школьный",
+                    type = if (isOlympiad) "Олимпиада" else "Мероприятие",
+                    date = ev.startDate.orEmpty(),
+                    endDate = ev.endDate.orEmpty(),
+                    organization = ev.organizators.orEmpty(),
+                    description = ev.description.orEmpty(),
+                    format = ev.format?.value.orEmpty(),
+                    profile = ev.profile.orEmpty(),
+                    stageEvent = ev.stageEvent.orEmpty(),
+                    location = ev.locationName ?: ev.location.orEmpty(),
+                    resultText = ev.result.orEmpty(),
+                    rewardName = linkedReward?.rewardType?.value ?: linkedReward?.name.orEmpty(),
+                    rewardNumber = linkedReward?.rewardNumber.orEmpty(),
+                    statusReward = linkedReward?.statusReward?.value.orEmpty(),
+                    isVerified = ev.source?.code == 12 || linkedReward?.source?.code == 12,
+                    isOlympiad = isOlympiad,
+                    entityType = linkedReward?.entityType ?: if (isOlympiad) "study" else "event",
+                    subjects = ev.subjects.orEmpty().mapNotNull { it.value?.takeIf { s -> s.isNotBlank() } },
+                    olympiadResults = stages,
+                    score = totalScore,
+                    maxScore = maxScore,
+                    files = evFiles
+                )
+            )
+        }
+
+        rewards.filter { it.id !in matchedRewardIds }.forEach { r ->
+            val isOlympiad = r.name.contains("олимпиад", ignoreCase = true) ||
+                r.name.contains("всош", ignoreCase = true) ||
+                r.name.contains("мош", ignoreCase = true)
+            val rFiles = r.fileReferences.orEmpty()
+                .filter { it.deleted != true && it.id > 0L }
+                .map { PortfolioFileAttachment(id = it.id, name = it.name.ifBlank { "Награда_${it.id}.pdf" }) }
+
+            achievements.add(
+                PortfolioAchievementItem(
+                    id = r.id + 10_000_000L,
+                    title = r.name.ifBlank { "Награда" },
+                    category = r.category?.value ?: "Достижение",
+                    subcategory = r.subcategory?.value.orEmpty(),
+                    level = r.levelReward?.value ?: "Школьный",
+                    type = r.rewardType?.value ?: "Награда",
+                    date = r.date.orEmpty(),
+                    organization = "",
+                    description = r.description.orEmpty(),
+                    rewardName = r.rewardType?.value ?: r.name,
+                    rewardNumber = r.rewardNumber.orEmpty(),
+                    statusReward = r.statusReward?.value.orEmpty(),
+                    isVerified = r.source?.code == 12,
+                    isOlympiad = isOlympiad,
+                    entityType = r.entityType ?: "reward",
+                    files = rFiles
+                )
+            )
+        }
+
+        if (achievements.isNotEmpty()) {
+            val sorted = achievements.sortedByDescending { it.date }
+            _portfolioAchievements.value = sorted
+            sessionManager.cachedPortfolioAchievements = sorted
+        }
+
+        val diags = diagYears.flatMap { y ->
+            val yearLabel = y.learningYear.orEmpty()
+            y.independentDiagnosticRating.orEmpty().map { d ->
+                val primaryScope = d.ratingClass ?: d.ratingSchool ?: d.ratingRegion
+                val mark = primaryScope?.studentResultMarkValue ?: 0
+                val maxRes = d.maxResult?.takeIf { it > 0.0 }
+                    ?: primaryScope?.diagnosticMaxResult?.toDoubleOrNull()?.takeIf { it > 0.0 }
+                    ?: 100.0
+                val pct = primaryScope?.studentResult ?: if (maxRes > 0.0 && mark > 0) (mark / maxRes) * 100.0 else 0.0
+                PortfolioDiagnosticItem(
+                    id = d.workId ?: 0L,
+                    learningYear = yearLabel,
+                    subject = d.subject.orEmpty().ifBlank { "Диагностика МЦКО" },
+                    resultMark = mark,
+                    maxResult = maxRes,
+                    percent = pct,
+                    level = primaryScope?.studentLevel.orEmpty(),
+                    classPlace = d.ratingClass?.studentPlace,
+                    classBetterThan = d.ratingClass?.diagnosticPercentLowerOthers,
+                    schoolPlace = d.ratingSchool?.studentPlace,
+                    schoolBetterThan = d.ratingSchool?.diagnosticPercentLowerOthers,
+                    regionPlace = d.ratingRegion?.studentPlace,
+                    regionBetterThan = d.ratingRegion?.diagnosticPercentLowerOthers,
+                    firstPlacePercent = primaryScope?.firstPlaceResult
+                )
+            }
+        }.filter { it.subject.isNotBlank() && (it.id > 0L || it.percent > 0.0 || it.resultMark > 0) }
+        if (diags.isNotEmpty()) {
+            _portfolioDiagnostics.value = diags
+            sessionManager.cachedPortfolioDiagnostics = diags
+        }
+    }
+
+    suspend fun refreshPortfolio() = withContext(Dispatchers.IO) {
+        val rawToken = sessionManager.authToken
+        val profileId = sessionManager.profileId.toLongOrNull() ?: 0L
+        if (!rawToken.isNullOrBlank() && profileId > 0L) {
+            val bearer = if (rawToken.startsWith("Bearer ")) rawToken else "Bearer $rawToken"
+            fetchPortfolioInternal(bearer, profileId, _studentProfile.value.contingentGuid)
+        }
+    }
+
+    suspend fun fetchPortfolioItemDetail(entityType: String, id: Long): PortfolioItemDetailDTO? = withContext(Dispatchers.IO) {
+        val rawToken = sessionManager.authToken ?: return@withContext null
+        val profileId = sessionManager.profileId.toLongOrNull() ?: 0L
+        if (profileId <= 0L) return@withContext null
+        val bearer = if (rawToken.startsWith("Bearer ")) rawToken else "Bearer $rawToken"
+        try {
+            val resp = MeshNetworkClient.portfolioApi.getPortfolioItemDetails(
+                token = bearer,
+                profileId = profileId,
+                entityType = entityType.ifBlank { "study" },
+                id = id
+            )
+            if (resp.isSuccessful) resp.body()?.data else null
+        } catch (_: Exception) {
+            null
         }
     }
 }

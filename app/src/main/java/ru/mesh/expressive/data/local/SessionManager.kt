@@ -354,6 +354,18 @@ class SessionManager(context: Context) {
         get() = getJson("cached_portfolio_achievements")
         set(value) = saveJson("cached_portfolio_achievements", value)
 
+    var cachedPortfolioDiagnostics: List<PortfolioDiagnosticItem>?
+        get() = getJson("cached_portfolio_diagnostics")
+        set(value) = saveJson("cached_portfolio_diagnostics", value)
+
+    var cachedGovExams: List<GovExamItem>?
+        get() = getJson("cached_gov_exams")
+        set(value) = saveJson("cached_gov_exams", value)
+
+    var cachedEgeOgeExams: List<EgeOgeExamDTO>?
+        get() = getJson("cached_ege_oge_exams")
+        set(value) = saveJson("cached_ege_oge_exams", value)
+
     // --- Настройки уведомлений об оценках ---
     var marksNotifyEnabled: Boolean
         get() = prefs.getBoolean("marks_notify_enabled", false)

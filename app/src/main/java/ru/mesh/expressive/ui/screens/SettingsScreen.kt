@@ -839,11 +839,11 @@ fun SettingsScreen(
             }
         }
 
-        // 7. Section: Разделы и обучение
+        // 7. Section: Помощь
         item {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                SettingsSectionHeader("Помощь и разделы")
-                ExpressiveSegmentedCard(index = 0, count = 2) {
+                SettingsSectionHeader("Помощь")
+                ExpressiveSegmentedCard(index = 0, count = 1) {
                     SettingsActionRow(
                         icon = Icons.Default.School,
                         title = "Обучение и подсказки",
@@ -852,17 +852,6 @@ fun SettingsScreen(
                             viewModel.restartOnboardingGuide()
                             viewModel.selectTab(ru.mesh.expressive.ui.viewmodel.MainTab.DASHBOARD)
                             Toast.makeText(context, "Интерактивный гид запущен", Toast.LENGTH_SHORT).show()
-                        }
-                    )
-                }
-                ExpressiveSegmentedCard(index = 1, count = 2) {
-                    SettingsActionRow(
-                        icon = Icons.Default.EmojiEvents,
-                        title = "Портфолио и Олимпиады",
-                        subtitle = "Все дипломы, ВсОШ, МОШ и награды ученика",
-                        accentIcon = true,
-                        onClick = {
-                            viewModel.selectTab(ru.mesh.expressive.ui.viewmodel.MainTab.PORTFOLIO)
                         }
                     )
                 }

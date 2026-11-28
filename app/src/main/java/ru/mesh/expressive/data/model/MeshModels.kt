@@ -1047,11 +1047,18 @@ data class PortfolioRewardResponse(
 data class PortfolioRewardDTO(
     @SerializedName("id") val id: Long = 0L,
     @SerializedName("name") val name: String = "",
+    @SerializedName("description") val description: String? = null,
+    @SerializedName("rewardNumber") val rewardNumber: String? = null,
     @SerializedName("date") val date: String? = null,
     @SerializedName("category") val category: PortfolioNamedItemDTO? = null,
+    @SerializedName("subcategory") val subcategory: PortfolioNamedItemDTO? = null,
     @SerializedName("levelReward") val levelReward: PortfolioNamedItemDTO? = null,
     @SerializedName("rewardType") val rewardType: PortfolioNamedItemDTO? = null,
-    @SerializedName("entityId") val entityId: String? = null
+    @SerializedName("statusReward") val statusReward: PortfolioNamedItemDTO? = null,
+    @SerializedName("source") val source: PortfolioNamedItemDTO? = null,
+    @SerializedName("entityType") val entityType: String? = null,
+    @SerializedName("entityId") val entityId: String? = null,
+    @SerializedName("fileReferences") val fileReferences: List<PortfolioFileRefDTO>? = null
 )
 
 data class PortfolioEventResponse(
@@ -1062,10 +1069,41 @@ data class PortfolioEventResponse(
 data class PortfolioEventDTO(
     @SerializedName("id") val id: Long = 0L,
     @SerializedName("name") val name: String = "",
+    @SerializedName("description") val description: String? = null,
+    @SerializedName("typeCode") val typeCode: Int? = null,
+    @SerializedName("entityTypeCode") val entityTypeCode: Int? = null,
     @SerializedName("startDate") val startDate: String? = null,
+    @SerializedName("endDate") val endDate: String? = null,
     @SerializedName("category") val category: PortfolioNamedItemDTO? = null,
+    @SerializedName("subcategory") val subcategory: String? = null,
     @SerializedName("levelEvent") val levelEvent: PortfolioNamedItemDTO? = null,
-    @SerializedName("organizators") val organizators: String? = null
+    @SerializedName("levelOlympiad") val levelOlympiad: PortfolioNamedItemDTO? = null,
+    @SerializedName("format") val format: PortfolioNamedItemDTO? = null,
+    @SerializedName("source") val source: PortfolioNamedItemDTO? = null,
+    @SerializedName("organizators") val organizators: String? = null,
+    @SerializedName("profile") val profile: String? = null,
+    @SerializedName("location") val location: String? = null,
+    @SerializedName("locationName") val locationName: String? = null,
+    @SerializedName("stageEvent") val stageEvent: String? = null,
+    @SerializedName("result") val result: String? = null,
+    @SerializedName("maxScore") val maxScore: Int? = null,
+    @SerializedName("olympiadResult") val olympiadResult: List<OlympiadResultDTO>? = null,
+    @SerializedName("subjects") val subjects: List<PortfolioNamedItemDTO>? = null,
+    @SerializedName("fileReferences") val fileReferences: List<PortfolioFileRefDTO>? = null
+)
+
+data class OlympiadResultDTO(
+    @SerializedName("contestScoreId") val contestScoreId: Long? = null,
+    @SerializedName("olympiadTypeCode") val olympiadTypeCode: Int? = null,
+    @SerializedName("nameContest") val nameContest: String? = null,
+    @SerializedName("contestScore") val contestScore: Double? = null,
+    @SerializedName("maxContestScore") val maxContestScore: Double? = null
+)
+
+data class PortfolioFileRefDTO(
+    @SerializedName("id") val id: Long = 0L,
+    @SerializedName("name") val name: String = "",
+    @SerializedName("deleted") val deleted: Boolean? = null
 )
 
 data class PortfolioNamedItemDTO(
@@ -1074,14 +1112,147 @@ data class PortfolioNamedItemDTO(
     @SerializedName("value") val value: String? = null
 )
 
+data class PortfolioFileAttachment(
+    val id: Long = 0L,
+    val name: String = ""
+)
+
+data class OlympiadStageResult(
+    val name: String = "",
+    val score: Double = 0.0,
+    val maxScore: Double = 0.0
+)
+
 data class PortfolioAchievementItem(
     val id: Long = 0L,
     val title: String = "",
     val category: String = "Достижение",
+    val subcategory: String = "",
     val level: String = "Школьный",
     val type: String = "Награда",
     val date: String = "",
-    val organization: String = ""
+    val endDate: String = "",
+    val organization: String = "",
+    val description: String = "",
+    val format: String = "",
+    val profile: String = "",
+    val stageEvent: String = "",
+    val location: String = "",
+    val resultText: String = "",
+    val rewardName: String = "",
+    val rewardNumber: String = "",
+    val statusReward: String = "",
+    val isVerified: Boolean = false,
+    val isOlympiad: Boolean = false,
+    val entityType: String = "",
+    val subjects: List<String> = emptyList(),
+    val olympiadResults: List<OlympiadStageResult> = emptyList(),
+    val score: Double? = null,
+    val maxScore: Double? = null,
+    val files: List<PortfolioFileAttachment> = emptyList()
+)
+
+data class PortfolioItemDetailResponse(
+    @SerializedName("result") val result: String? = null,
+    @SerializedName("data") val data: PortfolioItemDetailDTO? = null
+)
+
+data class PortfolioItemDetailDTO(
+    @SerializedName("id") val id: Long = 0L,
+    @SerializedName("name") val name: String? = null,
+    @SerializedName("entityType") val entityType: String? = null,
+    @SerializedName("entityName") val entityName: String? = null,
+    @SerializedName("date") val date: String? = null,
+    @SerializedName("startDate") val startDate: String? = null,
+    @SerializedName("endDate") val endDate: String? = null,
+    @SerializedName("creationDate") val creationDate: String? = null,
+    @SerializedName("editDate") val editDate: String? = null,
+    @SerializedName("description") val description: String? = null,
+    @SerializedName("rewardNumber") val rewardNumber: String? = null,
+    @SerializedName("organizators") val organizators: String? = null,
+    @SerializedName("location") val location: String? = null,
+    @SerializedName("eventNumber") val eventNumber: String? = null,
+    @SerializedName("stageEvent") val stageEvent: String? = null,
+    @SerializedName("stageStartDate") val stageStartDate: String? = null,
+    @SerializedName("stageEndDate") val stageEndDate: String? = null,
+    @SerializedName("actionStage") val actionStage: String? = null,
+    @SerializedName("actionDate") val actionDate: String? = null,
+    @SerializedName("participantNumber") val participantNumber: String? = null,
+    @SerializedName("subcategory") val subcategory: String? = null,
+    @SerializedName("level") val level: String? = null,
+    @SerializedName("levelOlympiad") val levelOlympiad: String? = null,
+    @SerializedName("disciplines") val disciplines: String? = null,
+    @SerializedName("format") val format: String? = null,
+    @SerializedName("profile") val profile: String? = null,
+    @SerializedName("result") val result: String? = null,
+    @SerializedName("maxScore") val maxScore: Double? = null,
+    @SerializedName("source") val source: PortfolioNamedItemDTO? = null,
+    @SerializedName("olympiadResult") val olympiadResult: List<OlympiadResultDTO>? = null,
+    @SerializedName("fileReferences") val fileReferences: List<PortfolioFileRefDTO>? = null
+)
+
+data class PortfolioDiagnosticGroupedResponse(
+    @SerializedName("result") val result: String? = null,
+    @SerializedName("data") val data: List<PortfolioDiagnosticGroupDTO>? = null
+)
+
+data class PortfolioDiagnosticGroupDTO(
+    @SerializedName("id") val id: Long? = null,
+    @SerializedName("name") val name: String? = null,
+    @SerializedName("subject") val subject: PortfolioNamedItemDTO? = null,
+    @SerializedName("subjectName") val subjectName: String? = null,
+    @SerializedName("date") val date: String? = null,
+    @SerializedName("resultValue") val resultValue: String? = null,
+    @SerializedName("maxResultValue") val maxResultValue: String? = null,
+    @SerializedName("percent") val percent: Int? = null,
+    @SerializedName("level") val level: String? = null
+)
+
+data class PortfolioDiagnosticRatingResponse(
+    @SerializedName("result") val result: String? = null,
+    @SerializedName("data") val data: List<PortfolioDiagnosticYearDTO>? = null
+)
+
+data class PortfolioDiagnosticYearDTO(
+    @SerializedName("learningYear") val learningYear: String? = null,
+    @SerializedName("independentDiagnosticRating") val independentDiagnosticRating: List<IndependentDiagnosticRatingDTO>? = null
+)
+
+data class IndependentDiagnosticRatingDTO(
+    @SerializedName("workId") val workId: Long? = null,
+    @SerializedName("subject") val subject: String? = null,
+    @SerializedName("maxResult") val maxResult: Double? = null,
+    @SerializedName("ratingRegion") val ratingRegion: DiagnosticRatingScopeDTO? = null,
+    @SerializedName("ratingSchool") val ratingSchool: DiagnosticRatingScopeDTO? = null,
+    @SerializedName("ratingClass") val ratingClass: DiagnosticRatingScopeDTO? = null
+)
+
+data class DiagnosticRatingScopeDTO(
+    @SerializedName("studentPlace") val studentPlace: Int? = null,
+    @SerializedName("studentResultMarkValue") val studentResultMarkValue: Int? = null,
+    @SerializedName("studentResult") val studentResult: Double? = null,
+    @SerializedName("studentLevel") val studentLevel: String? = null,
+    @SerializedName("diagnosticMaxResult") val diagnosticMaxResult: String? = null,
+    @SerializedName("diagnosticPercentLowerOthers") val diagnosticPercentLowerOthers: Double? = null,
+    @SerializedName("firstPlaceResult") val firstPlaceResult: Double? = null,
+    @SerializedName("firstDiagnosticExecutionResultMarkValue") val firstPlaceMarkValue: Int? = null
+)
+
+data class PortfolioDiagnosticItem(
+    val id: Long = 0L,
+    val learningYear: String = "",
+    val subject: String = "",
+    val resultMark: Int = 0,
+    val maxResult: Double = 100.0,
+    val percent: Double = 0.0,
+    val level: String = "",
+    val classPlace: Int? = null,
+    val classBetterThan: Double? = null,
+    val schoolPlace: Int? = null,
+    val schoolBetterThan: Double? = null,
+    val regionPlace: Int? = null,
+    val regionBetterThan: Double? = null,
+    val firstPlacePercent: Double? = null
 )
 
 data class RoundingLimitsDTO(
@@ -1117,3 +1288,141 @@ data class RoundingLimits(
         else -> two
     }
 }
+
+// ======================== Exams & GIA (ЕГЭ / ОГЭ / ГВЭ) ========================
+
+data class GovExamResponse(
+    @SerializedName("result") val result: String? = null,
+    @SerializedName("data") val data: List<GovExamDTO>? = null
+)
+
+data class GovExamDTO(
+    @SerializedName("id") val id: Long = 0L,
+    @SerializedName("examsId") val examsId: Long? = null,
+    @SerializedName("name") val name: String = "",
+    @SerializedName("date") val date: String? = null,
+    @SerializedName("formaGia") val formaGia: String? = null,
+    @SerializedName("approbation") val approbation: Boolean? = null,
+    @SerializedName("subjectID") val subjectId: Long? = null,
+    @SerializedName("normalizedMarkValue") val normalizedMarkValue: String? = null,
+    @SerializedName("normalizedMarkBasis") val normalizedMarkBasis: String? = null,
+    @SerializedName("primaryMarkValue") val primaryMarkValue: Int? = null,
+    @SerializedName("primaryMarkBasis") val primaryMarkBasis: Int? = null,
+    @SerializedName("positiveResultThreshold") val positiveResultThreshold: Int? = null,
+    @SerializedName("percentMarkValue") val percentMarkValue: Int? = null,
+    @SerializedName("isCredit") val isCredit: Int? = null,
+    @SerializedName("timeStamp") val timeStamp: Long? = null,
+    @SerializedName("examResult") val examResult: GovExamResultDTO? = null
+)
+
+data class GovExamResultDTO(
+    @SerializedName("variant") val variant: Int? = null,
+    @SerializedName("scoreA") val scoreA: Int? = null,
+    @SerializedName("scoreB") val scoreB: Int? = null,
+    @SerializedName("scoreC") val scoreC: Int? = null,
+    @SerializedName("scoreD") val scoreD: Int? = null,
+    @SerializedName("url") val url: String? = null
+)
+
+data class GovExamItem(
+    val id: Long = 0L,
+    val examsId: Long = 0L,
+    val name: String = "",
+    val date: String = "",
+    val formaGia: String = "",
+    val isApprobation: Boolean = false,
+    val subjectId: Long = 0L,
+    val normalizedMarkValue: String = "",
+    val normalizedMarkBasis: String = "",
+    val primaryMarkValue: Int? = null,
+    val primaryMarkBasis: Int? = null,
+    val positiveResultThreshold: Int = 0,
+    val percentMarkValue: Int? = null,
+    val isCredit: Boolean = false,
+    val variant: Int? = null,
+    val scoreA: Int? = null,
+    val scoreB: Int? = null,
+    val scoreC: Int? = null,
+    val scoreD: Int? = null,
+    val resultUrl: String? = null,
+    val isMandatory: Boolean = false
+) {
+    val tagLabel: String
+        get() = when {
+            formaGia.equals("ОГЭ", ignoreCase = true) && isApprobation -> "Пробный ОГЭ"
+            formaGia.equals("ЕГЭ", ignoreCase = true) && isApprobation -> "Пробный ЕГЭ"
+            formaGia.isNotBlank() -> formaGia
+            else -> "Другое"
+        }
+
+    val numericMark: Int?
+        get() = normalizedMarkValue.toIntOrNull()
+
+    val numericBasis: Int?
+        get() = normalizedMarkBasis.toIntOrNull()
+}
+
+data class EgeOgeLevelDTO(
+    @SerializedName("levelId") val levelId: Int? = null,
+    @SerializedName("levelName") val levelName: String? = null,
+    @SerializedName("exam") val exam: List<EgeOgeExamDTO>? = null
+)
+
+data class EgeOgeExamDTO(
+    @SerializedName("examId") val examId: Long = 0L,
+    @SerializedName("examName") val examName: String = "",
+    @SerializedName("examRequired") val examRequired: Boolean? = null,
+    @SerializedName("levelName") val levelName: String? = null,
+    @SerializedName("tasks") val tasks: List<EgeOgeTaskDTO>? = null
+)
+
+data class EgeOgeSubjectDetailDTO(
+    @SerializedName("examId") val examId: Long? = null,
+    @SerializedName("examName") val examName: String? = null,
+    @SerializedName("tasks") val tasks: List<EgeOgeTaskDTO>? = null,
+    @SerializedName("materials") val materials: List<EgeOgeMaterialRefDTO>? = null
+)
+
+data class EgeOgeTaskDTO(
+    @SerializedName("taskId") val taskId: Long? = null,
+    @SerializedName("id") val id: Long? = null,
+    @SerializedName("taskNumber") val taskNumber: Int? = null,
+    @SerializedName("number") val number: String? = null,
+    @SerializedName("title") val title: String? = null,
+    @SerializedName("name") val name: String? = null,
+    @SerializedName("description") val description: String? = null
+) {
+    val effectiveId: Long
+        get() = taskId ?: id ?: 0L
+    val effectiveTitle: String
+        get() = title?.takeIf { it.isNotBlank() } ?: name?.takeIf { it.isNotBlank() } ?: "Задание ${taskNumber ?: number ?: effectiveId}"
+}
+
+data class EgeOgeTaskMaterialsDTO(
+    @SerializedName("taskNumber") val taskNumber: Int? = null,
+    @SerializedName("title") val title: String? = null,
+    @SerializedName("videoMaterials") val videoMaterials: List<EgeOgeMaterialRefDTO>? = null,
+    @SerializedName("workbookMaterial") val workbookMaterial: EgeOgeMaterialRefDTO? = null,
+    @SerializedName("executionMaterial") val executionMaterial: EgeOgeMaterialRefDTO? = null,
+    @SerializedName("testMaterials") val testMaterials: List<EgeOgeMaterialRefDTO>? = null
+)
+
+data class EgeOgeMaterialRefDTO(
+    @SerializedName("id") val id: Long? = null,
+    @SerializedName("materialId") val materialId: Long? = null,
+    @SerializedName("title") val title: String? = null,
+    @SerializedName("name") val name: String? = null,
+    @SerializedName("url") val url: String? = null,
+    @SerializedName("type") val type: String? = null,
+    @SerializedName("materialType") val materialType: String? = null
+) {
+    val effectiveId: Long
+        get() = materialId ?: id ?: 0L
+    val effectiveTitle: String
+        get() = title?.takeIf { it.isNotBlank() } ?: name?.takeIf { it.isNotBlank() } ?: "Материал"
+}
+
+data class EgeOgePreviewResponse(
+    @SerializedName("url") val url: String? = null,
+    @SerializedName("previewUrl") val previewUrl: String? = null
+)
