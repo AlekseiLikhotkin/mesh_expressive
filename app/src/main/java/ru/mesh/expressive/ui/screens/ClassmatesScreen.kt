@@ -37,6 +37,7 @@ import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
 @Composable
 fun ClassmatesScreen(viewModel: MeshMainViewModel) {
     val classmates by viewModel.classmates.collectAsState()
+    val isClassmatesLoading by viewModel.isClassmatesLoading.collectAsState()
     val profile by viewModel.studentProfile.collectAsState()
     val isRefreshing by viewModel.isRefreshing.collectAsState()
 
@@ -241,9 +242,14 @@ fun ClassmatesScreen(viewModel: MeshMainViewModel) {
             // 4. Classmates List
             if (filteredList.isEmpty()) {
                 item {
+                    val subtitleText = when {
+                        searchQuery.isNotEmpty() -> "Никого не найдено по запросу '$searchQuery'"
+                        isClassmatesLoading || isRefreshing -> "Список одноклассников загружается..."
+                        else -> "Список одноклассников недоступен (сервис рейтинга класса отключён в регионе или школе)"
+                    }
                     ExpressiveEmptyState(
-                        title = "Здесь ничего нет",
-                        subtitle = if (searchQuery.isNotEmpty()) "Никого не найдено по запросу '$searchQuery'" else "Список одноклассников загружается...",
+                        title = if (isClassmatesLoading || isRefreshing) "Загрузка..." else "Здесь ничего нет",
+                        subtitle = subtitleText,
                         icon = Icons.Default.PeopleOutline
                     )
                 }

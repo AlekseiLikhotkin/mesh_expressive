@@ -134,7 +134,15 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
                 } else {
                     emptyList()
                 }
-                val basePeriodMarks = matchingPeriod?.marks.orEmpty()
+                val rawBasePeriodMarks = matchingPeriod?.marks.orEmpty()
+                val basePeriodMarks = if (selectedPeriod.startDate.isNotBlank() && selectedPeriod.endDate.isNotBlank()) {
+                    rawBasePeriodMarks.filter { m ->
+                        val mDate = m.date.substringBefore("T").trim()
+                        mDate.isBlank() || mDate in selectedPeriod.startDate..selectedPeriod.endDate
+                    }
+                } else {
+                    rawBasePeriodMarks
+                }
                 val periodMarks = if (basePeriodMarks.isNotEmpty() && periodMarksByDate.isNotEmpty()) {
                     val baseIds = basePeriodMarks.mapNotNull { it.id.takeIf(String::isNotBlank) }.toHashSet()
                     val extraFromAll = periodMarksByDate.filter { it.id.isBlank() || it.id !in baseIds }

@@ -210,6 +210,8 @@ class MeshMainViewModel(
     val gamificationProfile: StateFlow<GamificationProfile> = repository.gamificationProfile
     val starLeaders: StateFlow<List<StarLeaderItem>> = repository.starLeaders
     val classmates: StateFlow<List<ClassmateItem>> = repository.classmates
+    val isClassmatesLoading: StateFlow<Boolean> = repository.isClassmatesLoading
+    val epguSyncError: StateFlow<String?> = repository.epguSyncError
     val rewards: StateFlow<List<RewardItem>> = repository.rewards
     val profileRewards: StateFlow<List<ProfileRewardItem>> = repository.profileRewards
     val works: StateFlow<List<WorkItem>> = repository.works
