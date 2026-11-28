@@ -1080,13 +1080,19 @@ class MeshMainViewModel(
         } else null
         val lessonId = directLessonId?.takeIf { it > 0L } ?: fallbackLessonId
 
-        val needsMaterialsFetch = homework.teacherFiles.isEmpty() || homework.testMaterials.isEmpty()
+        val hasUnenrichedTestUrl = homework.testMaterials.any { item ->
+            val u = item.url.orEmpty()
+            u.contains("/launcher/") && !u.contains("context=") && !u.contains("registration=")
+        }
+        val needsMaterialsFetch = homework.teacherFiles.isEmpty() ||
+            homework.testMaterials.isEmpty() ||
+            hasUnenrichedTestUrl
         val hasMaterialRefs = !homework.materialRefs.isNullOrEmpty() || homework.hasDigitalTest
         if (needsMaterialsFetch && ((lessonId != null && lessonId > 0) || hasMaterialRefs)) {
             viewModelScope.launch {
                 try {
                     var resolvedFiles = homework.teacherFiles
-                    var resolvedTests = homework.testMaterials
+                    var resolvedTests = if (hasUnenrichedTestUrl) emptyList() else homework.testMaterials
 
                     if (lessonId != null && lessonId > 0) {
                         val detailed = repository.fetchLessonDetails(lessonId)
@@ -1120,7 +1126,7 @@ class MeshMainViewModel(
                                 teacherFiles = mergedFiles,
                                 testMaterials = mergedTests,
                                 hasDigitalTest = current.hasDigitalTest || mergedTests.isNotEmpty(),
-                                digitalTestUrl = current.digitalTestUrl ?: firstTestUrl,
+                                digitalTestUrl = firstTestUrl ?: current.digitalTestUrl,
                                 materialsCount = maxOf(current.materialsCount, mergedFiles.size + mergedTests.size)
                             )
                         }

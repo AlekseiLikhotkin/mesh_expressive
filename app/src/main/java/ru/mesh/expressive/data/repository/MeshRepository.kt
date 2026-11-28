@@ -1524,10 +1524,12 @@ class MeshRepository(val sessionManager: SessionManager) {
 
         try {
             // 6. Москвёнок (Питание)
-            if (activeGuid.isNotBlank()) {
-                val clientIdsJson = "{\"personId\":\"$activeGuid\"}"
+            val mealsGuid = activeGuid.ifBlank { sessionManager.cachedProfile?.contingentGuid.orEmpty() }
+            if (mealsGuid.isNotBlank()) {
+                val clientIdsArrayJson = "[{\"personId\":\"$mealsGuid\"}]"
+                val clientIdObjectJson = "{\"personId\":\"$mealsGuid\"}"
                 val mealsResp = MeshNetworkClient.mealsApi.getBalance(
-                    bearerToken, "familymp", "diary-mobile", clientIdsJson
+                    bearerToken, "familymp", "diary-mobile", clientIdsArrayJson
                 )
                 if (mealsResp.isSuccessful && !mealsResp.body().isNullOrEmpty()) {
                     val b = mealsResp.body()!!.first()
@@ -1542,10 +1544,15 @@ class MeshRepository(val sessionManager: SessionManager) {
                         _mealsBalance.value = updated
                         sessionManager.cachedMealsBalance = updated
                     }
+                } else if (!mealsResp.isSuccessful) {
+                    ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                        "MEALS",
+                        "getBalance failed: HTTP ${mealsResp.code()}"
+                    )
                 }
 
                 val ordersResp = MeshNetworkClient.mealsApi.getOrders(
-                    bearerToken, "familymp", "diary-mobile", clientIdsJson, "2026-01-01", todayStr
+                    bearerToken, "familymp", "diary-mobile", clientIdObjectJson, "2026-01-01", todayStr
                 )
                 if (ordersResp.isSuccessful && ordersResp.body() != null && ordersResp.body()!!.orders.isNotEmpty()) {
                     val txList = ordersResp.body()!!.orders.mapNotNull { order ->
@@ -2919,24 +2926,27 @@ class MeshRepository(val sessionManager: SessionManager) {
                 val markW = firstMark?.weight ?: 1.0
 
                 // Filter and enrich materials (including homework attachments and lesson materials)
-                val lessonEntries = b.details?.additionalMaterials.orEmpty().map { Triple(it, false, null as Long?) }
-                val hwEntries = b.lessonHomeworks.orEmpty().flatMap { hwItem ->
-                    hwItem.additionalMaterials.orEmpty().map { Triple(it, true, hwItem.homeworkEntryStudentId) }
+                val lessonEntries = b.details?.additionalMaterials.orEmpty().map {
+                    Triple(it, false, Pair<Long?, Long?>(null, null))
                 }
-                val rawMaterialEntries = (lessonEntries + hwEntries).distinctBy { (mat, isHw, hwId) ->
-                    "${isHw}_${hwId ?: 0L}_${mat.id ?: 0L}_${mat.uuid.orEmpty()}_${mat.urls?.firstOrNull()?.url.orEmpty()}_${mat.title.orEmpty()}"
+                val hwEntries = b.lessonHomeworks.orEmpty().flatMap { hwItem ->
+                    val hwIds = hwItem.homeworkEntryStudentId to hwItem.homeworkEntryId
+                    hwItem.additionalMaterials.orEmpty().map { Triple(it, true, hwIds) }
+                }
+                val rawMaterialEntries = (lessonEntries + hwEntries).distinctBy { (mat, isHw, hwIds) ->
+                    "${isHw}_${hwIds.first ?: 0L}_${hwIds.second ?: 0L}_${mat.id ?: 0L}_${mat.uuid.orEmpty()}_${mat.urls?.firstOrNull()?.url.orEmpty()}_${mat.title.orEmpty()}"
                 }
                 val testMaterials = mutableListOf<LessonMaterialItem>()
                 val fileMaterials = mutableListOf<LessonMaterialItem>()
 
                 // Try to resolve exact launcher URLs via materialsApi
-                val reqItems = rawMaterialEntries.mapNotNull { (mat, isHw, hwId) ->
+                val reqItems = rawMaterialEntries.mapNotNull { (mat, isHw, hwIds) ->
                     val uuid = mat.uuid?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
                     MaterialRequestItem(
                         uuid = uuid,
                         selectedMode = mat.selectedMode?.takeIf { it.isNotBlank() } ?: if (isHw) "execute" else "learn",
                         purpose = if (isHw) "for_home" else "for_lesson",
-                        homeworkEntryStudentId = if (isHw) hwId else null
+                        homeworkEntryStudentId = if (isHw) hwIds.first else null
                     )
                 }.distinctBy { "${it.uuid}_${it.purpose}_${it.selectedMode}_${it.homeworkEntryStudentId ?: 0L}" }
 
@@ -2972,7 +2982,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                     "/api/materials/launcher/v1/launch"
                 }
 
-                rawMaterialEntries.forEach { (mat, isHw, hwId) ->
+                rawMaterialEntries.forEach { (mat, isHw, hwIds) ->
                     val type = mat.type.orEmpty().lowercase()
                     val typeName = mat.typeName.orEmpty().lowercase()
                     val actionName = mat.actionName.orEmpty().lowercase()
@@ -3011,7 +3021,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                             )
                         }
                     } else {
-                        val isTest = type.contains("test") ||
+                        val isTest = mat.selectedMode.equals("execute", ignoreCase = true) ||
+                            type.contains("test") ||
                             type == "kim_variant" ||
                             type == "test_specification" ||
                             type == "final_test" ||
@@ -3041,10 +3052,11 @@ class MeshRepository(val sessionManager: SessionManager) {
                         }
 
                         if (isTest) {
-                            val partnerLaunchUrl = if (isHw && hwId != null && !mat.uuid.isNullOrBlank() && !bearerToken.isNullOrBlank()) {
+                            val launchHwEntryId = hwIds.second ?: hwIds.first
+                            val partnerLaunchUrl = if (isHw && launchHwEntryId != null && !mat.uuid.isNullOrBlank() && !bearerToken.isNullOrBlank()) {
                                 fetchHomeworkLaunchUrl(
                                     materialUuid = mat.uuid,
-                                    homeworkEntryId = hwId,
+                                    homeworkEntryId = launchHwEntryId,
                                     bearerToken = bearerToken,
                                     profileId = dynamicProfileId
                                 )
@@ -3324,7 +3336,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                     teacherFiles = mergedFiles,
                     testMaterials = mergedTests,
                     hasDigitalTest = hw.hasDigitalTest || mergedTests.isNotEmpty(),
-                    digitalTestUrl = hw.digitalTestUrl ?: digitalTestUrl,
+                    digitalTestUrl = digitalTestUrl ?: hw.digitalTestUrl,
                     materialsCount = maxOf(hw.materialsCount, mergedFiles.size + mergedTests.size)
                 )
             } else hw
@@ -3356,19 +3368,34 @@ class MeshRepository(val sessionManager: SessionManager) {
                 .get()
                 .build()
 
-            val noRedirectClient = MeshNetworkClient.okHttpClient.newBuilder()
-                .followRedirects(false)
-                .followSslRedirects(false)
-                .build()
-
-            noRedirectClient.newCall(request).execute().use { response ->
+            MeshNetworkClient.noRedirectOkHttpClient.newCall(request).execute().use { response ->
                 val location = response.header("Location")?.trim()
-                val bodyStr = response.body?.string()?.trim()?.removeSurrounding("\"")
-                when {
-                    !bodyStr.isNullOrBlank() && bodyStr.startsWith("http") -> bodyStr
-                    !location.isNullOrBlank() && location.startsWith("http") -> location
+                val rawBody = response.body?.string()?.trim().orEmpty()
+                val jsonUrl = if (rawBody.startsWith("{")) {
+                    runCatching {
+                        val obj = com.google.gson.JsonParser.parseString(rawBody).asJsonObject
+                        obj.get("url")?.takeIf { !it.isJsonNull }?.asString
+                            ?: obj.get("link")?.takeIf { !it.isJsonNull }?.asString
+                    }.getOrNull()?.trim()
+                } else null
+                val bodyUrl = rawBody.removeSurrounding("\"").takeIf { it.startsWith("http") }
+                val resolvedLocation = when {
+                    location.isNullOrBlank() -> null
+                    location.startsWith("http") -> location
+                    location.startsWith("/") -> "$baseSchoolUrl$location"
                     else -> null
                 }
+                val resolved = jsonUrl ?: bodyUrl ?: resolvedLocation
+                if (resolved.isNullOrBlank()) {
+                    ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                        "CDZ_LAUNCH",
+                        "HTTP ${response.code} for homework_entry_id=$homeworkEntryId (${rawBody.take(160)})"
+                    )
+                    if (response.code == 401) {
+                        notifyUnauthorized()
+                    }
+                }
+                resolved
             }
         } catch (_: Exception) {
             null
@@ -3566,10 +3593,6 @@ class MeshRepository(val sessionManager: SessionManager) {
                         "EPGU_SYNC",
                         "getStudents($altRole) -> code=${altResp.code()}, count=${altResp.body()?.size ?: -1}"
                     )
-                    val rawResp = executeGosuslugiWithRefresh { gosuslugiApi.getStudents(null) }
-                    if (rawResp.isSuccessful) {
-                        studentsResp = rawResp
-                    }
                 }
             }
             if (!studentsResp.isSuccessful) {
@@ -3714,32 +3737,37 @@ class MeshRepository(val sessionManager: SessionManager) {
             val marksObjType = if (isCollege) "student_marks_college" else "student_marks"
             val eventsObjType = if (isCollege) "student_events_college" else "student_events"
 
-            val requests = buildList {
+            val coreRequests = buildList {
                 add(ru.mesh.expressive.data.remote.EpguDatamartRequest(classesObjType, studentId, yearIntervalId))
                 add(ru.mesh.expressive.data.remote.EpguDatamartRequest("student_pmarks", studentId, yearIntervalId))
                 add(ru.mesh.expressive.data.remote.EpguDatamartRequest("student_ymarks", studentId, yearIntervalId))
-                if (!isCollege) {
-                    add(ru.mesh.expressive.data.remote.EpguDatamartRequest("student_statsubject", studentId, yearIntervalId))
-                    add(ru.mesh.expressive.data.remote.EpguDatamartRequest("school_teaching_staff", studentId, null))
-                }
-                add(ru.mesh.expressive.data.remote.EpguDatamartRequest("student_menu", studentId, ru.mesh.expressive.data.remote.GosuslugiIntervalHelper.intervalIdForDate(today)))
                 for (wId in weekIntervalIds) {
                     add(ru.mesh.expressive.data.remote.EpguDatamartRequest(lessonsObjType, studentId, wId))
                     add(ru.mesh.expressive.data.remote.EpguDatamartRequest(hwObjType, studentId, wId))
-                    add(ru.mesh.expressive.data.remote.EpguDatamartRequest(eventsObjType, studentId, wId))
                 }
                 for (mId in marksIntervalIds) {
                     add(ru.mesh.expressive.data.remote.EpguDatamartRequest(marksObjType, studentId, mId))
                 }
             }
+            val currentWeekIntervalId = ru.mesh.expressive.data.remote.GosuslugiIntervalHelper.intervalIdForDate(today)
+            val optionalRequests = buildList {
+                if (!isCollege) {
+                    add(ru.mesh.expressive.data.remote.EpguDatamartRequest("student_statsubject", studentId, currentWeekIntervalId))
+                    add(ru.mesh.expressive.data.remote.EpguDatamartRequest("school_teaching_staff", studentId, yearIntervalId))
+                }
+                add(ru.mesh.expressive.data.remote.EpguDatamartRequest("student_menu", studentId, currentWeekIntervalId))
+                for (wId in weekIntervalIds) {
+                    add(ru.mesh.expressive.data.remote.EpguDatamartRequest(eventsObjType, studentId, wId))
+                }
+            }
 
             val dmList = mutableListOf<ru.mesh.expressive.data.remote.EpguDatamartResponse>()
-            for (chunk in requests.chunked(25)) {
+            for (chunk in coreRequests.chunked(25)) {
                 val dmResp = fetchDatamartChunkWithPolling(chunk)
                 if (!dmResp.isSuccessful) {
                     ru.mesh.expressive.util.RegionDiagnosticsLog.log(
                         "EPGU_SYNC",
-                        "fetchDatamart failed: HTTP ${dmResp.code()}"
+                        "fetchDatamart core failed: HTTP ${dmResp.code()}"
                     )
                     if (dmResp.code() == 401) {
                         notifyUnauthorized()
@@ -3752,7 +3780,28 @@ class MeshRepository(val sessionManager: SessionManager) {
                 } else if (dmResp.code() == 202) {
                     ru.mesh.expressive.util.RegionDiagnosticsLog.log(
                         "EPGU_SYNC",
-                        "fetchDatamart polling timed out on HTTP 202 for chunk(${chunk.size})"
+                        "fetchDatamart core polling timed out on HTTP 202 for chunk(${chunk.size})"
+                    )
+                } else {
+                    dmList.addAll(dmResp.body().orEmpty())
+                }
+            }
+
+            for (chunk in optionalRequests.chunked(25)) {
+                val dmResp = fetchDatamartChunkWithPolling(chunk)
+                if (!dmResp.isSuccessful) {
+                    ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                        "EPGU_SYNC",
+                        "fetchDatamart optional failed: HTTP ${dmResp.code()}"
+                    )
+                    if (dmResp.code() == 401) {
+                        notifyUnauthorized()
+                        return@withContext
+                    }
+                } else if (dmResp.code() == 202) {
+                    ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                        "EPGU_SYNC",
+                        "fetchDatamart optional polling timed out on HTTP 202 for chunk(${chunk.size})"
                     )
                 } else {
                     dmList.addAll(dmResp.body().orEmpty())
@@ -4051,8 +4100,15 @@ class MeshRepository(val sessionManager: SessionManager) {
             val studentId = sessionManager.epguStudentId?.takeIf { it.isNotBlank() }
                 ?: _studentProfile.value.id.takeIf { it.isNotBlank() }
                 ?: run {
-                    val sResp = executeGosuslugiWithRefresh { gosuslugiApi.getStudents() }
-                    sResp.body()?.firstOrNull()?.studentId?.also { sessionManager.epguStudentId = it }
+                    val primaryRole = sessionManager.epguRole?.takeIf { it == "STUDENT" || it == "PARENT" } ?: "STUDENT"
+                    val sResp = executeGosuslugiWithRefresh { gosuslugiApi.getStudents(primaryRole) }
+                    val resolvedList = if (sResp.isSuccessful && !sResp.body().isNullOrEmpty()) {
+                        sResp.body()
+                    } else {
+                        val fallbackRole = if (primaryRole == "STUDENT") "PARENT" else "STUDENT"
+                        executeGosuslugiWithRefresh { gosuslugiApi.getStudents(fallbackRole) }.body()
+                    }
+                    resolvedList?.firstOrNull()?.studentId?.also { sessionManager.epguStudentId = it }
                 }
                 ?: return@withContext false
 

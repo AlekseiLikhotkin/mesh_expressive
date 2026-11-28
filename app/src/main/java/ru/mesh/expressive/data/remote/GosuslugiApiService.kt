@@ -656,7 +656,7 @@ data class EpguDspStatusResponse(
 interface GosuslugiApiService {
     @GET("api/myschool/v2/auth/student")
     suspend fun getStudents(
-        @Query("role") role: String? = null
+        @Query("role") role: String
     ): Response<List<EpguStudentInfoDto>>
 
     @POST("api/myschool/v1/auth/prn")
@@ -940,6 +940,18 @@ object GosuslugiApiClient {
 
         val gson = GsonBuilder()
             .setLenient()
+            .registerTypeAdapter(
+                EpguDatamartRequest::class.java,
+                com.google.gson.JsonSerializer<EpguDatamartRequest> { src, _, _ ->
+                    com.google.gson.JsonObject().apply {
+                        addProperty("obj_type", src.objType)
+                        addProperty("student_id", src.studentId)
+                        src.intervalId?.takeIf { it.isNotBlank() }?.let { addProperty("interval_id", it) }
+                        if (src.hash != null) addProperty("hash", src.hash)
+                        else add("hash", com.google.gson.JsonNull.INSTANCE)
+                    }
+                }
+            )
             .create()
 
         return Retrofit.Builder()

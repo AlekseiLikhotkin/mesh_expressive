@@ -1020,9 +1020,12 @@ object MeshNetworkClient {
 
         val authHeader = request.header("Authorization")
         val isMapiEndpoint = url.encodedPath.startsWith("/api/family/mobile/")
-        val needsAuthToken = region.isCollege ||
-            (targetHost.endsWith("mos.ru") && (!isMapiEndpoint || region.isMoscowRegion)) ||
-            url.encodedPath.contains("/acl/")
+        val isMealsEndpoint = url.encodedPath.startsWith("/api/food/meals/")
+        val needsAuthToken = !isMealsEndpoint && (
+            region.isCollege ||
+                (targetHost.endsWith("mos.ru") && (!isMapiEndpoint || region.isMoscowRegion)) ||
+                url.encodedPath.contains("/acl/")
+            )
         if (needsAuthToken &&
             authHeader != null &&
             authHeader.startsWith("Bearer ", ignoreCase = true) &&
@@ -1145,7 +1148,7 @@ object MeshNetworkClient {
             .create(MeshGamificationApi::class.java)
     }
 
-    private val noRedirectOkHttpClient: OkHttpClient by lazy {
+    val noRedirectOkHttpClient: OkHttpClient by lazy {
         okHttpClient.newBuilder()
             .followRedirects(false)
             .followSslRedirects(false)
