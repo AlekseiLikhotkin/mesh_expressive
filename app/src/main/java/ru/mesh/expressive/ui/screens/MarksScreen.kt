@@ -1062,65 +1062,6 @@ fun SubjectMarksCard(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    // Сводная плашка четвертных аттестаций (если есть данные периодов)
-                    if (subjectSummary.periods.isNotEmpty()) {
-                        Text(
-                            text = "Итоговые отметки по периодам",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            subjectSummary.periods.forEach { p ->
-                                val pHasFixed = !p.fixedValue.isNullOrBlank()
-                                val pVal = p.fixedValue.orEmpty()
-                                val (pBg, pFg) = when {
-                                    pHasFixed -> getAttestationColors(pVal, isDark)
-                                    p.average > 0.0 -> MaterialTheme.colorScheme.surfaceContainerHigh to MaterialTheme.colorScheme.onSurface
-                                    else -> MaterialTheme.colorScheme.surfaceContainerLowest to MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                                }
-                                Surface(
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = pBg
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
-                                        val pShortTitle = ru.mesh.expressive.util.DateUtils.shortenPeriodTitle(p.title)
-                                        Text(
-                                            text = pShortTitle,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1
-                                        )
-                                        Spacer(modifier = Modifier.height(2.dp))
-                                        Text(
-                                            text = if (pHasFixed) "$pVal" else if (p.average > 0.0) String.format(java.util.Locale.US, "%.2f", p.average) else "—",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = pFg
-                                        )
-                                        if (pHasFixed) {
-                                            Text(
-                                                text = "итог",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontSize = 9.sp,
-                                                color = pFg.copy(alpha = 0.8f)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(14.dp))
-                    }
-
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
