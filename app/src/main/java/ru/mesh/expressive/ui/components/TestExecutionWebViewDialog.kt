@@ -175,6 +175,9 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                                     allowFileAccess = false
                                     allowContentAccess = false
                                     mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                                    userAgentString = settings.userAgentString
+                                        .replace("; wv", "")
+                                        .replace("wv)", ")")
                                 }
 
                                 // Setup cookies strictly matching official LessonMaterial WebView
@@ -186,6 +189,7 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                                 val contingentGuid = profile.contingentGuid.trim()
 
                                 val activeRegion = viewModel.sessionManager.getActiveRegion()
+                                val cookieOps = mutableListOf<Pair<String, String>>()
                                 if (token.isNotBlank()) {
                                     val rolePair = if (activeRegion.isCollege) "2:32" else "2:1"
                                     val cookieTargets = listOf(
@@ -219,14 +223,17 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                                             targetHost == root || targetHost.endsWith(".$root")
                                         }?.let { ".$it" }
                                         val domainAttr = if (cookieDomain != null) "Domain=$cookieDomain; " else ""
-                                        // Очищаем auth_token и token, чтобы test_player.js не уводил на /catalogue?waitingForLogin
-                                        cookieManager.setCookie(targetUrlStr, "auth_token=; ${domainAttr}Path=/; Max-Age=0")
-                                        cookieManager.setCookie(targetUrlStr, "token=; ${domainAttr}Path=/; Max-Age=0")
+                                        // Очищаем auth_token и token (и с Domain, и host-only), чтобы test_player.js не уводил на /catalogue?waitingForLogin
+                                        cookieOps.add(targetUrlStr to "auth_token=; Path=/; Max-Age=0")
+                                        cookieOps.add(targetUrlStr to "token=; Path=/; Max-Age=0")
+                                        if (domainAttr.isNotEmpty()) {
+                                            cookieOps.add(targetUrlStr to "auth_token=; ${domainAttr}Path=/; Max-Age=0")
+                                            cookieOps.add(targetUrlStr to "token=; ${domainAttr}Path=/; Max-Age=0")
+                                        }
                                         cookieList.forEach { cookie ->
-                                            cookieManager.setCookie(targetUrlStr, "$cookie; ${domainAttr}Path=/; Secure")
+                                            cookieOps.add(targetUrlStr to "$cookie; ${domainAttr}Path=/; Secure")
                                         }
                                     }
-                                    cookieManager.flush()
                                 }
 
                                 webViewClient = object : WebViewClient() {
@@ -254,6 +261,24 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
 
                                     override fun onPageFinished(view: WebView?, url: String?) {
                                         isPageLoading = false
+                                    }
+
+                                    override fun onReceivedHttpError(
+                                        view: WebView?,
+                                        request: WebResourceRequest?,
+                                        errorResponse: WebResourceResponse?
+                                    ) {
+                                        val status = errorResponse?.statusCode ?: 0
+                                        if (status >= 400) {
+                                            ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                                                "CDZ_WEBVIEW",
+                                                "HTTP $status on ${request?.url?.host.orEmpty()}${request?.url?.encodedPath.orEmpty()}"
+                                            )
+                                            if (request?.isForMainFrame == true) {
+                                                isPageLoading = false
+                                                loadErrorText = "Сервер МЭШ вернул HTTP $status для ${request.url.host ?: "страницы"}"
+                                            }
+                                        }
                                     }
 
                                     override fun onReceivedError(
@@ -285,7 +310,27 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                                     }
                                 }
 
-                                loadUrl(targetUrl)
+                                if (cookieOps.isEmpty()) {
+                                    loadUrl(targetUrl)
+                                } else {
+                                    var remaining = cookieOps.size
+                                    var started = false
+                                    val triggerLoad = {
+                                        if (!started) {
+                                            started = true
+                                            cookieManager.flush()
+                                            loadUrl(targetUrl)
+                                        }
+                                    }
+                                    cookieOps.forEach { (u, c) ->
+                                        cookieManager.setCookie(u, c) {
+                                            remaining -= 1
+                                            if (remaining <= 0) {
+                                                triggerLoad()
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     )

@@ -1019,13 +1019,16 @@ object MeshNetworkClient {
         }
 
         val authHeader = request.header("Authorization")
-        val isMapiEndpoint = url.encodedPath.startsWith("/api/family/mobile/")
-        val isMealsEndpoint = url.encodedPath.startsWith("/api/food/meals/")
-        val needsAuthToken = !isMealsEndpoint && (
-            region.isCollege ||
-                (targetHost.endsWith("mos.ru") && (!isMapiEndpoint || region.isMoscowRegion)) ||
-                url.encodedPath.contains("/acl/")
-            )
+        val path = url.encodedPath
+        val needsAuthToken = path.contains("/acl/") ||
+            path.startsWith("/api/family/web/") ||
+            (path.startsWith("/api/family/mobile/") && (region.isMoscowRegion || region.isCollege)) ||
+            path.startsWith("/api/family/materials/") ||
+            path.startsWith("/api/ej/rating/") ||
+            path.startsWith("/api/profeducation/rating/") ||
+            path.startsWith("/api/gamification/") ||
+            path.startsWith("/api/portfolio/") ||
+            path.startsWith("/api/avatarmanagement/")
         if (needsAuthToken &&
             authHeader != null &&
             authHeader.startsWith("Bearer ", ignoreCase = true) &&
@@ -1045,7 +1048,7 @@ object MeshNetworkClient {
     private val authInterceptor = okhttp3.Interceptor { chain ->
         val request = chain.request()
         val response = chain.proceed(request)
-        if (!response.isSuccessful) {
+        if (!response.isSuccessful && response.code !in 300..399) {
             val snippet = try {
                 response.peekBody(512).string().replace("\n", " ")
             } catch (_: Exception) { "" }
