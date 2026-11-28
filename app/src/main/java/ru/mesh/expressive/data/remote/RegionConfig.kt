@@ -19,10 +19,18 @@ data class RegionConfig(
     val authBaseUrl: String = apiSchoolUrl,
     val usesMosRuOAuth: Boolean = false,
     val providerType: ProviderType = ProviderType.MESH,
+    val mesSubsystem: String = "familymp",
+    val isCollege: Boolean = false,
     val aliases: List<String> = emptyList()
 ) {
     val isGosuslugiProvider: Boolean
         get() = providerType == ProviderType.GOSUSLUGI_MY_SCHOOL
+
+    val ejApiPrefix: String
+        get() = if (isCollege) "api/profeducation" else "api/ej"
+
+    val eventCalendarPrefix: String
+        get() = if (isCollege) "api/profeducation/eventcalendar" else "api/eventcalendar"
 
     val apiHost: String
         get() = apiSchoolUrl.toHttpUrlOrNull()?.host ?: "school.mos.ru"
@@ -33,6 +41,7 @@ data class RegionConfig(
 
 object RegionRegistry {
     const val REGION_MOSCOW = 77
+    const val REGION_MOSCOW_COLLEGE = 7701
     const val REGION_GOSUSLUGI_CHUVASHIA = 21
     const val REGION_GOSUSLUGI_KRASNODAR = 23
     const val REGION_GOSUSLUGI_RF = 99
@@ -47,6 +56,19 @@ object RegionRegistry {
         authBaseUrl = "https://school.mos.ru",
         usesMosRuOAuth = true,
         aliases = listOf("мэш", "москва", "mos", "moscow")
+    )
+
+    val MOSCOW_COLLEGE = RegionConfig(
+        rgn = REGION_MOSCOW_COLLEGE,
+        name = "Москва (Колледж МЭШ)",
+        shortName = "Колледж МЭШ",
+        apiSchoolUrl = "https://school.mos.ru",
+        apiBaseUrl = "https://school.mos.ru",
+        authBaseUrl = "https://school.mos.ru",
+        usesMosRuOAuth = true,
+        mesSubsystem = "familypom",
+        isCollege = true,
+        aliases = listOf("колледж", "колледж мэш", "мой колледж", "спо", "college", "profeducation", "diary-po", "москва")
     )
 
     private fun gosuslugiRegion(
@@ -166,6 +188,7 @@ object RegionRegistry {
 
     val PRESET_REGIONS: List<RegionConfig> = listOf(
         MOSCOW,
+        MOSCOW_COLLEGE,
         GOSUSLUGI_KRASNODAR,
         GOSUSLUGI_CHUVASHIA,
         GOSUSLUGI_RF,

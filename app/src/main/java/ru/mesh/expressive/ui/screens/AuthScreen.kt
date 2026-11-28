@@ -16,10 +16,14 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.net.http.SslError
 import androidx.compose.animation.*
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -39,6 +43,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -600,51 +605,75 @@ private fun WelcomeLandingView(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        // Top: universal region selector
+        // Top: expressive tonal region selector
+        val regionInteraction = remember { MutableInteractionSource() }
+        val isRegionPressed by regionInteraction.collectIsPressedAsState()
+        val regionScale by animateFloatAsState(
+            targetValue = if (isRegionPressed) 0.975f else 1f,
+            animationSpec = spring(dampingRatio = 0.9f, stiffness = 1400f),
+            label = "regionSelectorScale"
+        )
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
+                .graphicsLayer {
+                    scaleX = regionScale
+                    scaleY = regionScale
+                }
                 .clip(PillShape)
-                .clickable(onClick = onSelectRegionClick),
+                .clickable(
+                    interactionSource = regionInteraction,
+                    indication = LocalIndication.current,
+                    onClick = onSelectRegionClick
+                ),
             shape = PillShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh
+            color = MaterialTheme.colorScheme.primaryContainer
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     modifier = Modifier
-                        .size(32.dp)
+                        .size(44.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.secondaryContainer),
+                        .background(MaterialTheme.colorScheme.primary),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Public,
+                        imageVector = if (selectedRegion.isCollege) Icons.Default.School else Icons.Default.Public,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.size(18.dp)
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
+                        text = "Регион или колледж",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f)
+                    )
+                    Text(
                         text = selectedRegion.name,
-                        style = MaterialTheme.typography.titleSmall,
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        maxLines = 1
                     )
                     Text(
                         text = selectedRegion.apiHost,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f)
                     )
                 }
                 Icon(
-                    imageVector = Icons.Default.KeyboardArrowDown,
+                    imageVector = Icons.Default.UnfoldMore,
                     contentDescription = "Выбрать регион",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier
+                        .padding(end = 8.dp)
+                        .size(22.dp)
                 )
             }
         }
@@ -864,7 +893,7 @@ private fun RegionPickerContent(
             fontWeight = FontWeight.Bold
         )
         Text(
-            text = "Москва (МЭШ) или региональная система ФГИС «Моя школа»",
+            text = "Москва (МЭШ, Колледж МЭШ) или региональная система ФГИС «Моя школа»",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -973,7 +1002,7 @@ private fun RegionPickerContent(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = region.rgn.toString(),
+                                text = if (region.isCollege) "СПО" else region.rgn.toString(),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
@@ -1196,6 +1225,11 @@ private fun InAppAuthWebView(
                                     request: WebResourceRequest?
                                 ): Boolean {
                                     val reqUri = request?.url ?: return false
+                                    val host = reqUri.host.orEmpty()
+                                    if (host == "login.mos.ru" || host.endsWith(".login.mos.ru")) {
+                                        onOpenExternalBrowser()
+                                        return true
+                                    }
                                     if (reqUri.scheme == "dnevnik-mes" || reqUri.scheme == "gosuslugi-school") {
                                         onDeepLinkCaptured(reqUri)
                                         return true
