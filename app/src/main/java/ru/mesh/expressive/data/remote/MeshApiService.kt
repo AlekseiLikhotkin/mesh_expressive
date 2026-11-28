@@ -763,13 +763,22 @@ object MeshNetworkClient {
         chain.proceed(newRequest)
     }
 
+    @Volatile
+    private var lastUnauthorizedNotifyMs: Long = 0L
+
     private val authInterceptor = okhttp3.Interceptor { chain ->
         val request = chain.request()
         val response = chain.proceed(request)
         if (response.code == 401) {
             val auth = request.header("Authorization")
-            if (!auth.isNullOrBlank()) {
-                onUnauthorizedListener?.invoke()
+            val path = request.url.encodedPath
+            val isCoreDiaryEndpoint = path.contains("/api/family/") || path.contains("/api/eventcalendar/")
+            if (!auth.isNullOrBlank() && isCoreDiaryEndpoint) {
+                val now = System.currentTimeMillis()
+                if (now - lastUnauthorizedNotifyMs > 30_000L) {
+                    lastUnauthorizedNotifyMs = now
+                    onUnauthorizedListener?.invoke()
+                }
             }
         }
         response

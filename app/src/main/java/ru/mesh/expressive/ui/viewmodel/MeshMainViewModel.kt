@@ -480,14 +480,16 @@ class MeshMainViewModel(
         _isTokenRefreshing.value = false
         _isTokenRefreshOverlayDismissed.value = true
         _showReAuthDialog.value = false
-        _currentTab.value = MainTab.DASHBOARD
+        if (_currentTab.value == MainTab.AUTH) {
+            _currentTab.value = MainTab.DASHBOARD
+        }
         repository.loadCachedData()
     }
 
     fun onTokenRefreshSuccess(newToken: String) {
         _isTokenRefreshing.value = false
         _isTokenRefreshOverlayDismissed.value = false
-        saveAuthToken(newToken)
+        sessionManager.authToken = newToken
         refreshData()
     }
 
@@ -500,7 +502,9 @@ class MeshMainViewModel(
 
     fun dismissReAuthDialog() {
         _showReAuthDialog.value = false
-        _currentTab.value = MainTab.DASHBOARD
+        if (_currentTab.value == MainTab.AUTH) {
+            _currentTab.value = MainTab.DASHBOARD
+        }
         repository.loadCachedData()
     }
 
@@ -1052,19 +1056,42 @@ class MeshMainViewModel(
 
     fun openHomeworkDetails(homework: ru.mesh.expressive.data.model.HomeworkItem) {
         _selectedHomeworkForDetails.value = homework
-        val lessonId = homework.lessonId
-        if (lessonId != null && lessonId > 0 && homework.teacherFiles.isEmpty()) {
+        val directLessonId = homework.lessonId
+        val fallbackLessonId = if (directLessonId == null || directLessonId <= 0L) {
+            val targetDate = homework.rawTargetDate.ifBlank { homework.rawDueDate }.substringBefore("T")
+            val candidates = if (targetDate.isNotBlank()) weekSchedule.value[targetDate].orEmpty() else emptyList()
+            val matched = candidates.firstOrNull {
+                it.subject.equals(homework.subject, ignoreCase = true)
+            } ?: weekSchedule.value.values.flatten().firstOrNull {
+                it.subject.equals(homework.subject, ignoreCase = true) &&
+                    !it.homework.isNullOrBlank() &&
+                    it.homework.trim() == homework.description.trim()
+            }
+            matched?.id?.toLongOrNull()
+        } else null
+        val lessonId = directLessonId?.takeIf { it > 0L } ?: fallbackLessonId
+
+        if (lessonId != null && lessonId > 0 && (homework.teacherFiles.isEmpty() || homework.testMaterials.isEmpty())) {
             viewModelScope.launch {
-                val detailed = repository.fetchLessonDetails(lessonId)
-                if (detailed != null && detailed.fileMaterials.isNotEmpty()) {
-                    val current = _selectedHomeworkForDetails.value
-                    if (current?.id == homework.id) {
-                        _selectedHomeworkForDetails.value = current.copy(
-                            teacherFiles = detailed.fileMaterials,
-                            materialsCount = detailed.fileMaterials.size
-                        )
+                try {
+                    val detailed = repository.fetchLessonDetails(lessonId)
+                    if (detailed != null && (detailed.fileMaterials.isNotEmpty() || detailed.testMaterials.isNotEmpty())) {
+                        val current = _selectedHomeworkForDetails.value
+                        if (current?.id == homework.id) {
+                            val mergedTests = detailed.testMaterials.ifEmpty { current.testMaterials }
+                            val mergedFiles = detailed.fileMaterials.ifEmpty { current.teacherFiles }
+                            val firstTestUrl = mergedTests.firstOrNull { !it.url.isNullOrBlank() }?.url
+                            _selectedHomeworkForDetails.value = current.copy(
+                                lessonId = lessonId,
+                                teacherFiles = mergedFiles,
+                                testMaterials = mergedTests,
+                                hasDigitalTest = current.hasDigitalTest || mergedTests.isNotEmpty(),
+                                digitalTestUrl = current.digitalTestUrl ?: firstTestUrl,
+                                materialsCount = mergedFiles.size + mergedTests.size
+                            )
+                        }
                     }
-                }
+                } catch (_: Exception) {}
             }
         }
     }

@@ -463,6 +463,7 @@ data class HomeworkItem(
     val createdAt: String? = null,
     val attachments: List<HomeworkAttachmentItem> = emptyList(),
     val teacherFiles: List<LessonMaterialItem> = emptyList(),
+    val testMaterials: List<LessonMaterialItem> = emptyList(),
     val materialsCount: Int = 0,
     val rawDueDate: String = "",
     val rawTargetDate: String = "",
