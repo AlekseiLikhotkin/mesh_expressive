@@ -54,16 +54,18 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
     val showWeightedGpa by viewModel.showWeightedGpa.collectAsState()
 
     val periodsSchedules by viewModel.periodsSchedules.collectAsState()
+    val corePeriods by viewModel.corePeriods.collectAsState()
     val studyPeriodMode by viewModel.studyPeriodMode.collectAsState()
     val studentProfile by viewModel.studentProfile.collectAsState()
 
     // 1. Вычисляем список учебных периодов (четверти / триместры / полугодия / модули) из API или настройки
-    val studyPeriods = remember(periodsSchedules, subjectSummaries, studyPeriodMode, studentProfile.className) {
+    val studyPeriods = remember(periodsSchedules, corePeriods, subjectSummaries, studyPeriodMode, studentProfile.className) {
         ru.mesh.expressive.util.DateUtils.resolveStudyPeriods(
             periodsSchedules = periodsSchedules,
             subjectSummaries = subjectSummaries,
             periodMode = studyPeriodMode,
-            className = studentProfile.className
+            className = studentProfile.className,
+            corePeriods = corePeriods
         )
     }
 
@@ -83,16 +85,27 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
     }
 
     // Автоопределение активного периода при запуске или загрузке расписания:
-    // если текущая четверть еще не началась или в ней 0 оценок, открываем последнюю завершенную с оценками
+    // если текущая четверть еще не началась (и в ней 0 оценок), открываем последнюю завершенную
     var selectedPeriod by remember(studyPeriods, subjectSummaries) {
         val current = studyPeriods.firstOrNull { it.isCurrent }
+        val isCurrentActiveToday = current != null &&
+            current.startDate.isNotBlank() &&
+            current.endDate.isNotBlank() &&
+            todayDateStr in current.startDate..current.endDate
         val currentHasMarks = current != null && subjectSummaries.any { subj ->
-            subj.marks.any { m ->
-                val d = m.date.substringBefore("T").trim()
-                d in current.startDate..current.endDate
+            val hasPeriodData = subj.periods.any { p ->
+                (p.title.contains(current.title, ignoreCase = true) ||
+                    current.title.contains(p.title, ignoreCase = true)) &&
+                    (p.marks.isNotEmpty() || p.average > 0.0 || !p.fixedValue.isNullOrBlank())
             }
+            val hasDateMarks = current.startDate.isNotBlank() && current.endDate.isNotBlank() &&
+                subj.marks.any { m ->
+                    val d = m.date.substringBefore("T").trim()
+                    d.isNotBlank() && d in current.startDate..current.endDate
+                }
+            hasPeriodData || hasDateMarks
         }
-        val initial = if (current != null && currentHasMarks) {
+        val initial = if (current != null && (currentHasMarks || isCurrentActiveToday)) {
             current
         } else {
             latestCompletedPeriod ?: current ?: studyPeriods.firstOrNull() ?: allPeriodsOption
@@ -113,24 +126,43 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
                     selectedPeriod.title.contains(p.title, ignoreCase = true)
                 }
 
-                val periodMarks = subj.marks.filter { m ->
-                    val mDate = m.date.substringBefore("T").trim()
-                    mDate.isNotBlank() && mDate in selectedPeriod.startDate..selectedPeriod.endDate
+                val periodMarksByDate = if (selectedPeriod.startDate.isNotBlank() && selectedPeriod.endDate.isNotBlank()) {
+                    subj.marks.filter { m ->
+                        val mDate = m.date.substringBefore("T").trim()
+                        mDate.isNotBlank() && mDate in selectedPeriod.startDate..selectedPeriod.endDate
+                    }
+                } else {
+                    emptyList()
+                }
+                val basePeriodMarks = matchingPeriod?.marks.orEmpty()
+                val periodMarks = if (basePeriodMarks.isNotEmpty() && periodMarksByDate.isNotEmpty()) {
+                    val baseIds = basePeriodMarks.mapNotNull { it.id.takeIf(String::isNotBlank) }.toHashSet()
+                    val extraFromAll = periodMarksByDate.filter { it.id.isBlank() || it.id !in baseIds }
+                    (extraFromAll + basePeriodMarks).sortedWith(
+                        compareByDescending<MarkItem> { it.createdAt ?: it.date }
+                            .thenByDescending { it.id.toLongOrNull() ?: 0L }
+                    )
+                } else if (basePeriodMarks.isNotEmpty()) {
+                    basePeriodMarks
+                } else {
+                    periodMarksByDate
                 }
 
-                val periodAvg = matchingPeriod?.average?.takeIf { it > 0.0 }
-                    ?: if (periodMarks.isNotEmpty()) {
-                        val valid = periodMarks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 2..5 }
-                        if (valid.isNotEmpty()) {
-                            if (showWeightedGpa) {
-                                val wSum = valid.sumOf { it.effectiveValue * it.weight }
-                                val wTotal = valid.sumOf { it.weight }
-                                if (wTotal > 0.0) wSum / wTotal else 0.0
-                            } else {
-                                valid.map { it.effectiveValue }.average()
-                            }
-                        } else 0.0
+                val hasExtraFromMarks = basePeriodMarks.isNotEmpty() && periodMarks.size > basePeriodMarks.size
+                val periodAvg = if (!hasExtraFromMarks && (matchingPeriod?.average ?: 0.0) > 0.0) {
+                    matchingPeriod!!.average
+                } else if (periodMarks.isNotEmpty()) {
+                    val valid = periodMarks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 2..5 }
+                    if (valid.isNotEmpty()) {
+                        if (showWeightedGpa) {
+                            val wSum = valid.sumOf { it.effectiveValue * it.weight }
+                            val wTotal = valid.sumOf { it.weight }
+                            if (wTotal > 0.0) wSum / wTotal else 0.0
+                        } else {
+                            valid.map { it.effectiveValue }.average()
+                        }
                     } else 0.0
+                } else 0.0
 
                 // Финальная аттестационная оценка:
                 // 1) Из конкретного периода в API (matchingPeriod.fixedValue)

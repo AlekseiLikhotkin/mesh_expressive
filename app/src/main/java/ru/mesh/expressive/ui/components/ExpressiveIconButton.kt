@@ -24,6 +24,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CornerBasedShape
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.Dp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material3.Icon
@@ -82,7 +86,9 @@ private fun smoothStep(edge0: Float, edge1: Float, x: Float): Float {
 private fun buildLiquidDropletPath(
     totalWidth: Float,
     totalHeight: Float,
-    capSize: Float,
+    capWidth: Float,
+    capHeight: Float,
+    capCornerRadius: Float,
     neckHeight: Float,
     bubbleWidth: Float,
     bubbleHeight: Float,
@@ -94,29 +100,29 @@ private fun buildLiquidDropletPath(
     val path = Path()
     if (p <= 0.01f) return path
 
-    val capRadius = capSize * 0.48f
-    val capLeft = (anchorCenterX - capSize / 2f).coerceIn(0f, max(0f, totalWidth - capSize))
-    val capRight = capLeft + capSize
-    val capCenterX = (capLeft + capRight) / 2f
+    val minCapDim = min(capWidth, capHeight)
+    val capRadius = min(capCornerRadius, minCapDim * 0.49f)
+    val capLeft = (anchorCenterX - capWidth / 2f).coerceIn(0f, max(0f, totalWidth - capWidth))
+    val capRight = capLeft + capWidth
 
     // Единая непрерывная кривая (без пороговых переключений) для идеально плавной анимации
     val ease = p * p * (3f - 2f * p)
 
-    val targetBubbleW = max(capSize, bubbleWidth)
+    val targetBubbleW = max(capWidth, bubbleWidth)
     val targetBubbleLeft = ((totalWidth - targetBubbleW) / 2f).coerceIn(0f, max(0f, totalWidth - targetBubbleW))
     val targetBubbleRight = targetBubbleLeft + targetBubbleW
 
     val bLeft = lerpFloat(capLeft, targetBubbleLeft, ease)
     val bRight = lerpFloat(capRight, targetBubbleRight, ease)
 
-    val bTop = lerpFloat(capSize * 0.5f, capSize + neckHeight, ease)
-    val bBottom = lerpFloat(capSize, capSize + neckHeight + bubbleHeight, ease)
+    val bTop = lerpFloat(capHeight * 0.5f, capHeight + neckHeight, ease)
+    val bBottom = lerpFloat(capHeight, capHeight + neckHeight + bubbleHeight, ease)
 
-    val maxBubbleR = lerpFloat(capRadius, capSize * 0.44f, ease)
+    val maxBubbleR = lerpFloat(capRadius, minCapDim * 0.44f, ease)
     val bRadius = min((bRight - bLeft) * 0.49f, min((bBottom - bTop) * 0.49f, maxBubbleR))
 
     // Верхняя шапочка (по часовой стрелке от левого экватора)
-    val neckJoinY = lerpFloat(capSize * 0.5f, capSize * 0.72f, ease)
+    val neckJoinY = lerpFloat(capHeight * 0.5f, max(capRadius, capHeight * 0.72f), ease).coerceAtMost(capHeight)
     path.moveTo(capLeft, neckJoinY)
     path.lineTo(capLeft, capRadius)
     path.cubicTo(
@@ -205,6 +211,8 @@ fun ExpressiveIconButton(
     tooltipText: String,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    shape: Shape = CircleShape,
+    capCornerRadius: Dp? = null,
     containerColor: Color = Color.Unspecified,
     contentColor: Color = Color.Unspecified,
     border: BorderStroke? = null,
@@ -215,6 +223,8 @@ fun ExpressiveIconButton(
     var targetExpanded by remember { mutableStateOf(false) }
     var expandUpwards by remember { mutableStateOf(false) }
     var anchorCenterInPopupX by remember { mutableIntStateOf(-1) }
+    var anchorWidthPx by remember { mutableIntStateOf(0) }
+    var anchorHeightPx by remember { mutableIntStateOf(0) }
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val screenHeightPx = LocalConfiguration.current.screenHeightDp * density.density
@@ -227,8 +237,8 @@ fun ExpressiveIconButton(
             animProgress.animateTo(
                 targetValue = 1f,
                 animationSpec = spring(
-                    dampingRatio = 0.66f,
-                    stiffness = 380f
+                    dampingRatio = 0.85f,
+                    stiffness = 700f
                 )
             )
             delay(2100L)
@@ -253,11 +263,22 @@ fun ExpressiveIconButton(
         baseContentColor.copy(alpha = 0.38f)
     }
 
-    val capSizeDp = 48.dp
+    val defaultCapSizeDp = 48.dp
     val neckHeightDp = 8.dp
     val edgeMarginPx = with(density) { 4.dp.roundToPx() }
-    val capSizePx = with(density) { capSizeDp.toPx() }
+    val defaultCapSizePx = with(density) { defaultCapSizeDp.toPx() }
+    val capWidthPx = if (anchorWidthPx > 0) anchorWidthPx.toFloat() else defaultCapSizePx
+    val capHeightPx = if (anchorHeightPx > 0) anchorHeightPx.toFloat() else defaultCapSizePx
+    val capWidthDp = with(density) { capWidthPx.toDp() }
+    val capHeightDp = with(density) { capHeightPx.toDp() }
     val neckHeightPx = with(density) { neckHeightDp.toPx() }
+    val resolvedCapCornerPx = remember(shape, capCornerRadius, capWidthPx, capHeightPx, density) {
+        when {
+            capCornerRadius != null -> with(density) { capCornerRadius.toPx() }
+            shape is CornerBasedShape -> shape.topStart.toPx(Size(capWidthPx, capHeightPx), density)
+            else -> min(capWidthPx, capHeightPx) * 0.48f
+        }
+    }
 
     Box(
         modifier = modifier
@@ -265,10 +286,14 @@ fun ExpressiveIconButton(
             .onGloballyPositioned { coords ->
                 val bounds = coords.boundsInWindow()
                 expandUpwards = bounds.center.y > screenHeightPx * 0.55f
+                if (coords.size.width > 0 && coords.size.height > 0) {
+                    anchorWidthPx = coords.size.width
+                    anchorHeightPx = coords.size.height
+                }
             }
-            .clip(CircleShape)
-            .then(if (containerColor != Color.Unspecified) Modifier.background(containerColor, CircleShape) else Modifier)
-            .then(if (border != null) Modifier.border(border, CircleShape) else Modifier)
+            .clip(shape)
+            .then(if (containerColor != Color.Unspecified) Modifier.background(containerColor, shape) else Modifier)
+            .then(if (border != null) Modifier.border(border, shape) else Modifier)
             .combinedClickable(
                 enabled = enabled,
                 interactionSource = interactionSource,
@@ -292,7 +317,7 @@ fun ExpressiveIconButton(
         }
 
         if (isDropletOpen && tooltipText.isNotBlank()) {
-            val positionProvider = remember(edgeMarginPx, capSizePx) {
+            val positionProvider = remember(edgeMarginPx, capHeightPx) {
                 object : PopupPositionProvider {
                     override fun calculatePosition(
                         anchorBounds: IntRect,
@@ -314,10 +339,10 @@ fun ExpressiveIconButton(
                         expandUpwards = shouldGoUp
 
                         val popupY = if (shouldGoUp) {
-                            (anchorBounds.center.y + (capSizePx / 2f).roundToInt() - popupContentSize.height)
+                            (anchorBounds.center.y + (capHeightPx / 2f).roundToInt() - popupContentSize.height)
                                 .coerceAtLeast(edgeMarginPx)
                         } else {
-                            (anchorBounds.center.y - (capSizePx / 2f).roundToInt())
+                            (anchorBounds.center.y - (capHeightPx / 2f).roundToInt())
                                 .coerceAtLeast(0)
                         }
                         return IntOffset(clampedX, popupY)
@@ -346,20 +371,22 @@ fun ExpressiveIconButton(
 
                 Box(
                     modifier = Modifier
-                        .widthIn(min = capSizeDp)
+                        .widthIn(min = capWidthDp)
                         .onSizeChanged { popupWidthPx = it.width }
                 ) {
                     val readyToDraw = popupWidthPx > 0 && anchorCenterInPopupX >= 0
-                    val totalW = if (popupWidthPx > 0) popupWidthPx.toFloat() else capSizePx
+                    val totalW = if (popupWidthPx > 0) popupWidthPx.toFloat() else capWidthPx
                     val centerX = if (anchorCenterInPopupX >= 0) anchorCenterInPopupX.toFloat() else totalW / 2f
 
                     Canvas(modifier = Modifier.matchParentSize()) {
                         if (!readyToDraw) return@Canvas
-                        val bHeight = (size.height - capSizePx - neckHeightPx).coerceAtLeast(0f)
+                        val bHeight = (size.height - capHeightPx - neckHeightPx).coerceAtLeast(0f)
                         val path = buildLiquidDropletPath(
                             totalWidth = size.width,
                             totalHeight = size.height,
-                            capSize = capSizePx,
+                            capWidth = capWidthPx,
+                            capHeight = capHeightPx,
+                            capCornerRadius = resolvedCapCornerPx,
                             neckHeight = neckHeightPx,
                             bubbleWidth = size.width,
                             bubbleHeight = bHeight,
@@ -375,10 +402,10 @@ fun ExpressiveIconButton(
                         modifier = Modifier
                             .align(if (expandUpwards) Alignment.BottomCenter else Alignment.TopCenter)
                             .padding(
-                                top = if (expandUpwards) 0.dp else capSizeDp + neckHeightDp,
-                                bottom = if (expandUpwards) capSizeDp + neckHeightDp else 0.dp
+                                top = if (expandUpwards) 0.dp else capHeightDp + neckHeightDp,
+                                bottom = if (expandUpwards) capHeightDp + neckHeightDp else 0.dp
                             )
-                            .widthIn(min = capSizeDp, max = 230.dp)
+                            .widthIn(min = capWidthDp, max = 230.dp)
                             .graphicsLayer {
                                 alpha = if (readyToDraw) textAlpha else 0f
                                 scaleX = textScale
@@ -397,13 +424,13 @@ fun ExpressiveIconButton(
 
                     // Кнопка-шапочка (сверху или снизу в зависимости от направления)
                     val capLeftDp = with(density) {
-                        (centerX - capSizePx / 2f).coerceIn(0f, max(0f, totalW - capSizePx)).toDp()
+                        (centerX - capWidthPx / 2f).coerceIn(0f, max(0f, totalW - capWidthPx)).toDp()
                     }
                     Box(
                         modifier = Modifier
                             .align(if (expandUpwards) Alignment.BottomStart else Alignment.TopStart)
                             .offset(x = capLeftDp)
-                            .size(capSizeDp)
+                            .size(width = capWidthDp, height = capHeightDp)
                             .graphicsLayer { alpha = if (readyToDraw) 1f else 0f },
                         contentAlignment = Alignment.Center
                     ) {
@@ -461,7 +488,9 @@ private fun LiquidDropletStageSample(
                     val path = buildLiquidDropletPath(
                         totalWidth = size.width,
                         totalHeight = size.height,
-                        capSize = capSizePx,
+                        capWidth = capSizePx,
+                        capHeight = capSizePx,
+                        capCornerRadius = capSizePx * 0.48f,
                         neckHeight = neckHeightPx,
                         bubbleWidth = bubbleWPx,
                         bubbleHeight = bubbleHPx,
@@ -550,7 +579,9 @@ fun ExpressiveIconButtonRightEdgePreview() {
                                 val path = buildLiquidDropletPath(
                                     totalWidth = size.width,
                                     totalHeight = size.height,
-                                    capSize = capSizePx,
+                                    capWidth = capSizePx,
+                                    capHeight = capSizePx,
+                                    capCornerRadius = capSizePx / 2f,
                                     neckHeight = neckHeightPx,
                                     bubbleWidth = bubbleWPx,
                                     bubbleHeight = bubbleHPx,

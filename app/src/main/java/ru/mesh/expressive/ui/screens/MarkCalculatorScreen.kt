@@ -938,13 +938,62 @@ private fun LimitSliderRow(
     range: ClosedFloatingPointRange<Float>,
     onChange: (Float) -> Unit
 ) {
+    var isEditing by remember { mutableStateOf(false) }
+    var textInput by remember(value) { mutableStateOf(formatScore(value.toDouble())) }
+
+    val commitInput = {
+        val parsed = textInput.replace(',', '.').trim().toFloatOrNull()
+        if (parsed != null) {
+            val clamped = parsed.coerceIn(range.start, range.endInclusive)
+            val rounded = kotlin.math.round(clamped * 100f) / 100f
+            onChange(rounded)
+        }
+        isEditing = false
+    }
+
     Column {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Text(label, style = MaterialTheme.typography.bodyMedium)
-            Text(formatScore(value.toDouble()), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+            if (isEditing) {
+                OutlinedTextField(
+                    value = textInput,
+                    onValueChange = { input ->
+                        if (input.length <= 5 && input.all { it.isDigit() || it == '.' || it == ',' }) {
+                            textInput = input
+                        }
+                    },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    ),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal,
+                        imeAction = androidx.compose.ui.text.input.ImeAction.Done
+                    ),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                        onDone = { commitInput() }
+                    ),
+                    modifier = Modifier.width(84.dp)
+                )
+            } else {
+                Text(
+                    text = formatScore(value.toDouble()),
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            textInput = formatScore(value.toDouble())
+                            isEditing = true
+                        }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
         }
         Slider(
             value = value,

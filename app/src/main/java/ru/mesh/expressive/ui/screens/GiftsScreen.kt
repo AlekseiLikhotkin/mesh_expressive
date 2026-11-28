@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import ru.mesh.expressive.data.model.RewardItem
+import ru.mesh.expressive.data.model.WorkExecutionStatus
 import ru.mesh.expressive.ui.components.ExpressiveEmptyState
 import ru.mesh.expressive.ui.components.ExpressivePullToRefreshBox
 import ru.mesh.expressive.ui.components.M3CircularWavyLoader
@@ -67,6 +68,7 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
     val classmates by viewModel.classmates.collectAsState()
     val studentProfile by viewModel.studentProfile.collectAsState()
     val isAutoCompleting by viewModel.isAutoCompleting.collectAsState()
+    val busyWorkId by viewModel.busyWorkId.collectAsState()
     val isRefreshing by viewModel.isRefreshing.collectAsState()
     val customFeed by viewModel.customFeedItems.collectAsState()
     val isFeedLoading by viewModel.isFeedLoading.collectAsState()
@@ -100,6 +102,7 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
     }
 
     val uncompletedWorksCount = works.count { !it.isCompleted }
+    val readyToClaimCount = works.count { it.status == WorkExecutionStatus.PENDING }
 
     val myPid = gamification.id ?: studentProfile.personId
     val myFirstName = studentProfile.firstName
@@ -430,10 +433,11 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
                                         color = MaterialTheme.colorScheme.onTertiaryContainer
                                     )
                                     Text(
-                                        text = if (uncompletedWorksCount > 0)
-                                            "Доступно к сдаче: $uncompletedWorksCount заданий"
-                                        else
-                                            "Все текущие задания сданы",
+                                        text = when {
+                                            readyToClaimCount > 0 -> "Готово к получению: $readyToClaimCount заданий"
+                                            uncompletedWorksCount > 0 -> "Доступно к выполнению: $uncompletedWorksCount заданий"
+                                            else -> "Все текущие задания сданы"
+                                        },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.8f)
                                     )
@@ -448,7 +452,7 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
                                                 autoResultDialogText = result.message
                                             }
                                         },
-                                        enabled = uncompletedWorksCount > 0,
+                                        enabled = readyToClaimCount > 0,
                                         shape = PillShape,
                                         colors = ButtonDefaults.buttonColors(
                                             containerColor = MaterialTheme.colorScheme.tertiary,
@@ -472,9 +476,33 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
                             )
                         }
                     } else {
-                        items(displayedWorks) { work ->
+                        items(displayedWorks, key = { it.id }) { work ->
+                            val workStatus = work.status
+                            val isBusy = busyWorkId == work.id
+                            val onWorkClick: () -> Unit = {
+                                if (!isBusy) {
+                                    when (workStatus) {
+                                        WorkExecutionStatus.INCOMPLETE -> {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            viewModel.startGamificationWork(work) { err ->
+                                                android.widget.Toast.makeText(context, err, android.widget.Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                        WorkExecutionStatus.PENDING -> {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            viewModel.claimGamificationWorkPoints(work) { _, msg ->
+                                                android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                        WorkExecutionStatus.COMPLETED -> Unit
+                                    }
+                                }
+                            }
                             Card(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(ExpressiveCardShape)
+                                    .clickable(enabled = workStatus != WorkExecutionStatus.COMPLETED && !isBusy, onClick = onWorkClick),
                                 shape = ExpressiveCardShape,
                                 colors = CardDefaults.cardColors(
                                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -488,6 +516,21 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
+                                        work.periodLabel?.let { badge ->
+                                            Surface(
+                                                shape = PillShape,
+                                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                                modifier = Modifier.padding(bottom = 4.dp)
+                                            ) {
+                                                Text(
+                                                    text = badge,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
                                         Text(
                                             text = work.title,
                                             style = MaterialTheme.typography.titleMedium,
@@ -504,52 +547,84 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
 
                                     Spacer(modifier = Modifier.width(12.dp))
 
-                                    if (work.isCompleted) {
-                                        Surface(
-                                            shape = PillShape,
-                                            color = ScoreGreenContainer
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Check,
-                                                    contentDescription = null,
-                                                    tint = ScoreGreen,
-                                                    modifier = Modifier.size(14.dp)
-                                                )
-                                                Spacer(modifier = Modifier.width(4.dp))
-                                                Text(
-                                                    text = "Сдано",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = ScoreGreen
-                                                )
-                                            }
-                                        }
+                                    if (isBusy) {
+                                        M3CircularWavyLoader(size = 24.dp, color = MaterialTheme.colorScheme.primary)
                                     } else {
-                                        Surface(
-                                            shape = PillShape,
-                                            color = StarGold.copy(alpha = 0.2f)
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Star,
-                                                    contentDescription = null,
-                                                    tint = StarGold,
-                                                    modifier = Modifier.size(14.dp)
-                                                )
-                                                Spacer(modifier = Modifier.width(4.dp))
-                                                Text(
-                                                    text = "+${work.rewardStars}",
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.onSurface
-                                                )
+                                        when (workStatus) {
+                                            WorkExecutionStatus.COMPLETED -> {
+                                                Surface(
+                                                    shape = PillShape,
+                                                    color = ScoreGreenContainer
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Check,
+                                                            contentDescription = null,
+                                                            tint = ScoreGreen,
+                                                            modifier = Modifier.size(14.dp)
+                                                        )
+                                                        Spacer(modifier = Modifier.width(4.dp))
+                                                        Text(
+                                                            text = "Сдано",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = ScoreGreen
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            WorkExecutionStatus.PENDING -> {
+                                                Surface(
+                                                    shape = PillShape,
+                                                    color = ScoreGreenContainer
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Star,
+                                                            contentDescription = null,
+                                                            tint = StarGold,
+                                                            modifier = Modifier.size(14.dp)
+                                                        )
+                                                        Spacer(modifier = Modifier.width(4.dp))
+                                                        Text(
+                                                            text = "Забрать +${work.rewardStars}",
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = ScoreGreen
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            WorkExecutionStatus.INCOMPLETE -> {
+                                                Surface(
+                                                    shape = PillShape,
+                                                    color = StarGold.copy(alpha = 0.2f)
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.PlayArrow,
+                                                            contentDescription = null,
+                                                            tint = StarGold,
+                                                            modifier = Modifier.size(14.dp)
+                                                        )
+                                                        Spacer(modifier = Modifier.width(4.dp))
+                                                        Text(
+                                                            text = "Начать +${work.rewardStars}",
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = MaterialTheme.colorScheme.onSurface
+                                                        )
+                                                    }
+                                                }
                                             }
                                         }
                                     }

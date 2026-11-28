@@ -17,8 +17,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
-import ru.mesh.expressive.ui.theme.ExpressiveCardShape
+import ru.mesh.expressive.ui.theme.ExpressiveBottomSheetShape
+import ru.mesh.expressive.ui.theme.ExpressiveSheetCardShape
 import ru.mesh.expressive.ui.theme.PillShape
+import ru.mesh.expressive.ui.theme.expressiveSheetSegmentShape
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
 import ru.mesh.expressive.util.DateUtils
 
@@ -33,11 +35,13 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
             onDismissRequest = { viewModel.closeHomeworkDetails() },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             windowInsets = WindowInsets(0, 0, 0, 0),
-            shape = ExpressiveCardShape,
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            shape = ExpressiveBottomSheetShape,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             dragHandle = {
                 BottomSheetDefaults.DragHandle(
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                    width = 32.dp,
+                    height = 4.dp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
                 )
             }
         ) {
@@ -49,120 +53,141 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 28.dp)
             ) {
-                // Header
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                // Hero Header (M3 Expressive)
+                Surface(
+                    shape = ExpressiveSheetCardShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (hw.isDone) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer,
-                        modifier = Modifier.size(44.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Default.Assignment,
-                                contentDescription = null,
-                                tint = if (hw.isDone) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.size(22.dp)
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = if (hw.isDone) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer,
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.Assignment,
+                                        contentDescription = null,
+                                        tint = if (hw.isDone) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            }
+
+                            Text(
+                                text = hw.subject,
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
                             )
                         }
-                    }
 
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = hw.subject,
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
                         val targetDisplay = if (hw.targetDate.isNotBlank()) hw.targetDate else hw.dueDate
                         val dueDisplay = if (hw.dueDate.isNotBlank()) hw.dueDate else targetDisplay
                         val hasDiff = hw.rawTargetDate.isNotBlank() && hw.rawDueDate.isNotBlank() && hw.rawTargetDate != hw.rawDueDate
-                        if (hasDiff) {
-                            Text(
-                                text = "На урок: $targetDisplay • Истекает: $dueDisplay",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        } else if (targetDisplay.isNotBlank()) {
-                            Text(
-                                text = "Срок сдачи: $targetDisplay",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.primary
-                            )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                shape = PillShape,
+                                color = if (hw.isDone) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (hw.isDone) Icons.Default.Check else Icons.Default.Schedule,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(14.dp),
+                                        tint = if (hw.isDone) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onErrorContainer
+                                    )
+                                    Text(
+                                        text = if (hw.isDone) "Выполнено" else "Не выполнено",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (hw.isDone) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onErrorContainer
+                                    )
+                                }
+                            }
+                            if (targetDisplay.isNotBlank()) {
+                                Surface(
+                                    shape = PillShape,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHighest
+                                ) {
+                                    Text(
+                                        text = if (hasDiff) "На $targetDisplay • до $dueDisplay" else "Срок: $targetDisplay",
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
                         }
-                    }
-
-                    Surface(
-                        shape = PillShape,
-                        color = if (hw.isDone) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer
-                    ) {
-                        Text(
-                            text = if (hw.isDone) "Выполнено" else "Не выполнено",
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = if (hw.isDone) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onErrorContainer
-                        )
                     }
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Assignment Description Card
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = ExpressiveCardShape,
-                    border = BorderStroke(
-                        1.dp,
-                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-                    ),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.Default.EditNote,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                                tint = MaterialTheme.colorScheme.secondary
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Задание",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.secondary
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = hw.description.ifBlank { "Описание задания отсутствует" },
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Normal,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-
-                // Info card: На какой день задано и когда истекает
+                // Сегментированная группа: описание задания + даты (M3 Expressive: зазор 2.dp, 20.dp / 6.dp)
                 val assignedRaw = hw.assignedDate.ifBlank { hw.date }
                 val assignedFormatted = DateUtils.formatRelativeDateTime(assignedRaw)
                 val targetText = if (hw.targetDate.isNotBlank()) hw.targetDate else hw.rawTargetDate
                 val dueText = if (hw.dueDate.isNotBlank()) hw.dueDate else hw.rawDueDate
+                val hasDateInfo = targetText.isNotBlank() || (dueText.isNotBlank() && dueText != targetText) || assignedFormatted.isNotBlank()
+                val segCount = if (hasDateInfo) 2 else 1
 
-                Spacer(modifier = Modifier.height(12.dp))
-                Surface(
-                    shape = ExpressiveCardShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = expressiveSheetSegmentShape(0, segCount),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Default.EditNote,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Задание",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = hw.description.ifBlank { "Описание задания отсутствует" },
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Normal,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+
+                    if (hasDateInfo) {
+                        Surface(
+                            shape = expressiveSheetSegmentShape(1, segCount),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (targetText.isNotBlank()) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
@@ -216,16 +241,18 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                                 )
                             }
                         }
+                        }
+                    }
                     }
                 }
 
                 // Прикрепленные тесты (ЦДЗ) из деталей урока
                 if (hw.testMaterials.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(12.dp))
-                    Card(
+                    Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = ExpressiveCardShape,
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                        shape = ExpressiveSheetCardShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -282,10 +309,10 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                     }
                 } else if (hw.hasDigitalTest || !hw.digitalTestUrl.isNullOrBlank()) {
                     Spacer(modifier = Modifier.height(12.dp))
-                    Card(
+                    Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = ExpressiveCardShape,
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                        shape = ExpressiveSheetCardShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Row(
@@ -367,7 +394,9 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                         viewModel.toggleHomework(hw.id)
                         viewModel.closeHomeworkDetails()
                     },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
                     shape = PillShape,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (hw.isDone) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.primary,

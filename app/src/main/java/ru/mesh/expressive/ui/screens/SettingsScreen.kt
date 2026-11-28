@@ -61,6 +61,7 @@ fun SettingsScreen(
     val hideCompletedQuests by viewModel.hideCompletedQuests.collectAsState()
     val enableSpringPhysics by viewModel.enableSpringPhysics.collectAsState()
     val hideEmptyScheduleDays by viewModel.hideEmptyScheduleDays.collectAsState()
+    val hideExtraActivities by viewModel.hideExtraActivities.collectAsState()
     val gpaTargetScore by viewModel.gpaTargetScore.collectAsState()
     val autoRefreshMinutes by viewModel.autoRefreshMinutes.collectAsState()
     val gamification by viewModel.gamificationProfile.collectAsState()
@@ -320,34 +321,6 @@ fun SettingsScreen(
             }
         }
 
-        // 2. Privacy & Security Banner (Monet tonal)
-        item {
-            ExpressiveSegmentedCard(index = 0, count = 1, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    SettingsIconBadge(icon = Icons.Default.Shield, accent = true)
-
-                    Spacer(modifier = Modifier.width(14.dp))
-
-                    Column {
-                        Text(
-                            text = "Приватность 100% — Чистый стек",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "0 трекеров, 0 фонового GPS, прямой TLS к school.mos.ru",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        }
-
         } // end GENERAL top
 
         if (selectedSettingsTab.first == "APPEARANCE") {
@@ -463,7 +436,7 @@ fun SettingsScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 SettingsSectionHeader("Расписание и Задания")
-                ExpressiveSegmentedCard(index = 0, count = 3) {
+                ExpressiveSegmentedCard(index = 0, count = 4) {
                     SettingsToggleRow(
                         icon = Icons.Default.ViewAgenda,
                         title = "Компактный вид расписания",
@@ -472,7 +445,7 @@ fun SettingsScreen(
                         onCheckedChange = { viewModel.toggleCompactSchedule(it) }
                     )
                 }
-                ExpressiveSegmentedCard(index = 1, count = 3) {
+                ExpressiveSegmentedCard(index = 1, count = 4) {
                     SettingsToggleRow(
                         icon = Icons.Default.EventBusy,
                         title = "Скрывать пустые дни",
@@ -481,7 +454,16 @@ fun SettingsScreen(
                         onCheckedChange = { viewModel.toggleHideEmptyScheduleDays(it) }
                     )
                 }
-                ExpressiveSegmentedCard(index = 2, count = 3) {
+                ExpressiveSegmentedCard(index = 2, count = 4) {
+                    SettingsToggleRow(
+                        icon = Icons.Default.FilterListOff,
+                        title = "Скрывать кружки и внеурочку",
+                        subtitle = "Скрыть доп. образование (AE) и внеурочную деятельность (EC)",
+                        isChecked = hideExtraActivities,
+                        onCheckedChange = { viewModel.toggleHideExtraActivities(it) }
+                    )
+                }
+                ExpressiveSegmentedCard(index = 3, count = 4) {
                     SettingsToggleRow(
                         icon = Icons.Default.CheckCircleOutline,
                         title = "Скрывать сделанную домашку",

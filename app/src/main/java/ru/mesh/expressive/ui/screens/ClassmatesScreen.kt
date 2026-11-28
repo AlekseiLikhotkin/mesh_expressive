@@ -334,11 +334,13 @@ fun ClassmateDetailBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         windowInsets = WindowInsets(0, 0, 0, 0),
-        shape = ExpressiveCardShape,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        shape = ExpressiveBottomSheetShape,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         dragHandle = {
             BottomSheetDefaults.DragHandle(
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                width = 32.dp,
+                height = 4.dp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
             )
         }
     ) {
@@ -357,9 +359,9 @@ fun ClassmateDetailBottomSheet(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = if (classmate.isCurrentUser) M3Cookie7Shape(points = 8) else CircleShape,
                     color = if (classmate.isCurrentUser) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer,
-                    modifier = Modifier.size(44.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
@@ -389,11 +391,13 @@ fun ClassmateDetailBottomSheet(
 
             Spacer(modifier = Modifier.height(10.dp))
 
+            val idSegCount = if (classmate.profileId > 0) 3 else 2
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             // 1. Person ID (GUID)
-            Card(
+            Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = ExpressiveCardShape,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                shape = expressiveSheetSegmentShape(0, idSegCount),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh
             ) {
                 Row(
                     modifier = Modifier
@@ -433,13 +437,11 @@ fun ClassmateDetailBottomSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-
             // 2. Gamification ID
-            Card(
+            Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = ExpressiveCardShape,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                shape = expressiveSheetSegmentShape(1, idSegCount),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh
             ) {
                 Row(
                     modifier = Modifier
@@ -480,12 +482,11 @@ fun ClassmateDetailBottomSheet(
             }
 
             if (classmate.profileId > 0) {
-                Spacer(modifier = Modifier.height(8.dp))
                 // 3. Profile ID
-                Card(
+                Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = ExpressiveCardShape,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                    shape = expressiveSheetSegmentShape(2, idSegCount),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh
                 ) {
                     Row(
                         modifier = Modifier
@@ -522,6 +523,7 @@ fun ClassmateDetailBottomSheet(
                         }
                     }
                 }
+            }
             }
         }
     }

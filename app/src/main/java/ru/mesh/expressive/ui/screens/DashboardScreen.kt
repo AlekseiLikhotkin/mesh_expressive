@@ -48,13 +48,21 @@ fun DashboardScreen(
     val meals by viewModel.mealsBalance.collectAsState()
     val dashboardDay by viewModel.dashboardDay.collectAsState()
     val isCompactSchedule by viewModel.isCompactSchedule.collectAsState()
+    val hideExtraActivities by viewModel.hideExtraActivities.collectAsState()
     val isRefreshing by viewModel.isRefreshing.collectAsState()
     val activeGpa by viewModel.activeGpa.collectAsState()
 
+    val filteredToday = remember(scheduleToday, hideExtraActivities) {
+        if (hideExtraActivities) scheduleToday.filterNot { it.isExtraActivity } else scheduleToday
+    }
+    val filteredTomorrow = remember(scheduleTomorrow, hideExtraActivities) {
+        if (hideExtraActivities) scheduleTomorrow.filterNot { it.isExtraActivity } else scheduleTomorrow
+    }
+
     DashboardContent(
         profile = profile,
-        scheduleToday = scheduleToday,
-        scheduleTomorrow = scheduleTomorrow,
+        scheduleToday = filteredToday,
+        scheduleTomorrow = filteredTomorrow,
         homeworkList = homeworkList,
         meals = meals,
         dashboardDay = dashboardDay,

@@ -5,9 +5,12 @@ import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -20,12 +23,20 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import ru.mesh.expressive.data.model.AcademicClassRankItem
 import ru.mesh.expressive.data.model.LessonScheduleItem
 import ru.mesh.expressive.data.model.MarkDateFormatter
@@ -72,11 +83,13 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
             onDismissRequest = { viewModel.closeLessonDetails() },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             windowInsets = WindowInsets(0, 0, 0, 0),
-            shape = ExpressiveCardShape,
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            shape = ExpressiveBottomSheetShape,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             dragHandle = {
                 BottomSheetDefaults.DragHandle(
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                    width = 32.dp,
+                    height = 4.dp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
                 )
             }
         ) {
@@ -88,87 +101,164 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 28.dp)
             ) {
-                // Header
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                // Hero Header (M3 Expressive)
+                Surface(
+                    shape = ExpressiveSheetCardShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.size(44.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Default.MenuBook,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = lesson.subject,
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        val timeAndRoom = listOfNotNull(
-                            if (lesson.startTime.isNotBlank() && lesson.endTime.isNotBlank()) "${lesson.startTime} – ${lesson.endTime}" else null,
-                            lesson.room.takeIf { it.isNotBlank() }
-                        ).joinToString(" • ")
-                        if (timeAndRoom.isNotBlank()) {
-                            Text(
-                                text = timeAndRoom,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        if (lesson.teacherName.isNotBlank() && lesson.teacherName != "Учитель") {
-                            Text(
-                                text = lesson.teacherName,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                    }
-
-                    val hasMarkOrPoint = lesson.mark != null || lesson.isPoint || !lesson.rawMark.isNullOrBlank()
-                    if (hasMarkOrPoint) {
-                        val isPoint = lesson.isPoint || lesson.rawMark?.endsWith(".") == true || lesson.rawMark == "."
-                        val markText = when {
-                            !lesson.rawMark.isNullOrBlank() -> lesson.rawMark!!
-                            lesson.isPoint -> if (lesson.mark != null) "${lesson.mark}." else "•"
-                            lesson.mark != null -> "${lesson.mark}"
-                            else -> "•"
-                        }
-                        val (markBg, markFg) = when {
-                            isPoint -> ScoreOrangeContainer to ScoreOrange
-                            (lesson.mark ?: 0) >= 4 -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
-                            else -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
-                        }
-
-                        Surface(
-                            shape = CircleShape,
-                            color = markBg,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .clickable {
-                                    viewModel.openMarkDetails(lesson)
-                                }
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = markText,
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = markFg
-                                )
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.MenuBook,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = lesson.subject,
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+
+                            val hasMarkOrPoint = lesson.mark != null || lesson.isPoint || !lesson.rawMark.isNullOrBlank()
+                            if (hasMarkOrPoint) {
+                                val isPoint = lesson.isPoint || lesson.rawMark?.endsWith(".") == true || lesson.rawMark == "."
+                                val markText = when {
+                                    !lesson.rawMark.isNullOrBlank() -> lesson.rawMark!!
+                                    lesson.isPoint -> if (lesson.mark != null) "${lesson.mark}." else "•"
+                                    lesson.mark != null -> "${lesson.mark}"
+                                    else -> "•"
+                                }
+                                val (markBg, markFg) = when {
+                                    isPoint -> ScoreOrangeContainer to ScoreOrange
+                                    (lesson.mark ?: 0) >= 4 -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
+                                    else -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
+                                }
+
+                                Surface(
+                                    shape = M3Cookie7Shape(points = 8),
+                                    color = markBg,
+                                    modifier = Modifier
+                                        .size(52.dp)
+                                        .clip(M3Cookie7Shape(points = 8))
+                                        .clickable {
+                                            viewModel.openMarkDetails(lesson)
+                                        }
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = markText,
+                                            style = MaterialTheme.typography.titleLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = markFg
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        val hasTime = lesson.startTime.isNotBlank() && lesson.endTime.isNotBlank()
+                        val hasRoom = lesson.room.isNotBlank()
+                        val hasTeacher = lesson.teacherName.isNotBlank() && lesson.teacherName != "Учитель"
+                        if (hasTime || hasRoom || hasTeacher) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (hasTime) {
+                                    item {
+                                        Surface(
+                                            shape = PillShape,
+                                            color = MaterialTheme.colorScheme.surfaceContainerHighest
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.Schedule,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(14.dp),
+                                                    tint = MaterialTheme.colorScheme.primary
+                                                )
+                                                Text(
+                                                    text = "${lesson.startTime} – ${lesson.endTime}",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                if (hasRoom) {
+                                    item {
+                                        Surface(
+                                            shape = PillShape,
+                                            color = MaterialTheme.colorScheme.surfaceContainerHighest
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.MeetingRoom,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(14.dp),
+                                                    tint = MaterialTheme.colorScheme.secondary
+                                                )
+                                                Text(
+                                                    text = lesson.room,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                if (hasTeacher) {
+                                    item {
+                                        Surface(
+                                            shape = PillShape,
+                                            color = MaterialTheme.colorScheme.secondaryContainer
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.Person,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(14.dp),
+                                                    tint = MaterialTheme.colorScheme.onSecondaryContainer
+                                                )
+                                                Text(
+                                                    text = lesson.teacherName,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -184,98 +274,123 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Topic Card
-                if (!lesson.topic.isNullOrBlank()) {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = ExpressiveCardShape,
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    Icons.Default.MenuBook,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "Тема урока",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = lesson.topic,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(12.dp))
-                }
-
-                // Homework Card
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(ExpressiveCardShape)
-                        .then(
-                            if (!lesson.homework.isNullOrBlank()) {
-                                Modifier.clickable {
-                                    val lessonIdLong = lesson.id.replace("ev_", "").substringBefore("_").toLongOrNull()
-                                    viewModel.openHomeworkDetails(
-                                        ru.mesh.expressive.data.model.HomeworkItem(
-                                            id = lesson.id,
-                                            lessonId = lessonIdLong,
-                                            subject = lesson.subject,
-                                            subjectId = lesson.subjectId,
-                                            description = lesson.homework,
-                                            date = lesson.date,
-                                            dueDate = lesson.date,
-                                            teacherFiles = lesson.fileMaterials,
-                                            materialsCount = lesson.fileMaterials.size
-                                        )
+                // Сегментированная группа: Тема урока + Домашнее задание (M3 Expressive: зазор 2.dp)
+                val hasTopic = !lesson.topic.isNullOrBlank()
+                val lessonSegCount = if (hasTopic) 2 else 1
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    if (hasTopic) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = expressiveSheetSegmentShape(0, lessonSegCount),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        Icons.Default.MenuBook,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Тема урока",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
                                     )
                                 }
-                            } else Modifier
-                        ),
-                    shape = ExpressiveCardShape,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.Default.EditNote,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                                tint = MaterialTheme.colorScheme.secondary
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Заданное на этот урок задание",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.secondary
-                            )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = lesson.topic!!,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
                         }
-                        Spacer(modifier = Modifier.height(6.dp))
-                        if (!lesson.homework.isNullOrBlank()) {
-                            Text(
-                                text = lesson.homework,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        } else {
-                            Text(
-                                text = "Домашнее задание на этот урок не задано",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                            )
+                    }
+
+                    val hwShape = expressiveSheetSegmentShape(if (hasTopic) 1 else 0, lessonSegCount)
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(hwShape)
+                            .then(
+                                if (!lesson.homework.isNullOrBlank()) {
+                                    Modifier.clickable {
+                                        val lessonIdLong = lesson.id.replace("ev_", "").substringBefore("_").toLongOrNull()
+                                        viewModel.openHomeworkDetails(
+                                            ru.mesh.expressive.data.model.HomeworkItem(
+                                                id = lesson.id,
+                                                lessonId = lessonIdLong,
+                                                subject = lesson.subject,
+                                                subjectId = lesson.subjectId,
+                                                description = lesson.homework,
+                                                date = lesson.date,
+                                                dueDate = lesson.date,
+                                                teacherFiles = lesson.fileMaterials,
+                                                materialsCount = lesson.fileMaterials.size
+                                            )
+                                        )
+                                    }
+                                } else Modifier
+                            ),
+                        shape = hwShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        Icons.Default.EditNote,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                        tint = MaterialTheme.colorScheme.secondary
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Заданное на этот урок задание",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.secondary
+                                    )
+                                }
+                                if (!lesson.homework.isNullOrBlank()) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.secondaryContainer,
+                                        modifier = Modifier.size(26.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                Icons.Default.ChevronRight,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp),
+                                                tint = MaterialTheme.colorScheme.onSecondaryContainer
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            if (!lesson.homework.isNullOrBlank()) {
+                                Text(
+                                    text = lesson.homework,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            } else {
+                                Text(
+                                    text = "Домашнее задание на этот урок не задано",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                                )
+                            }
                         }
                     }
                 }
@@ -295,12 +410,8 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                 Spacer(modifier = Modifier.height(12.dp))
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = ExpressiveCardShape,
-                    border = androidx.compose.foundation.BorderStroke(
-                        1.dp,
-                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-                    ),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                    shape = ExpressiveSheetCardShape,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(
@@ -410,6 +521,7 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                                     cameraLauncher.launch(uri)
                                 },
                                 enabled = !isUploadingWorkPhoto,
+                                shape = RoundedCornerShape(16.dp),
                                 containerColor = MaterialTheme.colorScheme.secondaryContainer,
                                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                                 modifier = Modifier.size(48.dp)
@@ -432,6 +544,7 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                                     }
                                 },
                                 enabled = !isUploadingWorkPhoto,
+                                shape = RoundedCornerShape(16.dp),
                                 modifier = Modifier.size(48.dp),
                                 border = BorderStroke(
                                     1.dp,
@@ -454,8 +567,8 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                     Spacer(modifier = Modifier.height(12.dp))
                     Card(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = ExpressiveCardShape,
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                        shape = ExpressiveSheetCardShape,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -533,7 +646,7 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                             .clickable {
                                 viewModel.openMarkDetails(lesson)
                             },
-                        shape = ExpressiveCardShape,
+                        shape = ExpressiveSheetCardShape,
                         colors = CardDefaults.cardColors(
                             containerColor = if (isPt) ScoreOrangeContainer.copy(alpha = 0.5f) else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
                         )
@@ -647,8 +760,15 @@ fun MarkDetailBottomSheet(viewModel: MeshMainViewModel) {
             onDismissRequest = { viewModel.closeMarkDetails() },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             windowInsets = WindowInsets(0, 0, 0, 0),
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            containerColor = MaterialTheme.colorScheme.surfaceContainer
+            shape = ExpressiveBottomSheetShape,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            dragHandle = {
+                BottomSheetDefaults.DragHandle(
+                    width = 32.dp,
+                    height = 4.dp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                )
+            }
         ) {
             Column(
                 modifier = Modifier
@@ -664,9 +784,9 @@ fun MarkDetailBottomSheet(viewModel: MeshMainViewModel) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
+                        shape = M3Cookie7Shape(points = 8),
                         color = markBadgeBg,
-                        modifier = Modifier.size(56.dp)
+                        modifier = Modifier.size(60.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             val weightSuper = if (weightVal > 1.0) formatWeightSuperscript(weightVal) else ""
@@ -835,7 +955,7 @@ fun MarkDetailBottomSheet(viewModel: MeshMainViewModel) {
                 val formattedDate = ru.mesh.expressive.util.DateUtils.formatRelativeDateTime(rawCreatedAt)
                 if (formattedDate.isNotBlank()) {
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
+                        shape = ExpressiveSheetCardShape,
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -857,11 +977,174 @@ fun MarkDetailBottomSheet(viewModel: MeshMainViewModel) {
                     }
                 }
 
+                // Прикрепленные учителем сканы/фото работы («Результаты»)
+                val resultFiles = detailedMark?.allResultFiles.orEmpty()
+                if (resultFiles.isNotEmpty()) {
+                    val context = LocalContext.current
+                    var previewImageUrl by remember { mutableStateOf<String?>(null) }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Surface(
+                        shape = ExpressiveSheetCardShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Default.PhotoLibrary,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    text = "Результаты",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(12.dp))
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                items(resultFiles.size) { index ->
+                                    val file = resultFiles[index]
+                                    val url = file.fileUrl.orEmpty()
+                                    val ext = (file.type ?: url.substringAfterLast('.', "")).lowercase()
+                                    val displayFileName = file.fileName?.takeIf { it.isNotBlank() }
+                                        ?: "Файл ${file.ordinal ?: (index + 1)}${if (ext.isNotBlank()) ".$ext" else ""}"
+                                    val isImage = ext in listOf("jpg", "jpeg", "png", "webp", "gif", "bmp") ||
+                                        url.contains(".jpg", ignoreCase = true) ||
+                                        url.contains(".jpeg", ignoreCase = true) ||
+                                        url.contains(".png", ignoreCase = true) ||
+                                        url.contains(".webp", ignoreCase = true)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(width = 144.dp, height = 104.dp)
+                                            .clip(ExpressiveSheetInnerShape)
+                                            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                                            .clickable {
+                                                if (isImage) {
+                                                    previewImageUrl = url
+                                                } else {
+                                                    viewModel.openAttachment(context, url, displayFileName)
+                                                }
+                                            }
+                                    ) {
+                                        if (isImage) {
+                                            AsyncImage(
+                                                model = ImageRequest.Builder(context)
+                                                    .data(url)
+                                                    .crossfade(true)
+                                                    .build(),
+                                                contentDescription = displayFileName,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        } else {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .padding(10.dp),
+                                                verticalArrangement = Arrangement.Center,
+                                                horizontalAlignment = Alignment.CenterHorizontally
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.InsertDriveFile,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary
+                                                )
+                                                Spacer(modifier = Modifier.height(4.dp))
+                                                Text(
+                                                    text = displayFileName,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    maxLines = 2,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                            }
+                                        }
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = Color.Black.copy(alpha = 0.62f),
+                                            modifier = Modifier
+                                                .align(Alignment.BottomEnd)
+                                                .padding(8.dp)
+                                                .size(28.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = if (isImage) Icons.Default.ZoomIn else Icons.Default.OpenInNew,
+                                                    contentDescription = null,
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (previewImageUrl != null) {
+                        var zoomScale by remember(previewImageUrl) { mutableFloatStateOf(1f) }
+                        var zoomOffset by remember(previewImageUrl) { mutableStateOf(Offset.Zero) }
+                        Dialog(
+                            onDismissRequest = { previewImageUrl = null },
+                            properties = DialogProperties(usePlatformDefaultWidth = false)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color.Black.copy(alpha = 0.94f))
+                                    .pointerInput(previewImageUrl) {
+                                        detectTransformGestures { _, pan, zoom, _ ->
+                                            val newScale = (zoomScale * zoom).coerceIn(1f, 4f)
+                                            zoomScale = newScale
+                                            zoomOffset = if (newScale > 1f) zoomOffset + pan else Offset.Zero
+                                        }
+                                    }
+                            ) {
+                                AsyncImage(
+                                    model = ImageRequest.Builder(context)
+                                        .data(previewImageUrl)
+                                        .crossfade(true)
+                                        .build(),
+                                    contentDescription = "Скан работы",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer {
+                                            scaleX = zoomScale
+                                            scaleY = zoomScale
+                                            translationX = zoomOffset.x
+                                            translationY = zoomOffset.y
+                                        }
+                                )
+                                ExpressiveIconButton(
+                                    onClick = { previewImageUrl = null },
+                                    tooltipText = "Закрыть",
+                                    containerColor = Color.Black.copy(alpha = 0.6f),
+                                    contentColor = Color.White,
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .statusBarsPadding()
+                                        .padding(16.dp)
+                                ) {
+                                    Icon(Icons.Default.Close, contentDescription = "Закрыть")
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // History of mark corrections (matching original MESH getFlatMarksHistory)
                 if (markHistory.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(14.dp))
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
+                        shape = ExpressiveSheetCardShape,
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -915,10 +1198,7 @@ fun MarkDetailBottomSheet(viewModel: MeshMainViewModel) {
                                             color = if (beforeVal.contains("Точка"))
                                                 (if (isDark) Color(0xFF2C2218) else Color(0xFFFFF3E0))
                                             else
-                                                MaterialTheme.colorScheme.surfaceVariant,
-                                            border = if (beforeVal.contains("Точка"))
-                                                BorderStroke(1.dp, if (isDark) Color(0xFFFB843D).copy(alpha = 0.45f) else Color(0xFFFFCC80))
-                                            else null
+                                                MaterialTheme.colorScheme.surfaceContainerHighest
                                         ) {
                                             Text(
                                                 text = beforeVal,
@@ -942,14 +1222,22 @@ fun MarkDetailBottomSheet(viewModel: MeshMainViewModel) {
                                     }
 
                                     // Arrow Connector
-                                    Icon(
-                                        imageVector = Icons.Default.ArrowForward,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.primaryContainer,
                                         modifier = Modifier
                                             .padding(horizontal = 8.dp)
-                                            .size(20.dp)
-                                    )
+                                            .size(28.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Default.ArrowForward,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
 
                                     // After Node
                                     Column(
@@ -1080,10 +1368,10 @@ fun MarkDetailBottomSheet(viewModel: MeshMainViewModel) {
                         )
                     }
                 } else if (distributions.isNotEmpty()) {
-                    // Official class mark distribution
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Official class mark distribution (сегментированная группа M3 Expressive)
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         val sortedDist = distributions.sortedByDescending { it.markValue?.five ?: 0 }
-                        sortedDist.forEach { dist ->
+                        sortedDist.forEachIndexed { idx, dist ->
                             val markVal = dist.markValue?.five ?: 0
                             val count = dist.numberOfStudents ?: 0
                             val pct = (dist.percentageOfStudents ?: 0).toFloat()
@@ -1096,17 +1384,14 @@ fun MarkDetailBottomSheet(viewModel: MeshMainViewModel) {
                                 else -> (if (isDark) ScoreRedContainerDark else ScoreRedContainerLight) to (if (isDark) ScoreRedDark else ScoreRedLight)
                             }
 
-                            Card(
+                            Surface(
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(16.dp),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = if (isMyGrade) {
-                                        if (isDark) gradeBg.copy(alpha = 0.45f) else gradeBg.copy(alpha = 0.35f)
-                                    } else {
-                                        MaterialTheme.colorScheme.surfaceContainerHigh
-                                    }
-                                ),
-                                border = if (isMyGrade) BorderStroke(1.dp, gradeFg.copy(alpha = 0.5f)) else null
+                                shape = expressiveSheetSegmentShape(idx, sortedDist.size),
+                                color = if (isMyGrade) {
+                                    if (isDark) gradeBg.copy(alpha = 0.45f) else gradeBg.copy(alpha = 0.35f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                }
                             ) {
                                 Column(modifier = Modifier.padding(14.dp)) {
                                     Row(
@@ -1116,9 +1401,9 @@ fun MarkDetailBottomSheet(viewModel: MeshMainViewModel) {
                                     ) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Surface(
-                                                shape = RoundedCornerShape(8.dp),
+                                                shape = CircleShape,
                                                 color = gradeBg,
-                                                modifier = Modifier.size(32.dp)
+                                                modifier = Modifier.size(34.dp)
                                             ) {
                                                 Box(contentAlignment = Alignment.Center) {
                                                     Text(
@@ -1164,11 +1449,11 @@ fun MarkDetailBottomSheet(viewModel: MeshMainViewModel) {
                                     Spacer(modifier = Modifier.height(10.dp))
 
                                     LinearProgressIndicator(
-                                        progress = (pct / 100f).coerceIn(0f, 1f),
+                                        progress = { (pct / 100f).coerceIn(0f, 1f) },
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .height(6.dp)
-                                            .clip(RoundedCornerShape(3.dp)),
+                                            .clip(CircleShape),
                                         color = gradeFg,
                                         trackColor = if (isDark) Color(0xFF2B2930) else MaterialTheme.colorScheme.surfaceVariant
                                     )
@@ -1178,15 +1463,13 @@ fun MarkDetailBottomSheet(viewModel: MeshMainViewModel) {
                     }
                 } else if (ranks.isNotEmpty()) {
                     // Fallback to classmates academic ranking without fake lesson marks
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        ranks.forEach { item ->
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        ranks.forEachIndexed { idx, item ->
                             val isMe = item.isCurrentUser
-                            Card(
+                            Surface(
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = ExpressiveCardShape,
-                                colors = CardDefaults.cardColors(
-                                    containerColor = if (isMe) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow
-                                )
+                                shape = expressiveSheetSegmentShape(idx, ranks.size),
+                                color = if (isMe) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -1252,8 +1535,8 @@ fun MarkDetailBottomSheet(viewModel: MeshMainViewModel) {
                 } else {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = ExpressiveCardShape,
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                        shape = ExpressiveSheetCardShape,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
                     ) {
                         Text(
                             text = "Оценки других учеников класса за эту работу ещё не выставлены",

@@ -64,3 +64,20 @@ val ExpressiveHeroShape = RoundedCornerShape(
 val PillShape = RoundedCornerShape(percent = 50)
 val ExpressivePillButtonShape = RoundedCornerShape(24.dp)
 val ExpressiveBadgeShape = RoundedCornerShape(12.dp)
+
+val ExpressiveBottomSheetShape = RoundedCornerShape(
+    topStart = 28.dp,
+    topEnd = 28.dp,
+    bottomStart = 0.dp,
+    bottomEnd = 0.dp
+)
+
+val ExpressiveSheetCardShape = RoundedCornerShape(20.dp)
+val ExpressiveSheetInnerShape = RoundedCornerShape(12.dp)
+
+fun expressiveSheetSegmentShape(index: Int, count: Int): RoundedCornerShape = when {
+    count <= 1 -> ExpressiveSheetCardShape
+    index == 0 -> RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
+    index == count - 1 -> RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 20.dp, bottomEnd = 20.dp)
+    else -> RoundedCornerShape(6.dp)
+}

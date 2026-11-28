@@ -48,6 +48,7 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
     val scheduleToday by viewModel.scheduleToday.collectAsState()
     val scheduleTomorrow by viewModel.scheduleTomorrow.collectAsState()
     val isCompactSchedule by viewModel.isCompactSchedule.collectAsState()
+    val hideExtraActivities by viewModel.hideExtraActivities.collectAsState()
     val isRefreshing by viewModel.isRefreshing.collectAsState()
 
     data class DaySelectorItem(
@@ -407,7 +408,7 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
 
             // Lessons List for Selected Day
             val selectedDateStr = daysDates.getOrNull(selectedDayIndex) ?: ""
-            val lessons = weekSchedule[selectedDateStr]
+            val rawLessons = weekSchedule[selectedDateStr]
                 ?: if (weekOffset == 0 && !isSunday) {
                     when (selectedDayIndex) {
                         todayDayOfWeekIndex -> scheduleToday
@@ -417,6 +418,7 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
                 } else {
                     emptyList()
                 }
+            val lessons = if (hideExtraActivities) rawLessons.filterNot { it.isExtraActivity } else rawLessons
 
             if (lessons.isEmpty()) {
                 item(key = "schedule_empty_$selectedDayIndex") {

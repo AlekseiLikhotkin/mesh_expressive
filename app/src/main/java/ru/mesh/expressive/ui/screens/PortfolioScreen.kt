@@ -932,7 +932,9 @@ private fun PortfolioEntityDetailsFullScreen(
                                 downloadingFileId = file.id
                                 scope.launch {
                                     val guid = contingentGuid.ifBlank { "3473f068-8ec0-47a1-920a-a18e75d6c389" }
-                                    val url = "https://school.mos.ru/api/portfolio/app/attachment?id=${file.id}&personId=$guid"
+                                    val url = ru.mesh.expressive.data.remote.RegionRegistry.rewriteUrl(
+                                        "https://school.mos.ru/api/portfolio/app/attachment?id=${file.id}&personId=$guid"
+                                    )
                                     val res = MeshFileDownloader.downloadFile(
                                         context = context,
                                         url = url,

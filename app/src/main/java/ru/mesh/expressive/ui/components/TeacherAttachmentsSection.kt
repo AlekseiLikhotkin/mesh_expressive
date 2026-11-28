@@ -3,6 +3,7 @@ package ru.mesh.expressive.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
@@ -20,7 +21,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ru.mesh.expressive.data.model.LessonMaterialItem
-import ru.mesh.expressive.ui.theme.ExpressiveCardShape
+import ru.mesh.expressive.ui.theme.ExpressiveSheetCardShape
+import ru.mesh.expressive.ui.theme.expressiveSheetSegmentShape
 import ru.mesh.expressive.ui.theme.PillShape
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
 import ru.mesh.expressive.util.MeshFileDownloader
@@ -76,24 +78,25 @@ fun TeacherAttachmentsSection(
 
         Spacer(modifier = Modifier.height(6.dp))
 
-        files.forEach { fileMat ->
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        files.forEachIndexed { idx, fileMat ->
             val ext = fileMat.title.substringAfterLast('.', "").lowercase()
             val (icon, tintColor) = getFileVisuals(ext)
             val isDownloaded = downloadedFiles.contains(fileMat.title) || MeshFileDownloader.isDownloaded(context, fileMat.title)
             val isCurrentDownloading = downloadingUrl == fileMat.url && !fileMat.url.isNullOrBlank()
+            val segShape = expressiveSheetSegmentShape(idx, files.size)
 
-            Card(
+            Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 4.dp)
-                    .clip(ExpressiveCardShape)
+                    .clip(segShape)
                     .clickable {
                         if (!fileMat.url.isNullOrBlank()) {
                             viewModel.openAttachment(context, fileMat.url, fileMat.title)
                         }
                     },
-                shape = ExpressiveCardShape,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                shape = segShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh
             ) {
                 Row(
                     modifier = Modifier
@@ -104,7 +107,7 @@ fun TeacherAttachmentsSection(
                     Box(
                         modifier = Modifier
                             .size(42.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(CircleShape)
                             .background(tintColor.copy(alpha = 0.15f)),
                         contentAlignment = Alignment.Center
                     ) {
@@ -145,12 +148,16 @@ fun TeacherAttachmentsSection(
                         )
                     } else if (isDownloaded) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            ExpressiveIconButton(tooltipText = "Скачать", onClick = {
+                            ExpressiveIconButton(
+                                tooltipText = "Скачать",
+                                shape = RoundedCornerShape(14.dp),
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                onClick = {
                                     if (!fileMat.url.isNullOrBlank()) {
                                         viewModel.downloadAttachment(context, fileMat.url, fileMat.title, openAfterDownload = false)
                                     }
                                 },
-                                modifier = Modifier.size(32.dp)
+                                modifier = Modifier.size(36.dp)
                             ) {
                                 Icon(
                                     Icons.Default.Download,
@@ -199,6 +206,7 @@ fun TeacherAttachmentsSection(
                     }
                 }
             }
+        }
         }
     }
 }

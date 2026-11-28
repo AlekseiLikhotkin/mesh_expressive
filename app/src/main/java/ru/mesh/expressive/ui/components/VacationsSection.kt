@@ -17,7 +17,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import ru.mesh.expressive.data.model.VacationPeriodInfo
+import ru.mesh.expressive.ui.theme.ExpressiveBottomSheetShape
 import ru.mesh.expressive.ui.theme.ExpressiveCardShape
+import ru.mesh.expressive.ui.theme.expressiveSheetSegmentShape
 import ru.mesh.expressive.ui.theme.PillShape
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
 import java.text.SimpleDateFormat
@@ -147,11 +149,13 @@ fun VacationsBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         windowInsets = WindowInsets(0, 0, 0, 0),
-        shape = ExpressiveCardShape,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        shape = ExpressiveBottomSheetShape,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         dragHandle = {
             BottomSheetDefaults.DragHandle(
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                width = 32.dp,
+                height = 4.dp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
             )
         }
     ) {
@@ -169,9 +173,9 @@ fun VacationsBottomSheet(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = androidx.compose.foundation.shape.CircleShape,
                     color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.size(44.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
@@ -199,20 +203,15 @@ fun VacationsBottomSheet(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
-                vacations.forEach { vac ->
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 6.dp),
-                        shape = ExpressiveCardShape,
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (vac.isCurrent)
-                                MaterialTheme.colorScheme.primaryContainer
-                            else if (vac.isUpcoming)
-                                MaterialTheme.colorScheme.surfaceContainerLow
-                            else
-                                MaterialTheme.colorScheme.surfaceContainerLowest
-                        )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                vacations.forEachIndexed { idx, vac ->
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = expressiveSheetSegmentShape(idx, vacations.size),
+                        color = if (vac.isCurrent)
+                            MaterialTheme.colorScheme.primaryContainer
+                        else
+                            MaterialTheme.colorScheme.surfaceContainerHigh
                     ) {
                         Row(
                             modifier = Modifier
@@ -264,6 +263,7 @@ fun VacationsBottomSheet(
                             }
                         }
                     }
+                }
                 }
             }
         }

@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import ru.mesh.expressive.ui.components.ExpressiveIconButton
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -668,8 +670,17 @@ private fun GovExamDetailBottomSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        windowInsets = WindowInsets(0, 0, 0, 0),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        shape = ExpressiveBottomSheetShape,
+        dragHandle = {
+            BottomSheetDefaults.DragHandle(
+                width = 32.dp,
+                height = 4.dp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+            )
+        }
     ) {
         Column(
             modifier = Modifier
@@ -1030,8 +1041,17 @@ private fun PrepExamBottomSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        windowInsets = WindowInsets(0, 0, 0, 0),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        shape = ExpressiveBottomSheetShape,
+        dragHandle = {
+            BottomSheetDefaults.DragHandle(
+                width = 32.dp,
+                height = 4.dp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+            )
+        }
     ) {
         Column(
             modifier = Modifier
@@ -1045,9 +1065,14 @@ private fun PrepExamBottomSheet(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 if (activeTask != null) {
-                    IconButton(onClick = onBackToTasks) {
+                    ExpressiveIconButton(
+                        tooltipText = "Назад к заданиям",
+                        onClick = onBackToTasks,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                    ) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад к заданиям")
                     }
+                    Spacer(modifier = Modifier.width(8.dp))
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -1085,13 +1110,14 @@ private fun PrepExamBottomSheet(
                     }
                     else -> {
                         LazyColumn(
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            items(effectiveTasks) { task ->
+                            itemsIndexed(effectiveTasks) { idx, task ->
+                                val segShape = expressiveSheetSegmentShape(idx, effectiveTasks.size)
                                 Surface(
                                     onClick = { onSelectTask(task) },
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = segShape,
                                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {

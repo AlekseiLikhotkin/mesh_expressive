@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -249,11 +250,13 @@ fun AttendanceScreen(viewModel: MeshMainViewModel) {
             onDismissRequest = { showPlannedSheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             windowInsets = WindowInsets(0, 0, 0, 0),
-            shape = ExpressiveCardShape,
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            shape = ExpressiveBottomSheetShape,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             dragHandle = {
                 BottomSheetDefaults.DragHandle(
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                    width = 32.dp,
+                    height = 4.dp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
                 )
             }
         ) {
@@ -271,9 +274,9 @@ fun AttendanceScreen(viewModel: MeshMainViewModel) {
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
+                        shape = CircleShape,
                         color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.size(44.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
@@ -298,17 +301,12 @@ fun AttendanceScreen(viewModel: MeshMainViewModel) {
                     }
                 }
 
-                attendance.plannedAbsences.forEach { planned ->
-                    Card(
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                attendance.plannedAbsences.forEachIndexed { idx, planned ->
+                    Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = ExpressiveCardShape,
-                        border = BorderStroke(
-                            1.dp,
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-                        ),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                        )
+                        shape = expressiveSheetSegmentShape(idx, attendance.plannedAbsences.size),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Row(
@@ -386,6 +384,7 @@ fun AttendanceScreen(viewModel: MeshMainViewModel) {
                             }
                         }
                     }
+                }
                 }
             }
         }
