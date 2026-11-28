@@ -357,6 +357,7 @@ class MeshMainViewModel(
     }
 
     val oauthManager = ru.mesh.expressive.data.remote.OAuthManager(sessionManager)
+    val gosuslugiAuthManager = ru.mesh.expressive.data.remote.GosuslugiAuthManager(sessionManager)
 
     private val _selectedRegion = MutableStateFlow(sessionManager.getActiveRegion())
     val selectedRegion: StateFlow<ru.mesh.expressive.data.remote.RegionConfig> = _selectedRegion.asStateFlow()
@@ -383,7 +384,11 @@ class MeshMainViewModel(
         _oAuthError.value = null
         _authWebViewUrl.value = null
         viewModelScope.launch {
-            val res = oauthManager.buildAuthUrl(useEsia = useEsia)
+            val res = if (selectedRegion.value.isGosuslugiProvider) {
+                gosuslugiAuthManager.buildAuthUrl()
+            } else {
+                oauthManager.buildAuthUrl(useEsia = useEsia)
+            }
             _isOAuthLoading.value = false
             res.onSuccess { uri ->
                 _authWebViewUrl.value = uri.toString()
@@ -397,7 +402,11 @@ class MeshMainViewModel(
         _isOAuthLoading.value = true
         _oAuthError.value = null
         viewModelScope.launch {
-            val res = oauthManager.startAuthFlow(context, useEsia = useEsia)
+            val res = if (selectedRegion.value.isGosuslugiProvider) {
+                gosuslugiAuthManager.startAuthFlow(context)
+            } else {
+                oauthManager.startAuthFlow(context, useEsia = useEsia)
+            }
             if (res.isFailure) {
                 _isOAuthLoading.value = false
                 _oAuthError.value = res.exceptionOrNull()?.localizedMessage ?: "Не удалось открыть браузер для авторизации"
@@ -409,7 +418,11 @@ class MeshMainViewModel(
         _isOAuthLoading.value = true
         _oAuthError.value = null
         viewModelScope.launch {
-            val res = oauthManager.handleAuthRedirect(uri)
+            val res = if (selectedRegion.value.isGosuslugiProvider || uri.scheme == "gosuslugi-school") {
+                gosuslugiAuthManager.handleAuthRedirect(uri)
+            } else {
+                oauthManager.handleAuthRedirect(uri)
+            }
             _isOAuthLoading.value = false
             res.onSuccess { token ->
                 val safeToken = token?.takeIf { it.isNotBlank() }
@@ -445,7 +458,11 @@ class MeshMainViewModel(
         _isTokenRefreshing.value = true
         _isTokenRefreshOverlayDismissed.value = false
         viewModelScope.launch {
-            val res = oauthManager.refreshTokens()
+            val res = if (selectedRegion.value.isGosuslugiProvider) {
+                gosuslugiAuthManager.refreshSession()
+            } else {
+                oauthManager.refreshTokens()
+            }
             res.onSuccess { newToken ->
                 val safeToken = newToken?.takeIf { it.isNotBlank() }
                 if (safeToken != null) {
