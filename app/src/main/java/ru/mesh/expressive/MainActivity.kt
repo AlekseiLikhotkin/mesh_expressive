@@ -758,6 +758,17 @@ fun MeshMainApp(
                 }
             }
         ) {
+        val isSnowEnabled by viewModel.isSnowEnabled.collectAsState()
+        val snowModeKey by viewModel.snowMode.collectAsState()
+        val snowOverCards by viewModel.snowOverCards.collectAsState()
+        val snowShapeKey by viewModel.snowShape.collectAsState()
+        val snowCustomCount by viewModel.snowCustomCount.collectAsState()
+        val snowCustomSpeed by viewModel.snowCustomSpeed.collectAsState()
+        val snowCustomWind by viewModel.snowCustomWind.collectAsState()
+        val snowCustomSize by viewModel.snowCustomSize.collectAsState()
+        val snowMode = remember(snowModeKey) { ru.mesh.expressive.ui.components.SnowMode.fromKey(snowModeKey) }
+        val snowShape = remember(snowShapeKey) { ru.mesh.expressive.ui.components.SnowShape.fromKey(snowShapeKey) }
+
         Scaffold(
             topBar = {
                 if (currentTab != MainTab.AUTH) {
@@ -767,7 +778,19 @@ fun MeshMainApp(
                         shadowElevation = 3.dp,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        CenterAlignedTopAppBar(
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            if (isSnowEnabled && (snowMode == ru.mesh.expressive.ui.components.SnowMode.HEADER || !snowOverCards)) {
+                                ru.mesh.expressive.ui.components.SnowfallOverlay(
+                                    mode = snowMode,
+                                    shape = snowShape,
+                                    customCount = snowCustomCount,
+                                    customSpeed = snowCustomSpeed,
+                                    customWind = snowCustomWind,
+                                    customSizeScale = snowCustomSize,
+                                    modifier = Modifier.matchParentSize()
+                                )
+                            }
+                            CenterAlignedTopAppBar(
                             title = {
                                 Text(
                                     text = when (currentTab) {
@@ -865,6 +888,7 @@ fun MeshMainApp(
                                 containerColor = Color.Transparent
                             )
                         )
+                        }
                     }
                 }
             },
@@ -876,6 +900,17 @@ fun MeshMainApp(
                     .fillMaxSize()
                     .padding(top = topPad)
             ) {
+                if (isSnowEnabled && !snowOverCards && snowMode != ru.mesh.expressive.ui.components.SnowMode.HEADER && currentTab != MainTab.AUTH) {
+                    ru.mesh.expressive.ui.components.SnowfallOverlay(
+                        mode = snowMode,
+                        shape = snowShape,
+                        customCount = snowCustomCount,
+                        customSpeed = snowCustomSpeed,
+                        customWind = snowCustomWind,
+                        customSizeScale = snowCustomSize,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
                 if (currentTab in dockTabs) {
                     HorizontalPager(
                         state = pagerState,
@@ -945,6 +980,18 @@ fun MeshMainApp(
                     )
                 }
             }
+        }
+        if (isSnowEnabled && snowOverCards && snowMode != ru.mesh.expressive.ui.components.SnowMode.HEADER && currentTab != MainTab.AUTH) {
+            ru.mesh.expressive.ui.components.SnowfallOverlay(
+                mode = snowMode,
+                shape = snowShape,
+                customCount = snowCustomCount,
+                customSpeed = snowCustomSpeed,
+                customWind = snowCustomWind,
+                customSizeScale = snowCustomSize,
+                alphaMultiplier = 0.45f,
+                modifier = Modifier.fillMaxSize()
+            )
         }
         }
 

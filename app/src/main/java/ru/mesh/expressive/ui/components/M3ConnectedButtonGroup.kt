@@ -57,131 +57,158 @@ fun <T> M3ConnectedButtonGroup(
     icon: ((T) -> ImageVector)? = null,
     showCheckmark: Boolean = true,
     showIndicatorDot: ((T) -> Boolean)? = null,
-    scrollable: Boolean = true
+    scrollable: Boolean = true,
+    vertical: Boolean = false
 ) {
     val haptic = LocalHapticFeedback.current
     val scrollState = rememberScrollState()
+    val isDark = isSystemInDarkTheme()
 
-    val rowModifier = if (scrollable) {
-        Modifier
-            .fillMaxWidth()
-            .horizontalScroll(scrollState)
-    } else {
-        Modifier.fillMaxWidth()
-    }
+    val itemContent: @Composable (Int, T) -> Unit = { index, item ->
+        val isSelected = item == selectedItem
+        val isFirst = index == 0
+        val isLast = index == items.size - 1
 
-    Row(
-        modifier = modifier.then(rowModifier),
-        horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        items.forEachIndexed { index, item ->
-            val isSelected = item == selectedItem
-            val isFirst = index == 0
-            val isLast = index == items.size - 1
-
-            val shape: Shape = when {
-                items.size == 1 -> RoundedCornerShape(percent = 50)
-                isFirst -> RoundedCornerShape(
-                    topStart = CornerSize(50),
-                    bottomStart = CornerSize(50),
-                    topEnd = CornerSize(8.dp),
-                    bottomEnd = CornerSize(8.dp)
-                )
-                isLast -> RoundedCornerShape(
-                    topStart = CornerSize(8.dp),
-                    bottomStart = CornerSize(8.dp),
-                    topEnd = CornerSize(50),
-                    bottomEnd = CornerSize(50)
-                )
-                else -> RoundedCornerShape(8.dp)
-            }
-
-            val isDark = isSystemInDarkTheme()
-
-            val containerColor by animateColorAsState(
-                targetValue = when {
-                    isSelected -> MaterialTheme.colorScheme.primary
-                    else -> if (isDark) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainerHigh
-                },
-                animationSpec = spring(dampingRatio = 0.85f, stiffness = 700f),
-                label = "m3_btn_bg"
+        val shape: Shape = when {
+            items.size == 1 -> RoundedCornerShape(percent = 50)
+            vertical && isFirst -> RoundedCornerShape(
+                topStart = CornerSize(50),
+                topEnd = CornerSize(50),
+                bottomStart = CornerSize(8.dp),
+                bottomEnd = CornerSize(8.dp)
             )
-
-            val contentColor by animateColorAsState(
-                targetValue = when {
-                    isSelected -> MaterialTheme.colorScheme.onPrimary
-                    else -> MaterialTheme.colorScheme.onSurface
-                },
-                animationSpec = spring(dampingRatio = 0.85f, stiffness = 700f),
-                label = "m3_btn_fg"
+            vertical && isLast -> RoundedCornerShape(
+                topStart = CornerSize(8.dp),
+                topEnd = CornerSize(8.dp),
+                bottomStart = CornerSize(50),
+                bottomEnd = CornerSize(50)
             )
+            isFirst -> RoundedCornerShape(
+                topStart = CornerSize(50),
+                bottomStart = CornerSize(50),
+                topEnd = CornerSize(8.dp),
+                bottomEnd = CornerSize(8.dp)
+            )
+            isLast -> RoundedCornerShape(
+                topStart = CornerSize(8.dp),
+                bottomStart = CornerSize(8.dp),
+                topEnd = CornerSize(50),
+                bottomEnd = CornerSize(50)
+            )
+            else -> RoundedCornerShape(8.dp)
+        }
 
-            Surface(
-                onClick = {
-                    if (!isSelected) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onItemSelected(item)
-                    }
-                },
-                modifier = Modifier.height(40.dp),
-                shape = shape,
-                color = containerColor,
-                border = null
+        val containerColor by animateColorAsState(
+            targetValue = when {
+                isSelected -> MaterialTheme.colorScheme.primary
+                else -> if (isDark) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainerHigh
+            },
+            animationSpec = spring(dampingRatio = 0.85f, stiffness = 700f),
+            label = "m3_btn_bg"
+        )
+
+        val contentColor by animateColorAsState(
+            targetValue = when {
+                isSelected -> MaterialTheme.colorScheme.onPrimary
+                else -> MaterialTheme.colorScheme.onSurface
+            },
+            animationSpec = spring(dampingRatio = 0.85f, stiffness = 700f),
+            label = "m3_btn_fg"
+        )
+
+        Surface(
+            onClick = {
+                if (!isSelected) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onItemSelected(item)
+                }
+            },
+            modifier = if (vertical) Modifier.fillMaxWidth().height(42.dp) else Modifier.height(40.dp),
+            shape = shape,
+            color = containerColor,
+            border = null
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    // Checkmark indicator as defined in M3 Connected Button Groups specs
-                    if (showCheckmark) {
-                        AnimatedVisibility(
-                            visible = isSelected,
-                            enter = fadeIn() + expandHorizontally(),
-                            exit = fadeOut() + shrinkHorizontally()
-                        ) {
-                            Row {
-                                Icon(
-                                    imageVector = Icons.Default.Check,
-                                    contentDescription = null,
-                                    tint = contentColor,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                            }
+                // Checkmark indicator as defined in M3 Connected Button Groups specs
+                if (showCheckmark) {
+                    AnimatedVisibility(
+                        visible = isSelected,
+                        enter = fadeIn() + expandHorizontally(),
+                        exit = fadeOut() + shrinkHorizontally()
+                    ) {
+                        Row {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = null,
+                                tint = contentColor,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
                         }
                     }
-
-                    if (icon != null && (!showCheckmark || !isSelected)) {
-                        val itemIcon = icon(item)
-                        Icon(
-                            imageVector = itemIcon,
-                            contentDescription = null,
-                            tint = contentColor,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                    }
-
-                    if (showIndicatorDot != null && showIndicatorDot(item)) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(if (isSelected) contentColor else MaterialTheme.colorScheme.primary)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                    }
-
-                    Text(
-                        text = label(item),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        color = contentColor,
-                        maxLines = 1
-                    )
                 }
+
+                if (icon != null && (!showCheckmark || !isSelected)) {
+                    val itemIcon = icon(item)
+                    Icon(
+                        imageVector = itemIcon,
+                        contentDescription = null,
+                        tint = contentColor,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
+
+                if (showIndicatorDot != null && showIndicatorDot(item)) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(if (isSelected) contentColor else MaterialTheme.colorScheme.primary)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
+
+                Text(
+                    text = label(item),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                    color = contentColor,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+
+    if (vertical) {
+        Column(
+            modifier = modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            items.forEachIndexed { index, item ->
+                itemContent(index, item)
+            }
+        }
+    } else {
+        val rowModifier = if (scrollable) {
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(scrollState)
+        } else {
+            Modifier.fillMaxWidth()
+        }
+
+        Row(
+            modifier = modifier.then(rowModifier),
+            horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            items.forEachIndexed { index, item ->
+                itemContent(index, item)
             }
         }
     }

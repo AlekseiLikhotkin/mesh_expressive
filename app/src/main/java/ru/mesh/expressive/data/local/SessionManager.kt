@@ -203,6 +203,38 @@ class SessionManager(context: Context) {
         get() = prefs.getString("study_period_mode", "AUTO") ?: "AUTO"
         set(value) = prefs.edit().putString("study_period_mode", value).apply()
 
+    var isSnowEnabled: Boolean
+        get() = prefs.getBoolean("is_snow_enabled", false)
+        set(value) = prefs.edit().putBoolean("is_snow_enabled", value).apply()
+
+    var snowMode: String
+        get() = prefs.getString("snow_mode", "HEADER") ?: "HEADER"
+        set(value) = prefs.edit().putString("snow_mode", value).apply()
+
+    var snowOverCards: Boolean
+        get() = prefs.getBoolean("snow_over_cards", false)
+        set(value) = prefs.edit().putBoolean("snow_over_cards", value).apply()
+
+    var snowShape: String
+        get() = prefs.getString("snow_shape", "CIRCLE") ?: "CIRCLE"
+        set(value) = prefs.edit().putString("snow_shape", value).apply()
+
+    var snowCustomCount: Int
+        get() = prefs.getInt("snow_custom_count", 60)
+        set(value) = prefs.edit().putInt("snow_custom_count", value).apply()
+
+    var snowCustomSpeed: Float
+        get() = prefs.getFloat("snow_custom_speed", 65f)
+        set(value) = prefs.edit().putFloat("snow_custom_speed", value).apply()
+
+    var snowCustomWind: Float
+        get() = prefs.getFloat("snow_custom_wind", 25f)
+        set(value) = prefs.edit().putFloat("snow_custom_wind", value).apply()
+
+    var snowCustomSize: Float
+        get() = prefs.getFloat("snow_custom_size", 1.0f)
+        set(value) = prefs.edit().putFloat("snow_custom_size", value).apply()
+
     // ======================== Cache Storage ========================
 
     private fun saveJson(key: String, value: Any?) {

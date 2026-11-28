@@ -1,5 +1,10 @@
 package ru.mesh.expressive.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 
@@ -115,9 +120,7 @@ fun SettingsScreen(
     var selectedSettingsTab by remember { mutableStateOf(settingsTabs.first()) }
 
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surface)
+        modifier = Modifier.fillMaxSize()
     ) {
         Box(
             modifier = Modifier
@@ -352,7 +355,7 @@ fun SettingsScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 SettingsSectionHeader("Внешний вид и интерфейс")
-                ExpressiveSegmentedCard(index = 0, count = 5) {
+                ExpressiveSegmentedCard(index = 0, count = 6) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         SettingsIconBadge(icon = Icons.Default.DarkMode)
                         Spacer(modifier = Modifier.width(14.dp))
@@ -374,7 +377,7 @@ fun SettingsScreen(
                         scrollable = false
                     )
                 }
-                ExpressiveSegmentedCard(index = 1, count = 5) {
+                ExpressiveSegmentedCard(index = 1, count = 6) {
                     SettingsToggleRow(
                         icon = Icons.Default.Contrast,
                         title = "AMOLED чёрный",
@@ -383,7 +386,7 @@ fun SettingsScreen(
                         onCheckedChange = { viewModel.toggleAmoledDark(it) }
                     )
                 }
-                ExpressiveSegmentedCard(index = 2, count = 5) {
+                ExpressiveSegmentedCard(index = 2, count = 6) {
                     SettingsToggleRow(
                         icon = Icons.Default.Palette,
                         title = "Monet Dynamic Color",
@@ -393,7 +396,7 @@ fun SettingsScreen(
                         onCheckedChange = onToggleMonet
                     )
                 }
-                ExpressiveSegmentedCard(index = 3, count = 5) {
+                ExpressiveSegmentedCard(index = 3, count = 6) {
                     SettingsToggleRow(
                         icon = Icons.Default.TouchApp,
                         title = "Пружинная физика анимаций",
@@ -402,7 +405,7 @@ fun SettingsScreen(
                         onCheckedChange = { viewModel.toggleEnableSpringPhysics(it) }
                     )
                 }
-                ExpressiveSegmentedCard(index = 4, count = 5) {
+                ExpressiveSegmentedCard(index = 4, count = 6) {
                     SettingsToggleRow(
                         icon = Icons.Default.Vibration,
                         title = "Тактильный отклик (Вибрация)",
@@ -411,6 +414,11 @@ fun SettingsScreen(
                         onCheckedChange = { viewModel.toggleHapticFeedback(it) }
                     )
                 }
+                SnowSettingsCard(
+                    viewModel = viewModel,
+                    index = 5,
+                    count = 6
+                )
             }
         }
 
@@ -1240,6 +1248,173 @@ private fun SettingsIconBadge(
             tint = if (accent) MaterialTheme.colorScheme.onPrimaryContainer
             else MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(20.dp)
+        )
+    }
+}
+
+@Composable
+private fun SnowSettingsCard(
+    viewModel: MeshMainViewModel,
+    index: Int,
+    count: Int
+) {
+    val isSnowEnabled by viewModel.isSnowEnabled.collectAsState()
+    val snowMode by viewModel.snowMode.collectAsState()
+    val snowOverCards by viewModel.snowOverCards.collectAsState()
+    val snowShape by viewModel.snowShape.collectAsState()
+    val snowCustomCount by viewModel.snowCustomCount.collectAsState()
+    val snowCustomSpeed by viewModel.snowCustomSpeed.collectAsState()
+    val snowCustomWind by viewModel.snowCustomWind.collectAsState()
+    val snowCustomSize by viewModel.snowCustomSize.collectAsState()
+
+    ExpressiveSegmentedCard(index = index, count = count) {
+        SettingsToggleRow(
+            icon = Icons.Default.AcUnit,
+            title = "Снегопад",
+            subtitle = "Атмосферный снег в оформлении интерфейса",
+            isChecked = isSnowEnabled,
+            accentIcon = true,
+            onCheckedChange = { viewModel.toggleSnowEnabled(it) }
+        )
+        AnimatedVisibility(
+            visible = isSnowEnabled,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically()
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                val snowOptions = remember {
+                    listOf(
+                        "HEADER" to "Лёгкий в шапке",
+                        "BACKGROUND" to "Снегопад на фоне",
+                        "BLIZZARD" to "Метель на фоне",
+                        "CUSTOM" to "Свой режим"
+                    )
+                }
+                val selectedSnowOption = snowOptions.find { it.first == snowMode } ?: snowOptions.first()
+                ru.mesh.expressive.ui.components.M3ConnectedButtonGroup(
+                    items = snowOptions,
+                    selectedItem = selectedSnowOption,
+                    onItemSelected = { viewModel.setSnowMode(it.first) },
+                    label = { it.second },
+                    showCheckmark = true,
+                    scrollable = false,
+                    vertical = true
+                )
+                val shapeOptions = remember {
+                    listOf(
+                        "CIRCLE" to "Кругляшок",
+                        "SNOWFLAKE" to "Снежинка"
+                    )
+                }
+                val selectedShapeOption = shapeOptions.find { it.first == snowShape } ?: shapeOptions.first()
+                ru.mesh.expressive.ui.components.M3ConnectedButtonGroup(
+                    items = shapeOptions,
+                    selectedItem = selectedShapeOption,
+                    onItemSelected = { viewModel.setSnowShape(it.first) },
+                    label = { it.second },
+                    icon = { if (it.first == "SNOWFLAKE") Icons.Default.AcUnit else Icons.Default.Circle },
+                    showCheckmark = true,
+                    scrollable = false
+                )
+                AnimatedVisibility(
+                    visible = snowMode == "CUSTOM",
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically()
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SnowSliderRow(
+                            title = "Количество",
+                            valueText = "$snowCustomCount",
+                            value = snowCustomCount.toFloat(),
+                            valueRange = 10f..150f,
+                            valueLabel = { "${it.roundToInt()}" },
+                            onValueChange = { viewModel.setSnowCustomCount(it.roundToInt(), persist = false) },
+                            onValueChangeFinished = { viewModel.persistSnowCustomSettings() }
+                        )
+                        SnowSliderRow(
+                            title = "Скорость падения",
+                            valueText = "${snowCustomSpeed.roundToInt()}",
+                            value = snowCustomSpeed,
+                            valueRange = 15f..180f,
+                            valueLabel = { "${it.roundToInt()}" },
+                            onValueChange = { viewModel.setSnowCustomSpeed(it, persist = false) },
+                            onValueChangeFinished = { viewModel.persistSnowCustomSettings() }
+                        )
+                        SnowSliderRow(
+                            title = "Ветер",
+                            valueText = "${snowCustomWind.roundToInt()}",
+                            value = snowCustomWind,
+                            valueRange = -100f..100f,
+                            valueLabel = { "${it.roundToInt()}" },
+                            onValueChange = { viewModel.setSnowCustomWind(it, persist = false) },
+                            onValueChangeFinished = { viewModel.persistSnowCustomSettings() }
+                        )
+                        SnowSliderRow(
+                            title = "Размер частиц",
+                            valueText = String.format(java.util.Locale.US, "%.1fx", snowCustomSize),
+                            value = snowCustomSize,
+                            valueRange = 0.5f..2.0f,
+                            valueLabel = { String.format(java.util.Locale.US, "%.1fx", it) },
+                            onValueChange = { viewModel.setSnowCustomSize((it * 10f).roundToInt() / 10f, persist = false) },
+                            onValueChangeFinished = { viewModel.persistSnowCustomSettings() }
+                        )
+                    }
+                }
+                AnimatedVisibility(
+                    visible = snowMode != "HEADER",
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically()
+                ) {
+                    SettingsToggleRow(
+                        icon = Icons.Default.Layers,
+                        title = "Перекрывать карточки",
+                        subtitle = "Деликатный полупрозрачный слой поверх интерфейса",
+                        isChecked = snowOverCards,
+                        onCheckedChange = { viewModel.toggleSnowOverCards(it) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SnowSliderRow(
+    title: String,
+    valueText: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    valueLabel: (Float) -> String,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium
+            )
+            Text(
+                text = valueText,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+        ru.mesh.expressive.ui.components.M3ExpressiveSlider(
+            value = value,
+            onValueChange = onValueChange,
+            onValueChangeFinished = onValueChangeFinished,
+            valueRange = valueRange,
+            valueLabel = valueLabel
         )
     }
 }

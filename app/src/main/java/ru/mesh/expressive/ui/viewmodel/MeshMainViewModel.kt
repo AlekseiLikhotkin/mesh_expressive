@@ -105,6 +105,30 @@ class MeshMainViewModel(
     private val _studyPeriodMode = MutableStateFlow(sessionManager.studyPeriodMode)
     val studyPeriodMode: StateFlow<String> = _studyPeriodMode.asStateFlow()
 
+    private val _isSnowEnabled = MutableStateFlow(sessionManager.isSnowEnabled)
+    val isSnowEnabled: StateFlow<Boolean> = _isSnowEnabled.asStateFlow()
+
+    private val _snowMode = MutableStateFlow(sessionManager.snowMode)
+    val snowMode: StateFlow<String> = _snowMode.asStateFlow()
+
+    private val _snowOverCards = MutableStateFlow(sessionManager.snowOverCards)
+    val snowOverCards: StateFlow<Boolean> = _snowOverCards.asStateFlow()
+
+    private val _snowShape = MutableStateFlow(sessionManager.snowShape)
+    val snowShape: StateFlow<String> = _snowShape.asStateFlow()
+
+    private val _snowCustomCount = MutableStateFlow(sessionManager.snowCustomCount)
+    val snowCustomCount: StateFlow<Int> = _snowCustomCount.asStateFlow()
+
+    private val _snowCustomSpeed = MutableStateFlow(sessionManager.snowCustomSpeed)
+    val snowCustomSpeed: StateFlow<Float> = _snowCustomSpeed.asStateFlow()
+
+    private val _snowCustomWind = MutableStateFlow(sessionManager.snowCustomWind)
+    val snowCustomWind: StateFlow<Float> = _snowCustomWind.asStateFlow()
+
+    private val _snowCustomSize = MutableStateFlow(sessionManager.snowCustomSize)
+    val snowCustomSize: StateFlow<Float> = _snowCustomSize.asStateFlow()
+
     data class MarksNotifyConfig(
         val enabled: Boolean,
         val notifyNew: Boolean,
@@ -686,6 +710,53 @@ class MeshMainViewModel(
     fun setStudyPeriodMode(mode: String) {
         sessionManager.studyPeriodMode = mode
         _studyPeriodMode.value = mode
+    }
+
+    fun toggleSnowEnabled(enabled: Boolean) {
+        sessionManager.isSnowEnabled = enabled
+        _isSnowEnabled.value = enabled
+    }
+
+    fun setSnowMode(mode: String) {
+        sessionManager.snowMode = mode
+        _snowMode.value = mode
+    }
+
+    fun toggleSnowOverCards(enabled: Boolean) {
+        sessionManager.snowOverCards = enabled
+        _snowOverCards.value = enabled
+    }
+
+    fun setSnowShape(shape: String) {
+        sessionManager.snowShape = shape
+        _snowShape.value = shape
+    }
+
+    fun setSnowCustomCount(count: Int, persist: Boolean = true) {
+        _snowCustomCount.value = count
+        if (persist) sessionManager.snowCustomCount = count
+    }
+
+    fun setSnowCustomSpeed(speed: Float, persist: Boolean = true) {
+        _snowCustomSpeed.value = speed
+        if (persist) sessionManager.snowCustomSpeed = speed
+    }
+
+    fun setSnowCustomWind(wind: Float, persist: Boolean = true) {
+        _snowCustomWind.value = wind
+        if (persist) sessionManager.snowCustomWind = wind
+    }
+
+    fun setSnowCustomSize(size: Float, persist: Boolean = true) {
+        _snowCustomSize.value = size
+        if (persist) sessionManager.snowCustomSize = size
+    }
+
+    fun persistSnowCustomSettings() {
+        sessionManager.snowCustomCount = _snowCustomCount.value
+        sessionManager.snowCustomSpeed = _snowCustomSpeed.value
+        sessionManager.snowCustomWind = _snowCustomWind.value
+        sessionManager.snowCustomSize = _snowCustomSize.value
     }
 
     fun unlockReward(id: String) {
