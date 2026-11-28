@@ -909,6 +909,18 @@ class MeshRepository(val sessionManager: SessionManager) {
                 }
             }
 
+            if (!mobileProfileResp.isSuccessful || mobileProfileResp.body() == null) {
+                try {
+                    val webProfileResp = MeshNetworkClient.familyWebApi.getProfile(
+                        token = cleanToken,
+                        profileId = dynamicProfileId
+                    )
+                    if (webProfileResp.isSuccessful && webProfileResp.body() != null) {
+                        mobileProfileResp = webProfileResp
+                    }
+                } catch (_: Exception) {}
+            }
+
             val profileResp = mobileProfileResp
 
             if (profileResp.isSuccessful && profileResp.body() != null) {
