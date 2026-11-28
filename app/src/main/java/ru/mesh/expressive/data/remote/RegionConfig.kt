@@ -316,6 +316,14 @@ object RegionRegistry {
     var currentRegion: RegionConfig = MOSCOW
         private set
 
+    @Volatile
+    var collegeRoleId: String = "32"
+        private set
+
+    fun setCollegeRoleId(roleId: String) {
+        collegeRoleId = if (roleId == "2") "2" else "32"
+    }
+
     fun findById(rgn: Int, customUrl: String? = null): RegionConfig {
         if (rgn == REGION_CUSTOM) {
             val normalized = normalizeBaseUrl(customUrl)

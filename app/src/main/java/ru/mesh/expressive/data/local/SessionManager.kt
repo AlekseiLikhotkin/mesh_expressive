@@ -2,7 +2,9 @@ package ru.mesh.expressive.data.local
 
 import android.content.Context
 import android.content.SharedPreferences
-
+import android.util.Log
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import ru.mesh.expressive.data.model.*
@@ -10,11 +12,92 @@ import ru.mesh.expressive.data.remote.RegionConfig
 import ru.mesh.expressive.data.remote.RegionRegistry
 
 class SessionManager(context: Context) {
-    private val prefs: SharedPreferences = context.getSharedPreferences("mesh_expressive_prefs", Context.MODE_PRIVATE)
+    private val prefs: SharedPreferences = getOrCreateEncryptedPrefs(context.applicationContext)
     private val gson = Gson()
+
+    companion object {
+        private const val PLAIN_PREFS_NAME = "mesh_expressive_prefs"
+        private const val SECURE_PREFS_NAME = "mesh_expressive_secure_prefs"
+        private const val MIGRATED_KEY = "_migrated_from_plain_prefs"
+
+        @Volatile
+        private var cachedPrefs: SharedPreferences? = null
+
+        private fun getOrCreateEncryptedPrefs(appContext: Context): SharedPreferences {
+            cachedPrefs?.let { return it }
+            return synchronized(this) {
+                cachedPrefs?.let { return@synchronized it }
+                val created = createEncryptedPrefsWithMigration(appContext)
+                cachedPrefs = created
+                created
+            }
+        }
+
+        private fun createEncryptedPrefsWithMigration(appContext: Context): SharedPreferences {
+            val securePrefs = try {
+                openEncryptedPrefs(appContext)
+            } catch (e: Exception) {
+                Log.w("SessionManager", "Keystore error opening EncryptedSharedPreferences, recreating", e)
+                runCatching { appContext.deleteSharedPreferences(SECURE_PREFS_NAME) }
+                try {
+                    openEncryptedPrefs(appContext)
+                } catch (fallbackError: Exception) {
+                    Log.e("SessionManager", "Fallback to plain SharedPreferences", fallbackError)
+                    appContext.getSharedPreferences(PLAIN_PREFS_NAME, Context.MODE_PRIVATE)
+                }
+            }
+
+            if (!securePrefs.getBoolean(MIGRATED_KEY, false)) {
+                migrateFromPlainPrefs(appContext, securePrefs)
+            }
+            return securePrefs
+        }
+
+        private fun openEncryptedPrefs(appContext: Context): SharedPreferences {
+            val masterKey = MasterKey.Builder(appContext)
+                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                .build()
+            return EncryptedSharedPreferences.create(
+                appContext,
+                SECURE_PREFS_NAME,
+                masterKey,
+                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+            )
+        }
+
+        @Suppress("UNCHECKED_CAST")
+        private fun migrateFromPlainPrefs(appContext: Context, securePrefs: SharedPreferences) {
+            try {
+                val plainPrefs = appContext.getSharedPreferences(PLAIN_PREFS_NAME, Context.MODE_PRIVATE)
+                val allEntries = plainPrefs.all
+                val editor = securePrefs.edit()
+                if (allEntries.isNotEmpty()) {
+                    for ((key, value) in allEntries) {
+                        when (value) {
+                            is String -> editor.putString(key, value)
+                            is Int -> editor.putInt(key, value)
+                            is Long -> editor.putLong(key, value)
+                            is Float -> editor.putFloat(key, value)
+                            is Boolean -> editor.putBoolean(key, value)
+                            is Set<*> -> editor.putStringSet(key, value as Set<String>)
+                        }
+                    }
+                }
+                editor.putBoolean(MIGRATED_KEY, true)
+                editor.apply()
+                if (allEntries.isNotEmpty()) {
+                    appContext.deleteSharedPreferences(PLAIN_PREFS_NAME)
+                }
+            } catch (e: Exception) {
+                Log.w("SessionManager", "Migration from plain prefs failed", e)
+            }
+        }
+    }
 
     init {
         RegionRegistry.setActiveRegion(selectedRegionId, customRegionUrl)
+        RegionRegistry.setCollegeRoleId(collegeRoleId)
     }
 
     var selectedRegionId: Int
@@ -23,6 +106,10 @@ class SessionManager(context: Context) {
             prefs.edit().putInt("selected_region_id", value).apply()
             RegionRegistry.setActiveRegion(value, customRegionUrl)
         }
+
+    var bypassVpnForNetwork: Boolean
+        get() = prefs.getBoolean("bypass_vpn_for_network", false)
+        set(value) = prefs.edit().putBoolean("bypass_vpn_for_network", value).apply()
 
     var customRegionUrl: String?
         get() = prefs.getString("custom_region_url", null)
@@ -146,6 +233,26 @@ class SessionManager(context: Context) {
     var classUnitId: Long
         get() = prefs.getLong("class_unit_id", 0L)
         set(value) = prefs.edit().putLong("class_unit_id", value).apply()
+
+    var collegeRoleId: String
+        get() = prefs.getString("college_role_id", "32") ?: "32"
+        set(value) {
+            val normalized = if (value == "2") "2" else "32"
+            prefs.edit().putString("college_role_id", normalized).apply()
+            RegionRegistry.setCollegeRoleId(normalized)
+        }
+
+    fun clearSessionIdentity(clearProfileId: Boolean = true) {
+        prefs.edit().apply {
+            if (clearProfileId) remove("profile_id")
+            remove("person_id")
+            remove("student_id")
+            remove("class_uid")
+            remove("class_unit_id")
+            remove("college_role_id")
+        }.apply()
+        RegionRegistry.setCollegeRoleId("32")
+    }
 
     val isLoggedIn: Boolean
         get() = if (getActiveRegion().isGosuslugiProvider) {
@@ -515,6 +622,7 @@ class SessionManager(context: Context) {
             .remove("student_id")
             .remove("class_uid")
             .remove("class_unit_id")
+            .remove("college_role_id")
             .remove("mos_access_token")
             .remove("mos_refresh_token")
             .remove("mesh_refresh_token")
@@ -533,6 +641,7 @@ class SessionManager(context: Context) {
             .remove("epgu_mdm_id")
             .remove("epgu_is_college")
             .apply()
+        RegionRegistry.setCollegeRoleId("32")
         clearCache()
     }
 

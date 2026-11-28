@@ -77,7 +77,7 @@ class MainActivity : ComponentActivity() {
 
     private fun handleDeepLink(intent: android.content.Intent?) {
         val uri = intent?.data ?: return
-        if (uri.scheme == "dnevnik-mes" || uri.scheme == "diary-po" || uri.scheme == "gosuslugi-school") {
+        if (uri.scheme == "dnevnik-mes" || uri.scheme == "dnevnik-myschool" || uri.scheme == "diary-po" || uri.scheme == "gosuslugi-school") {
             intent.data = null
             viewModelRef?.handleAuthDeepLink(uri)
         }
@@ -112,19 +112,6 @@ class MainActivity : ComponentActivity() {
             .crossfade(false)
             .build()
         coil.Coil.setImageLoader(imageLoader)
-
-        // Prefetch all 18 real MEsh gift animations into memory/disk cache immediately
-        ru.mesh.expressive.data.repository.DemoMockDataProvider.rewards.forEach { gift ->
-            val url = gift.animationUrl ?: gift.iconName
-            if (!url.isNullOrBlank()) {
-                val req = coil.request.ImageRequest.Builder(this)
-                    .data(url)
-                    .memoryCachePolicy(coil.request.CachePolicy.ENABLED)
-                    .diskCachePolicy(coil.request.CachePolicy.ENABLED)
-                    .build()
-                imageLoader.enqueue(req)
-            }
-        }
 
         setContent {
             var isMonetEnabled by remember { mutableStateOf(sessionManager.isMonetEnabled) }

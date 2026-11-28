@@ -939,6 +939,7 @@ object GosuslugiApiClient {
             .build()
 
         val gson = GsonBuilder()
+            .serializeNulls()
             .setLenient()
             .registerTypeAdapter(
                 EpguDatamartRequest::class.java,

@@ -194,8 +194,9 @@ class OAuthManager(
             } else {
                 val authType = if (useEsia) "esia" else "kauth"
                 val baseUrl = region.authBaseUrl.trimEnd('/')
+                val scheme = region.deeplinkScheme.takeIf { it.isNotBlank() } ?: "dnevnik-mes"
                 Uri.parse("$baseUrl/v3/auth/$authType/login").buildUpon()
-                    .appendQueryParameter("redirect_url", REGION_REDIRECT_URI)
+                    .appendQueryParameter("redirect_url", "$scheme://authRegionRedirect")
                     .appendQueryParameter("state", state)
                     .build()
             }
@@ -269,6 +270,7 @@ class OAuthManager(
                     return@withContext Result.failure(IllegalStateException("Сервер региона не вернул токен: $respJson"))
                 }
 
+                sessionManager.clearSessionIdentity(clearProfileId = true)
                 sessionManager.authToken = meshToken
                 if (!meshRefreshToken.isNullOrBlank()) {
                     sessionManager.meshRefreshToken = meshRefreshToken
@@ -336,6 +338,7 @@ class OAuthManager(
                 return@withContext Result.failure(IllegalStateException("Сервер не вернул токен МЭШ: $meshRespJson"))
             }
 
+            sessionManager.clearSessionIdentity(clearProfileId = true)
             sessionManager.authToken = meshToken
             if (!meshRefreshToken.isNullOrBlank()) {
                 sessionManager.meshRefreshToken = meshRefreshToken

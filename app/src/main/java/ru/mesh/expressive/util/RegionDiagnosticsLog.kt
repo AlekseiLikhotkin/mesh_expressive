@@ -35,7 +35,12 @@ object RegionDiagnosticsLog {
         sb.appendLine("=== MESH Expressive Diagnostics ===")
         sb.appendLine("App: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
         sb.appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
-        sb.appendLine("Region: rgn=${region.rgn}, name=${region.name} (${region.shortName})")
+        val regionLabel = if (region.shortName.isNotBlank() && region.shortName != region.name) {
+            "${region.name} (${region.shortName})"
+        } else {
+            region.name
+        }
+        sb.appendLine("Region: rgn=${region.rgn}, name=$regionLabel")
         sb.appendLine("Endpoints: school=${region.apiSchoolUrl}, base=${region.apiBaseUrl}, epgu=${region.isGosuslugiProvider}")
         sb.appendLine(
             "Session: isLoggedIn=${sessionManager.isLoggedIn}, " +
