@@ -51,6 +51,7 @@ fun DashboardScreen(
     val hideExtraActivities by viewModel.hideExtraActivities.collectAsState()
     val isRefreshing by viewModel.isRefreshing.collectAsState()
     val activeGpa by viewModel.activeGpa.collectAsState()
+    val epguSyncError by viewModel.epguSyncError.collectAsState()
 
     val filteredToday = remember(scheduleToday, hideExtraActivities) {
         if (hideExtraActivities) scheduleToday.filterNot { it.isExtraActivity } else scheduleToday
@@ -69,6 +70,7 @@ fun DashboardScreen(
         isCompactSchedule = isCompactSchedule,
         isRefreshing = isRefreshing,
         activeGpa = activeGpa,
+        epguSyncError = epguSyncError,
         isLoggedIn = viewModel.isLoggedIn,
         onRefresh = { viewModel.refreshData() },
         onNavigate = onNavigate,
@@ -93,6 +95,7 @@ fun DashboardContent(
     isCompactSchedule: Boolean,
     isRefreshing: Boolean,
     activeGpa: Double,
+    epguSyncError: String? = null,
     isLoggedIn: Boolean,
     onRefresh: () -> Unit,
     onNavigate: (MainTab) -> Unit,
@@ -164,6 +167,36 @@ fun DashboardContent(
             verticalArrangement = Arrangement.spacedBy(14.dp),
             contentPadding = PaddingValues(top = 16.dp, bottom = 120.dp)
         ) {
+            if (!epguSyncError.isNullOrBlank()) {
+                item(key = "epgu_sync_error") {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = ExpressiveCardShape,
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = epguSyncError,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = onRefresh) {
+                                Text("Повторить")
+                            }
+                        }
+                    }
+                }
+            }
+
             // Demo Mode Banner
             if (!isLoggedIn) {
                 item(key = "demo_banner") {

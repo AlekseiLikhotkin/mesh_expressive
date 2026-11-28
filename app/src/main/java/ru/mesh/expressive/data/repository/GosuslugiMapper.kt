@@ -4,6 +4,7 @@ import com.google.gson.Gson
 import ru.mesh.expressive.data.model.AttendanceDayRecord
 import ru.mesh.expressive.data.model.AttendanceSummary
 import ru.mesh.expressive.data.model.AttendanceType
+import ru.mesh.expressive.data.model.CorePeriodItemDTO
 import ru.mesh.expressive.data.model.HomeworkAttachmentItem
 import ru.mesh.expressive.data.model.HomeworkItem
 import ru.mesh.expressive.data.model.LessonMaterialItem
@@ -334,18 +335,18 @@ object GosuslugiMapper {
                     .ifBlank { null }
 
                 val fileMaterials = lessonHws.flatMap { hw ->
-                    hw.additionalContent.orEmpty().map { att ->
+                    hw.materials.orEmpty().map { att ->
                         LessonMaterialItem(
                             title = att.name ?: "Файл",
                             typeName = "Файл",
                             url = att.link,
-                            sizeText = att.size?.let { "${(it / 1024).coerceAtLeast(1)} КБ" },
+                            sizeText = att.size?.let { "${(it / 1024.0).toLong().coerceAtLeast(1L)} КБ" },
                             isFile = true
                         )
                     }
                 }
                 val testMaterials = lessonHws.flatMap { hw ->
-                    hw.materials.orEmpty().map { mat ->
+                    hw.additionalContent.orEmpty().map { mat ->
                         LessonMaterialItem(
                             title = mat.materialName ?: "Материал",
                             typeName = "Материал",
@@ -408,14 +409,14 @@ object GosuslugiMapper {
         return homeworks.map { dto ->
             val dueDate = extractDate(dto.planReadyDate)
             val assignedDate = extractDate(dto.createDatetime)
-            val attachments = dto.additionalContent.orEmpty().map { att ->
+            val attachments = dto.materials.orEmpty().map { att ->
                 HomeworkAttachmentItem(
                     id = att.id?.toLongOrNull(),
                     name = att.name.orEmpty(),
                     url = att.link.orEmpty()
                 )
             }
-            val materials = dto.materials.orEmpty().map { mat ->
+            val materials = dto.additionalContent.orEmpty().map { mat ->
                 LessonMaterialItem(
                     title = mat.materialName ?: "Материал",
                     typeName = "Материал",
@@ -594,6 +595,24 @@ object GosuslugiMapper {
                     startDate = start,
                     endDate = end,
                     isCurrent = isCurrent
+                )
+            }
+    }
+
+    fun mapCorePeriods(classes: List<EpguClassDto>): List<CorePeriodItemDTO> {
+        val periods = classes.maxByOrNull { it.academYear ?: 0 }?.periods.orEmpty()
+        return periods
+            .sortedBy { it.periodNum ?: 0 }
+            .map { p ->
+                val num = p.periodNum ?: 1
+                val typeLabel = p.periodTypeValue?.takeIf { it.isNotBlank() } ?: "четверть"
+                val isVac = p.periodIsStudy == false
+                CorePeriodItemDTO(
+                    id = p.periodId?.toLongOrNull() ?: num.toLong(),
+                    name = if (isVac && !p.periodTypeValue.isNullOrBlank()) p.periodTypeValue else "$num $typeLabel",
+                    beginDate = extractDate(p.periodStartDate).ifBlank { null },
+                    endDate = extractDate(p.periodEndDate).ifBlank { null },
+                    isVacation = isVac
                 )
             }
     }

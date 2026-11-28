@@ -208,7 +208,7 @@ data class EpguYearMarkDto(
 data class EpguHomeworkAttachmentDto(
     @SerializedName("id") val id: String? = null,
     @SerializedName("name") val name: String? = null,
-    @SerializedName("size") val size: Long? = null,
+    @SerializedName("size") val size: Double? = null,
     @SerializedName("link") val link: String? = null
 )
 
@@ -228,8 +228,8 @@ data class EpguHomeworkDto(
     @SerializedName("issue_lesson_id") val issueLessonId: String? = null,
     @SerializedName("ready_lesson_id") val readyLessonId: String? = null,
     @SerializedName("create_datetime") val createDatetime: String? = null,
-    @SerializedName("additional_content") val additionalContent: List<EpguHomeworkAttachmentDto>? = null,
-    @SerializedName("materials") val materials: List<EpguHomeworkMaterialDto>? = null
+    @SerializedName("additional_content") val additionalContent: List<EpguHomeworkMaterialDto>? = null,
+    @SerializedName("materials") val materials: List<EpguHomeworkAttachmentDto>? = null
 )
 
 data class EpguAgreeParticipationRequest(
@@ -290,7 +290,7 @@ data class EpguCollegeHomeworkDto(
     @SerializedName("lastname") val lastName: String? = null,
     @SerializedName("patronymic") val patronymic: String? = null,
     @SerializedName("lesson_type") val lessonType: Int? = null,
-    @SerializedName("materials") val materials: List<EpguHomeworkMaterialDto>? = null,
+    @SerializedName("materials") val materials: List<EpguHomeworkAttachmentDto>? = null,
     @SerializedName("create_datetime") val createDatetime: String? = null
 )
 

@@ -312,10 +312,11 @@ class GosuslugiAuthManager(
 
     suspend fun refreshSession(): Result<String> = withContext(Dispatchers.IO) {
         try {
-            val userId = sessionManager.epguUserId
-                ?: return@withContext Result.failure(IllegalStateException("Отсутствует epguUserId для обновления сессии"))
-            val accessToken = sessionManager.epguAccessToken
+            val accessToken = sessionManager.epguAccessToken?.takeIf { it.isNotBlank() }
                 ?: return@withContext Result.failure(IllegalStateException("Отсутствует epguAccessToken для обновления сессии"))
+            val userId = sessionManager.epguUserId?.takeIf { it.isNotBlank() }
+                ?: extractOidFromJwt(accessToken)?.also { sessionManager.epguUserId = it }
+                ?: return@withContext Result.failure(IllegalStateException("Отсутствует epguUserId для обновления сессии"))
             val deviceId = sessionManager.epguDeviceId?.takeIf { it.isNotBlank() }
                 ?: UUID.randomUUID().toString().also { sessionManager.epguDeviceId = it }
             val entToken = sessionManager.epguEntToken?.takeIf { it.isNotBlank() }

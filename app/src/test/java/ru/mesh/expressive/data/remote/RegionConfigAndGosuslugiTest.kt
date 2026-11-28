@@ -150,4 +150,32 @@ class RegionConfigAndGosuslugiTest {
         val history = summaries.first { it.subject == "История" }
         assertEquals(4.67, history.averageMark, 0.001)
     }
+
+    @Test
+    fun `epgu homework parses float attachment sizes and maps materials vs additional_content`() {
+        val hwJson = """
+            {
+              "homeworks_id": "hw_1",
+              "subject_name": "Физика",
+              "description": "Решить задачи",
+              "plan_ready_date": "2026-11-30T00:00:00",
+              "materials": [
+                {"id": "10", "name": "task.pdf", "size": 124.5, "link": "https://lk.gosuslugi.ru/file.pdf"}
+              ],
+              "additional_content": [
+                {"id": "20", "material_name": "Тест", "active": true, "material_url": "https://uchebnik.mos.ru/test"}
+              ]
+            }
+        """.trimIndent()
+        val obj = JsonParser.parseString(hwJson).asJsonObject
+        val resp = listOf(EpguDatamartResponse(objType = "student_homeworks_materials", dataStatus = "actual", data = listOf(obj)))
+        val dtos = GosuslugiMapper.extractItems(resp, "student_homeworks_materials", EpguHomeworkDto::class.java)
+        assertEquals(1, dtos.size)
+
+        val mapped = GosuslugiMapper.mapHomeworks(dtos)
+        assertEquals(1, mapped.size)
+        assertEquals("task.pdf", mapped[0].attachments.first().name)
+        assertEquals("Тест", mapped[0].teacherFiles.first().title)
+        assertEquals("https://uchebnik.mos.ru/test", mapped[0].digitalTestUrl)
+    }
 }
