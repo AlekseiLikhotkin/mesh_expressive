@@ -60,7 +60,7 @@ class GosuslugiAuthManager(
     private data class EntTokenPayload(
         @SerializedName("persistent") val persistent: EntTokenPersistent,
         @SerializedName("rnd_id") val rndId: String,
-        @SerializedName("app_name") val appName: String = "e-gosuslugi",
+        @SerializedName("app_name") val appName: String = "MP_SCHOOL",
         @SerializedName("phone_model") val phoneModel: String,
         @SerializedName("os_type") val osType: String,
         @SerializedName("os_version") val osVersion: String
@@ -105,6 +105,16 @@ class GosuslugiAuthManager(
 
             val entToken = buildEntToken(deviceId)
             sessionManager.epguEntToken = entToken
+
+            // Регистрация instanceId/entToken в ЕСИА (как authTrmPing в официальном клиенте)
+            try {
+                val pingReq = Request.Builder()
+                    .url("https://esia.gosuslugi.ru/esia-rs/api/public/v1/trm/ping?deviceId=${Uri.encode(entToken)}")
+                    .get()
+                    .addHeader("User-Agent", USER_AGENT)
+                    .build()
+                okHttpClient.newCall(pingReq).execute().close()
+            } catch (_: Exception) {}
 
             val signBody = gson.toJson(SignRequest(scope = SCOPE, clientId = CLIENT_ID))
                 .toRequestBody("application/json".toMediaType())
@@ -179,10 +189,18 @@ class GosuslugiAuthManager(
 
     suspend fun handleAuthRedirect(uri: Uri): Result<String> = withContext(Dispatchers.IO) {
         try {
+            val callbackError = uri.getQueryParameter("error")
+            if (!callbackError.isNullOrBlank()) {
+                val desc = uri.getQueryParameter("error_description") ?: callbackError
+                return@withContext Result.failure(
+                    IllegalStateException("Ошибка ЕСИА: $callbackError ($desc)")
+                )
+            }
+
             val fatCode = uri.getQueryParameter("fat_code")
                 ?: uri.getQueryParameter("code")
                 ?: return@withContext Result.failure(
-                    IllegalArgumentException("Параметр 'fat_code' отсутствует в ссылке возврата")
+                    IllegalArgumentException("Параметр 'fat_code' отсутствует в ссылке возврата: $uri")
                 )
 
             val state = uri.getQueryParameter("state")
@@ -205,7 +223,7 @@ class GosuslugiAuthManager(
             val entToken = sessionManager.epguEntToken?.takeIf { it.isNotBlank() }
                 ?: buildEntToken(deviceId).also { sessionManager.epguEntToken = it }
 
-            val vendor = Build.MANUFACTURER.ifBlank { "android" }
+            val vendor = "Android"
 
             // Шаг А: обмен fat_code на токены ЕСИА
             val tokenForm = FormBody.Builder()
@@ -219,7 +237,7 @@ class GosuslugiAuthManager(
                 .add("fat_code", fatCode)
                 .add("grant_type", "fat_code")
                 .add("token_type", "Bearer")
-                .add("terminal_name", Build.MODEL)
+                .add("terminal_name", Build.MODEL.ifBlank { "Android" })
                 .add("terminal_type", vendor)
                 .add("code_verifier", codeVerifier)
                 .build()
@@ -300,13 +318,13 @@ class GosuslugiAuthManager(
             val entToken = sessionManager.epguEntToken?.takeIf { it.isNotBlank() }
                 ?: buildEntToken(deviceId).also { sessionManager.epguEntToken = it }
 
-            val vendor = Build.MANUFACTURER.ifBlank { "android" }
+            val vendor = "Android"
             val reqObj = CreateSessionRequest(
                 userId = userId,
                 accessToken = accessToken,
                 entToken = entToken,
                 id = deviceId,
-                name = Build.MODEL,
+                name = Build.MODEL.ifBlank { "Android" },
                 type = vendor
             )
             val reqBody = gson.toJson(reqObj).toRequestBody("application/json".toMediaType())
@@ -345,8 +363,8 @@ class GosuslugiAuthManager(
         val payload = EntTokenPayload(
             persistent = EntTokenPersistent(deviceId = deviceId),
             rndId = UUID.randomUUID().toString(),
-            phoneModel = Build.MODEL,
-            osType = Build.MANUFACTURER.lowercase().ifBlank { "android" },
+            phoneModel = Build.MODEL.ifBlank { "Android" },
+            osType = "Android",
             osVersion = Build.VERSION.RELEASE ?: "14"
         )
         val json = gson.toJson(payload)

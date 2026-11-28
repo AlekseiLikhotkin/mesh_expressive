@@ -873,7 +873,62 @@ fun SettingsScreen(
                 SettingsSectionHeader("Система")
                 ExpressiveSegmentedCard(
                     index = 0,
-                    count = 2,
+                    count = 3,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(MaterialTheme.colorScheme.secondaryContainer),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.BugReport,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column {
+                                Text(
+                                    text = "Логи диагностики",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "Ошибки сети и сессии (ФИО скрыто)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        FilledTonalButton(
+                            onClick = {
+                                val dump = ru.mesh.expressive.util.RegionDiagnosticsLog.dump(viewModel.sessionManager)
+                                clipboardManager.setText(androidx.compose.ui.text.AnnotatedString(dump))
+                                Toast.makeText(context, "Логи скопированы (ФИО скрыто)", Toast.LENGTH_SHORT).show()
+                            },
+                            shape = PillShape
+                        ) {
+                            Text("Скопировать")
+                        }
+                    }
+                }
+                ExpressiveSegmentedCard(
+                    index = 1,
+                    count = 3,
                     containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.25f)
                 ) {
                     Row(
@@ -927,8 +982,8 @@ fun SettingsScreen(
                     }
                 }
                 ExpressiveSegmentedCard(
-                    index = 1,
-                    count = 2,
+                    index = 2,
+                    count = 3,
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
                 ) {
                     Text(

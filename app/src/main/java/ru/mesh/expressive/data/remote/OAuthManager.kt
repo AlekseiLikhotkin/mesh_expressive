@@ -8,6 +8,8 @@ import androidx.browser.customtabs.CustomTabsIntent
 import com.google.gson.Gson
 import com.google.gson.annotations.SerializedName
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
 import okhttp3.MediaType.Companion.toMediaType
@@ -18,12 +20,34 @@ import ru.mesh.expressive.data.local.SessionManager
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 
 class OAuthManager(
     private val sessionManager: SessionManager,
-    private val okHttpClient: OkHttpClient = OkHttpClient()
+    okHttpClient: OkHttpClient? = null
 ) {
     private val gson = Gson()
+    private val registerMutex = Mutex()
+    private val refreshMutex = Mutex()
+
+    private val defaultUserAgent: String by lazy {
+        System.getProperty("http.agent")?.takeIf { it.isNotBlank() }
+            ?: "Dalvik/2.1.0 (Linux; U; Android 14; Mobile)"
+    }
+
+    private val okHttpClient: OkHttpClient = okHttpClient ?: OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .writeTimeout(15, TimeUnit.SECONDS)
+        .addInterceptor { chain ->
+            val original = chain.request()
+            val req = original.newBuilder()
+                .header("User-Agent", defaultUserAgent)
+                .header("Accept-Language", "ru-RU,ru;q=0.9")
+                .build()
+            chain.proceed(req)
+        }
+        .build()
 
     companion object {
         const val REDIRECT_URI = "dnevnik-mes://oauth2redirect"
@@ -89,37 +113,41 @@ class OAuthManager(
     }
 
     suspend fun getOrRegisterClient(): Pair<String, String> = withContext(Dispatchers.IO) {
-        val existingClientId = sessionManager.oauthClientId
-        val existingClientSecret = sessionManager.oauthClientSecret
-        if (!existingClientId.isNullOrBlank() && !existingClientSecret.isNullOrBlank()) {
-            return@withContext Pair(existingClientId, existingClientSecret)
+        registerMutex.withLock {
+            val existingClientId = sessionManager.oauthClientId
+            val existingClientSecret = sessionManager.oauthClientSecret
+            if (!existingClientId.isNullOrBlank() && !existingClientSecret.isNullOrBlank()) {
+                return@withLock Pair(existingClientId, existingClientSecret)
+            }
+
+            val regBody = RegisterRequest(
+                softwareId = "dnevnik-mes",
+                deviceType = "mobile",
+                softwareStatement = SOFTWARE_STATEMENT
+            )
+            val jsonBody = gson.toJson(regBody).toRequestBody("application/json".toMediaType())
+            val request = Request.Builder()
+                .url(REGISTER_ENDPOINT)
+                .post(jsonBody)
+                .addHeader("Authorization", "Bearer $INITIAL_ACCESS_TOKEN")
+                .addHeader("Content-Type", "application/json")
+                .build()
+
+            okHttpClient.newCall(request).execute().use { response ->
+                val respBody = response.body?.string() ?: ""
+                if (!response.isSuccessful) {
+                    throw IllegalStateException("Ошибка регистрации клиента OAuth: HTTP ${response.code} $respBody")
+                }
+                if (respBody.isBlank()) {
+                    throw IllegalStateException("Пустой ответ от сервера регистрации")
+                }
+                val parsed = gson.fromJson(respBody, RegisterResponse::class.java)
+                sessionManager.oauthClientId = parsed.clientId
+                sessionManager.oauthClientSecret = parsed.clientSecret
+
+                Pair(parsed.clientId, parsed.clientSecret)
+            }
         }
-
-        val regBody = RegisterRequest(
-            softwareId = "dnevnik-mes",
-            deviceType = "mobile",
-            softwareStatement = SOFTWARE_STATEMENT
-        )
-        val jsonBody = gson.toJson(regBody).toRequestBody("application/json".toMediaType())
-        val request = Request.Builder()
-            .url(REGISTER_ENDPOINT)
-            .post(jsonBody)
-            .addHeader("Authorization", "Bearer $INITIAL_ACCESS_TOKEN")
-            .addHeader("Content-Type", "application/json")
-            .build()
-
-        val response = okHttpClient.newCall(request).execute()
-        if (!response.isSuccessful) {
-            val errorText = response.body?.string() ?: ""
-            throw IllegalStateException("Ошибка регистрации клиента OAuth: HTTP ${response.code} $errorText")
-        }
-
-        val respBody = response.body?.string() ?: throw IllegalStateException("Пустой ответ от сервера регистрации")
-        val parsed = gson.fromJson(respBody, RegisterResponse::class.java)
-        sessionManager.oauthClientId = parsed.clientId
-        sessionManager.oauthClientSecret = parsed.clientSecret
-
-        Pair(parsed.clientId, parsed.clientSecret)
     }
 
     suspend fun buildAuthUrl(useEsia: Boolean = true): Result<Uri> = withContext(Dispatchers.IO) {
@@ -299,91 +327,106 @@ class OAuthManager(
     }
 
     suspend fun refreshTokens(): Result<String> = withContext(Dispatchers.IO) {
-        try {
-            val region = sessionManager.getActiveRegion()
-            val refreshUrl = "${region.apiSchoolUrl.trimEnd('/')}/v3/token/refresh"
+        refreshMutex.withLock {
+            try {
+                val region = sessionManager.getActiveRegion()
+                val refreshUrl = "${region.apiSchoolUrl.trimEnd('/')}/v3/token/refresh"
 
-            // Попытка 1: Рефреш токена МЭШ / Моя школа напрямую по refresh_token
-            val meshRefresh = sessionManager.meshRefreshToken
-            if (!meshRefresh.isNullOrBlank()) {
-                val formBody = FormBody.Builder()
-                    .add("refresh_token", meshRefresh)
-                    .build()
-                val request = Request.Builder()
-                    .url(refreshUrl)
-                    .post(formBody)
-                    .addHeader("Content-Type", "application/x-www-form-urlencoded")
-                    .build()
-
-                val response = okHttpClient.newCall(request).execute()
-                if (response.isSuccessful) {
-                    val body = response.body?.string() ?: ""
-                    val (parsedToken, parsedRefresh, _) = parseMeshAuthJson(body)
-                    if (!parsedToken.isNullOrBlank()) {
-                        sessionManager.authToken = parsedToken
-                        if (!parsedRefresh.isNullOrBlank()) {
-                            sessionManager.meshRefreshToken = parsedRefresh
-                        }
-                        return@withContext Result.success(parsedToken)
-                    }
-                }
-            }
-
-            // Попытка 2: Рефреш токена mos.ru через client_credentials/refresh_token
-            val mosRefresh = sessionManager.mosRefreshToken
-            if (!mosRefresh.isNullOrBlank()) {
-                val (clientId, clientSecret) = getOrRegisterClient()
-                val basicCredentials = Base64.encodeToString("$clientId:$clientSecret".toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-                val tokenRequestBody = FormBody.Builder()
-                    .add("grant_type", "refresh_token")
-                    .add("refresh_token", mosRefresh)
-                    .build()
-
-                val tokenRequest = Request.Builder()
-                    .url(TOKEN_ENDPOINT)
-                    .post(tokenRequestBody)
-                    .addHeader("Authorization", "Basic $basicCredentials")
-                    .addHeader("Content-Type", "application/x-www-form-urlencoded")
-                    .build()
-
-                val tokenResponse = okHttpClient.newCall(tokenRequest).execute()
-                if (tokenResponse.isSuccessful) {
-                    val mosTokenJson = tokenResponse.body?.string() ?: ""
-                    val mosTokens = gson.fromJson(mosTokenJson, MosTokenResponse::class.java)
-                    sessionManager.mosAccessToken = mosTokens.accessToken
-                    if (!mosTokens.refreshToken.isNullOrBlank()) {
-                        sessionManager.mosRefreshToken = mosTokens.refreshToken
-                    }
-
-                    // Обмен обновленного токена mos.ru на токен МЭШ
-                    val meshRequestBody = MeshAuthRequest(
-                        payload = MeshAuthPayload(mosAccessToken = mosTokens.accessToken)
-                    )
-                    val meshJsonBody = gson.toJson(meshRequestBody).toRequestBody("application/json".toMediaType())
-                    val meshRequest = Request.Builder()
-                        .url(MESH_AUTH_ENDPOINT)
-                        .post(meshJsonBody)
-                        .addHeader("Content-Type", "application/json")
+                // Попытка 1: Рефреш токена МЭШ / Моя школа напрямую по refresh_token
+                val meshRefresh = sessionManager.meshRefreshToken
+                if (!meshRefresh.isNullOrBlank()) {
+                    val formBody = FormBody.Builder()
+                        .add("refresh_token", meshRefresh)
+                        .build()
+                    val request = Request.Builder()
+                        .url(refreshUrl)
+                        .post(formBody)
+                        .addHeader("Content-Type", "application/x-www-form-urlencoded")
                         .build()
 
-                    val meshResponse = okHttpClient.newCall(meshRequest).execute()
-                    if (meshResponse.isSuccessful) {
-                        val meshRespJson = meshResponse.body?.string() ?: ""
-                        val (meshToken, meshRefreshToken, _) = parseMeshAuthJson(meshRespJson)
-                        if (!meshToken.isNullOrBlank()) {
-                            sessionManager.authToken = meshToken
-                            if (!meshRefreshToken.isNullOrBlank()) {
-                                sessionManager.meshRefreshToken = meshRefreshToken
+                    okHttpClient.newCall(request).execute().use { response ->
+                        val body = response.body?.string() ?: ""
+                        if (response.isSuccessful) {
+                            val (parsedToken, parsedRefresh, _) = parseMeshAuthJson(body)
+                            if (!parsedToken.isNullOrBlank()) {
+                                sessionManager.authToken = parsedToken
+                                if (!parsedRefresh.isNullOrBlank()) {
+                                    sessionManager.meshRefreshToken = parsedRefresh
+                                }
+                                return@withLock Result.success(parsedToken)
                             }
-                            return@withContext Result.success(meshToken)
+                        } else if (response.code == 400 || response.code == 401 || response.code == 403) {
+                            // Не повторяем запросы с отозванным или протухшим refresh_token
+                            sessionManager.meshRefreshToken = null
                         }
                     }
                 }
-            }
 
-            Result.failure(IllegalStateException("Не удалось обновить токен в фоне"))
-        } catch (e: Exception) {
-            Result.failure(e)
+                // Попытка 2: Рефреш токена mos.ru через refresh_token
+                val mosRefresh = sessionManager.mosRefreshToken
+                if (!mosRefresh.isNullOrBlank()) {
+                    val (clientId, clientSecret) = getOrRegisterClient()
+                    val basicCredentials = Base64.encodeToString("$clientId:$clientSecret".toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+                    val tokenRequestBody = FormBody.Builder()
+                        .add("grant_type", "refresh_token")
+                        .add("refresh_token", mosRefresh)
+                        .build()
+
+                    val tokenRequest = Request.Builder()
+                        .url(TOKEN_ENDPOINT)
+                        .post(tokenRequestBody)
+                        .addHeader("Authorization", "Basic $basicCredentials")
+                        .addHeader("Content-Type", "application/x-www-form-urlencoded")
+                        .build()
+
+                    okHttpClient.newCall(tokenRequest).execute().use { tokenResponse ->
+                        val mosTokenJson = tokenResponse.body?.string() ?: ""
+                        if (tokenResponse.isSuccessful) {
+                            val mosTokens = gson.fromJson(mosTokenJson, MosTokenResponse::class.java)
+                            sessionManager.mosAccessToken = mosTokens.accessToken
+                            if (!mosTokens.refreshToken.isNullOrBlank()) {
+                                sessionManager.mosRefreshToken = mosTokens.refreshToken
+                            }
+
+                            // Обмен обновленного токена mos.ru на токен МЭШ
+                            val meshRequestBody = MeshAuthRequest(
+                                payload = MeshAuthPayload(mosAccessToken = mosTokens.accessToken)
+                            )
+                            val meshJsonBody = gson.toJson(meshRequestBody).toRequestBody("application/json".toMediaType())
+                            val meshRequest = Request.Builder()
+                                .url(MESH_AUTH_ENDPOINT)
+                                .post(meshJsonBody)
+                                .addHeader("Content-Type", "application/json")
+                                .build()
+
+                            okHttpClient.newCall(meshRequest).execute().use { meshResponse ->
+                                if (meshResponse.isSuccessful) {
+                                    val meshRespJson = meshResponse.body?.string() ?: ""
+                                    val (meshToken, meshRefreshToken, _) = parseMeshAuthJson(meshRespJson)
+                                    if (!meshToken.isNullOrBlank()) {
+                                        sessionManager.authToken = meshToken
+                                        if (!meshRefreshToken.isNullOrBlank()) {
+                                            sessionManager.meshRefreshToken = meshRefreshToken
+                                        }
+                                        return@withLock Result.success(meshToken)
+                                    }
+                                }
+                            }
+                        } else if (tokenResponse.code == 400 || tokenResponse.code == 401 || tokenResponse.code == 403) {
+                            // Сбрасываем невалидный mosRefreshToken, чтобы не провоцировать антифрод СУДИР повторными вызовами
+                            sessionManager.mosRefreshToken = null
+                            if (mosTokenJson.contains("invalid_client", ignoreCase = true)) {
+                                sessionManager.oauthClientId = null
+                                sessionManager.oauthClientSecret = null
+                            }
+                        }
+                    }
+                }
+
+                Result.failure(IllegalStateException("Не удалось обновить токен в фоне"))
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
         }
     }
 

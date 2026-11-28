@@ -236,7 +236,18 @@ object GosuslugiApiClient {
                     builder.header("Authorization", "Bearer $accessToken")
                 }
 
-                chain.proceed(builder.build())
+                val req = builder.build()
+                val resp = chain.proceed(req)
+                if (!resp.isSuccessful) {
+                    val snippet = try {
+                        resp.peekBody(512).string().replace("\n", " ")
+                    } catch (_: Exception) { "" }
+                    ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                        "EPGU_HTTP",
+                        "${req.method} ${req.url.encodedPath} -> ${resp.code} $snippet"
+                    )
+                }
+                resp
             }
             .build()
 
