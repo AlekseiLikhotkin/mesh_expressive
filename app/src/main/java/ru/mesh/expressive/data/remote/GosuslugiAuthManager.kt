@@ -175,6 +175,8 @@ class GosuslugiAuthManager(
                 val customTabsIntent = CustomTabsIntent.Builder()
                     .setShowTitle(true)
                     .build()
+                // Отдельный task предотвращает потерю первого deep link в MIUI/HyperOS Resolver
+                customTabsIntent.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 customTabsIntent.launchUrl(context, authUrl)
             } catch (_: Exception) {
                 val browserIntent = Intent(Intent.ACTION_VIEW, authUrl).apply {

@@ -77,9 +77,10 @@ class MainActivity : ComponentActivity() {
 
     private fun handleDeepLink(intent: android.content.Intent?) {
         val uri = intent?.data ?: return
+        val vm = viewModelRef ?: return
         if (uri.scheme == "dnevnik-mes" || uri.scheme == "dnevnik-myschool" || uri.scheme == "diary-po" || uri.scheme == "gosuslugi-school") {
             intent.data = null
-            viewModelRef?.handleAuthDeepLink(uri)
+            vm.handleAuthDeepLink(uri)
         }
     }
     override fun onCreate(savedInstanceState: Bundle?) {

@@ -214,6 +214,9 @@ class OAuthManager(
                 val customTabsIntent = CustomTabsIntent.Builder()
                     .setShowTitle(true)
                     .build()
+                // Отдельный task нужен, чтобы на Xiaomi (MIUI/HyperOS) ResolverActivity
+                // не терял первый deep link при возврате в singleTask MainActivity
+                customTabsIntent.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 customTabsIntent.launchUrl(context, authUrl)
             } catch (_: Exception) {
                 // Fallback to standard browser Intent
