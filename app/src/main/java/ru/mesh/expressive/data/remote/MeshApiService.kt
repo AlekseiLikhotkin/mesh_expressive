@@ -700,7 +700,8 @@ data class AdditionalMaterialsRequest(
 data class MaterialRequestItem(
     @SerializedName("uuid") val uuid: String,
     @SerializedName("selected_mode") val selectedMode: String = "learn",
-    @SerializedName("purpose") val purpose: String = "lesson"
+    @SerializedName("purpose") val purpose: String = "for_lesson",
+    @SerializedName("homework_entry_student_id") val homeworkEntryStudentId: Long? = null
 )
 
 data class AdditionalMaterialsResponse(
@@ -714,6 +715,7 @@ data class AdditionalMaterialGroupWrapper(
 
 data class MaterialGroupItem(
     @SerializedName("selected_mode") val selectedMode: String? = null,
+    @SerializedName("homework_entry_student_id") val homeworkEntryStudentId: Long? = null,
     @SerializedName("materials") val materials: List<DetailedMaterialItem>? = null
 )
 
@@ -751,15 +753,49 @@ object MeshNetworkClient {
     private val regionHostInterceptor = okhttp3.Interceptor { chain ->
         val request = chain.request()
         val url = request.url
-        val targetHost = RegionRegistry.currentRegion.apiHost
-        val newRequest = if (url.host == "school.mos.ru" && targetHost != "school.mos.ru") {
-            val newUrl = url.newBuilder()
-                .host(targetHost)
-                .build()
-            request.newBuilder().url(newUrl).build()
-        } else {
-            request
+        val region = RegionRegistry.currentRegion
+        val targetHost = region.apiHost
+
+        var urlChanged = false
+        val urlBuilder = url.newBuilder()
+
+        if (url.host == "school.mos.ru" && targetHost != "school.mos.ru") {
+            urlBuilder.host(targetHost)
+            urlChanged = true
         }
+
+        if (region.isCollege) {
+            val encodedPath = url.encodedPath
+            when {
+                encodedPath.startsWith("/api/ej/") -> {
+                    urlBuilder.encodedPath(encodedPath.replaceFirst("/api/ej/", "/api/profeducation/"))
+                    urlChanged = true
+                }
+                encodedPath.startsWith("/api/eventcalendar/") -> {
+                    urlBuilder.encodedPath(encodedPath.replaceFirst("/api/eventcalendar/", "/api/profeducation/eventcalendar/"))
+                    urlChanged = true
+                }
+            }
+        }
+
+        val reqBuilder = request.newBuilder()
+        var reqChanged = false
+        if (urlChanged) {
+            reqBuilder.url(urlBuilder.build())
+            reqChanged = true
+        }
+
+        if (region.mesSubsystem != "familymp") {
+            val currentSubsystem = request.header("X-Mes-Subsystem") ?: request.header("x-mes-subsystem")
+            if (currentSubsystem == "familymp" || currentSubsystem == "familyweb") {
+                reqBuilder.removeHeader("X-Mes-Subsystem")
+                reqBuilder.removeHeader("x-mes-subsystem")
+                reqBuilder.addHeader("X-Mes-Subsystem", region.mesSubsystem)
+                reqChanged = true
+            }
+        }
+
+        val newRequest = if (reqChanged) reqBuilder.build() else request
         chain.proceed(newRequest)
     }
 
@@ -769,10 +805,21 @@ object MeshNetworkClient {
     private val authInterceptor = okhttp3.Interceptor { chain ->
         val request = chain.request()
         val response = chain.proceed(request)
+        if (!response.isSuccessful && RegionRegistry.currentRegion.rgn != RegionRegistry.REGION_MOSCOW) {
+            val snippet = try {
+                response.peekBody(512).string().replace("\n", " ")
+            } catch (_: Exception) { "" }
+            ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                "MESH_HTTP",
+                "${request.method} ${request.url.encodedPath} -> ${response.code} $snippet"
+            )
+        }
         if (response.code == 401) {
             val auth = request.header("Authorization")
             val path = request.url.encodedPath
-            val isCoreDiaryEndpoint = path.contains("/api/family/") || path.contains("/api/eventcalendar/")
+            val isCoreDiaryEndpoint = path.contains("/api/family/") ||
+                path.contains("/api/eventcalendar/") ||
+                path.contains("/api/profeducation/eventcalendar/")
             if (!auth.isNullOrBlank() && isCoreDiaryEndpoint) {
                 val now = System.currentTimeMillis()
                 if (now - lastUnauthorizedNotifyMs > 30_000L) {
@@ -788,7 +835,23 @@ object MeshNetworkClient {
         level = HttpLoggingInterceptor.Level.BASIC
     }
 
+    private val userAgentInterceptor = okhttp3.Interceptor { chain ->
+        val original = chain.request()
+        if (original.header("User-Agent") != null) {
+            chain.proceed(original)
+        } else {
+            val agent = System.getProperty("http.agent")?.takeIf { it.isNotBlank() }
+                ?: "Dalvik/2.1.0 (Linux; U; Android 14; Mobile)"
+            val req = original.newBuilder()
+                .header("User-Agent", agent)
+                .header("Accept-Language", "ru-RU,ru;q=0.9")
+                .build()
+            chain.proceed(req)
+        }
+    }
+
     val okHttpClient = OkHttpClient.Builder()
+        .addInterceptor(userAgentInterceptor)
         .addInterceptor(regionHostInterceptor)
         .addInterceptor(authInterceptor)
         .addInterceptor(logging)

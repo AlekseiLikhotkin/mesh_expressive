@@ -138,6 +138,7 @@ data class LessonMaterialDTO(
     @SerializedName("type") val type: String? = null,
     @SerializedName("type_name") val typeName: String? = null,
     @SerializedName("action_name") val actionName: String? = null,
+    @SerializedName("selected_mode") val selectedMode: String? = null,
     @SerializedName("description") val description: String? = null,
     @SerializedName("urls") val urls: List<LessonMaterialUrlDTO>? = null
 )

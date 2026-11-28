@@ -180,34 +180,54 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                                 cookieManager.setAcceptCookie(true)
                                 cookieManager.setAcceptThirdPartyCookies(this, true)
 
-                                val token = viewModel.sessionManager.authToken?.replace("Bearer ", "") ?: ""
-                                val contingentGuid = profile.contingentGuid.ifBlank { "3473f068-8ec0-47a1-920a-a18e75d6c389" }
+                                val token = viewModel.sessionManager.authToken?.replace("Bearer ", "")?.trim() ?: ""
+                                val contingentGuid = profile.contingentGuid.trim()
 
                                 val activeRegion = viewModel.sessionManager.getActiveRegion()
-                                val cookieTargets = listOf(
-                                    activeRegion.apiSchoolUrl,
-                                    activeRegion.apiBaseUrl,
-                                    "https://school.mos.ru",
-                                    "https://uchebnik.mos.ru",
-                                    "https://mos.ru"
-                                ).distinct()
-                                val cookieList = listOf(
-                                    "auth_token=$token",
-                                    "aupd_token=$token",
-                                    "student_person_id=$contingentGuid",
-                                    "aupd_current_role=2:1",
-                                    "profile_id=${profile.profileId}",
-                                    "token=$token"
-                                )
-                                cookieTargets.forEach { targetUrlStr ->
-                                    cookieList.forEach { cookie ->
-                                        cookieManager.setCookie(targetUrlStr, "$cookie; Domain=.mos.ru; Path=/; Secure; SameSite=None")
+                                if (token.isNotBlank()) {
+                                    val cookieTargets = listOf(
+                                        activeRegion.apiSchoolUrl,
+                                        activeRegion.apiBaseUrl,
+                                        "https://school.mos.ru",
+                                        "https://uchebnik.mos.ru"
+                                    ).distinct()
+                                    val cookieList = buildList {
+                                        add("auth_token=$token")
+                                        add("aupd_token=$token")
+                                        if (contingentGuid.isNotBlank()) {
+                                            add("student_person_id=$contingentGuid")
+                                        }
+                                        add("aupd_current_role=2:1")
+                                        add("profile_id=${profile.profileId}")
+                                        add("token=$token")
                                     }
+                                    cookieTargets.forEach { targetUrlStr ->
+                                        cookieList.forEach { cookie ->
+                                            cookieManager.setCookie(targetUrlStr, "$cookie; Path=/; Secure; SameSite=None")
+                                        }
+                                    }
+                                    cookieManager.flush()
                                 }
-                                cookieManager.flush()
 
                                 webViewClient = object : WebViewClient() {
                                     override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                                        val reqUri = request?.url ?: return false
+                                        val host = reqUri.host.orEmpty()
+                                        if (host == "login.mos.ru" || host.endsWith(".login.mos.ru")) {
+                                            try {
+                                                val customTabsIntent = androidx.browser.customtabs.CustomTabsIntent.Builder()
+                                                    .setShowTitle(true)
+                                                    .build()
+                                                customTabsIntent.launchUrl(ctx, reqUri)
+                                            } catch (_: Exception) {
+                                                val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, reqUri).apply {
+                                                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                }
+                                                ctx.startActivity(intent)
+                                            }
+                                            viewModel.closeTestExecution()
+                                            return true
+                                        }
                                         return false
                                     }
 
@@ -227,7 +247,11 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                                     }
                                 }
 
-                                if ((targetUrl.contains("school.mos.ru") || targetUrl.contains(activeRegion.apiHost)) && !targetUrl.contains("launcher")) {
+                                if (!activeRegion.isGosuslugiProvider &&
+                                    (targetUrl.contains("school.mos.ru") ||
+                                        targetUrl.contains(activeRegion.apiHost) ||
+                                        targetUrl.contains(activeRegion.portalHost))
+                                ) {
                                     val headers = mutableMapOf<String, String>()
                                     if (token.isNotBlank()) {
                                         headers["Authorization"] = "Bearer $token"

@@ -2456,22 +2456,32 @@ class MeshRepository(val sessionManager: SessionManager) {
                 val markW = firstMark?.weight ?: 1.0
 
                 // Filter and enrich materials (including homework attachments and lesson materials)
-                val lessonMaterials = b.details?.additionalMaterials.orEmpty()
-                val hwMaterials = b.lessonHomeworks.orEmpty().flatMap { it.additionalMaterials.orEmpty() }
-                val rawMaterials = (lessonMaterials + hwMaterials).distinctBy { mat ->
-                    mat.id?.toString() ?: mat.uuid ?: mat.urls?.firstOrNull()?.url ?: mat.title.orEmpty()
+                val lessonEntries = b.details?.additionalMaterials.orEmpty().map { Triple(it, false, null as Long?) }
+                val hwEntries = b.lessonHomeworks.orEmpty().flatMap { hwItem ->
+                    hwItem.additionalMaterials.orEmpty().map { Triple(it, true, hwItem.homeworkEntryStudentId) }
+                }
+                val rawMaterialEntries = (lessonEntries + hwEntries).distinctBy { (mat, isHw, hwId) ->
+                    "${isHw}_${hwId ?: 0L}_${mat.id ?: 0L}_${mat.uuid.orEmpty()}_${mat.urls?.firstOrNull()?.url.orEmpty()}_${mat.title.orEmpty()}"
                 }
                 val testMaterials = mutableListOf<LessonMaterialItem>()
                 val fileMaterials = mutableListOf<LessonMaterialItem>()
 
                 // Try to resolve exact launcher URLs via materialsApi
-                val uuidsToFetch = rawMaterials.mapNotNull { it.uuid?.takeIf { u -> u.isNotBlank() } }
-                val detailedMaterialsMap = mutableMapOf<String, DetailedMaterialItem>()
-                if (uuidsToFetch.isNotEmpty() && !bearerToken.isNullOrBlank()) {
+                val reqItems = rawMaterialEntries.mapNotNull { (mat, isHw, hwId) ->
+                    val uuid = mat.uuid?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    MaterialRequestItem(
+                        uuid = uuid,
+                        selectedMode = mat.selectedMode?.takeIf { it.isNotBlank() } ?: if (isHw) "execute" else "learn",
+                        purpose = if (isHw) "for_home" else "for_lesson",
+                        homeworkEntryStudentId = if (isHw) hwId else null
+                    )
+                }.distinctBy { "${it.uuid}_${it.purpose}_${it.selectedMode}_${it.homeworkEntryStudentId ?: 0L}" }
+
+                val hwDetailedMap = mutableMapOf<String, DetailedMaterialItem>()
+                val lessonDetailedMap = mutableMapOf<String, DetailedMaterialItem>()
+                if (reqItems.isNotEmpty() && !bearerToken.isNullOrBlank()) {
                     try {
-                        val matReq = AdditionalMaterialsRequest(
-                            materials = uuidsToFetch.map { MaterialRequestItem(uuid = it, selectedMode = "learn", purpose = "lesson") }
-                        )
+                        val matReq = AdditionalMaterialsRequest(materials = reqItems)
                         val matResp = MeshNetworkClient.materialsApi.getAdditionalMaterials(
                             token = bearerToken,
                             profileId = dynamicProfileId,
@@ -2479,9 +2489,11 @@ class MeshRepository(val sessionManager: SessionManager) {
                         )
                         if (matResp.isSuccessful) {
                             matResp.body()?.additionalMaterials.orEmpty().forEach { wrapper ->
+                                val isHwGroup = wrapper.purpose == "for_home"
+                                val targetMap = if (isHwGroup) hwDetailedMap else lessonDetailedMap
                                 wrapper.materialGroups.orEmpty().forEach { group ->
                                     group.materials.orEmpty().forEach { dMat ->
-                                        dMat.uuid?.let { detailedMaterialsMap[it] = dMat }
+                                        dMat.uuid?.let { targetMap[it] = dMat }
                                     }
                                 }
                             }
@@ -2489,7 +2501,15 @@ class MeshRepository(val sessionManager: SessionManager) {
                     } catch (_: Exception) {}
                 }
 
-                rawMaterials.forEach { mat ->
+                val region = RegionRegistry.currentRegion
+                val baseSchoolUrl = region.apiSchoolUrl.trimEnd('/')
+                val launcherPath = if (region.rgn == RegionRegistry.REGION_MOSCOW || region.isGosuslugiProvider) {
+                    "/api/launcher/v1/launch"
+                } else {
+                    "/api/materials/launcher/v1/launch"
+                }
+
+                rawMaterialEntries.forEach { (mat, isHw, _) ->
                     val type = mat.type.orEmpty().lowercase()
                     val typeName = mat.typeName.orEmpty().lowercase()
                     val actionName = mat.actionName.orEmpty().lowercase()
@@ -2538,17 +2558,30 @@ class MeshRepository(val sessionManager: SessionManager) {
                             actionName.contains("пройти") ||
                             actionName.contains("изучить")
 
-                        if (isTest) {
-                            val detailed = mat.uuid?.let { detailedMaterialsMap[it] }
-                            val launchUrl = detailed?.urls?.find { it.type == "launch" }?.url
-                                ?: detailed?.urls?.firstOrNull()?.url
-                                ?: mat.urls?.firstOrNull()?.url
+                        val detailed = mat.uuid?.let {
+                            if (isHw) hwDetailedMap[it] ?: lessonDetailedMap[it]
+                            else lessonDetailedMap[it] ?: hwDetailedMap[it]
+                        }
 
-                            val baseSchoolUrl = RegionRegistry.currentRegion.apiSchoolUrl.trimEnd('/')
+                        if (isTest) {
+                            val rawLink = detailed?.urls?.find { it.type == "launch" }?.url
+                                ?: detailed?.urls?.find { it.type == "player" }?.url
+                                ?: detailed?.urls?.find { it.type == "view" }?.url
+                                ?: detailed?.urls?.firstOrNull { !it.url.isNullOrBlank() }?.url
+                                ?: mat.urls?.find { it.type == "launch" }?.url
+                                ?: mat.urls?.find { it.type == "player" }?.url
+                                ?: mat.urls?.firstOrNull { !it.url.isNullOrBlank() }?.url
+
+                            val rewritten = rawLink?.let {
+                                if (region.isGosuslugiProvider) it else RegionRegistry.rewriteUrl(it)
+                            }
                             val finalUrl = when {
-                                !launchUrl.isNullOrBlank() -> RegionRegistry.rewriteUrl(launchUrl)
-                                !mat.uuid.isNullOrBlank() -> "$baseSchoolUrl/api/launcher/v1/launch?activity_url=${java.net.URLEncoder.encode("https://uchebnik.mos.ru/cms/materials/${mat.uuid}/launch", "UTF-8")}"
-                                mat.id != null -> "$baseSchoolUrl/api/launcher/v1/launch?activity_url=${java.net.URLEncoder.encode("https://uchebnik.mos.ru/cms/materials/${mat.id}/launch", "UTF-8")}"
+                                !rewritten.isNullOrBlank() && rewritten.contains("/launcher/") -> rewritten
+                                !rewritten.isNullOrBlank() && !region.isGosuslugiProvider && rewritten.contains("uchebnik.mos.ru") ->
+                                    "$baseSchoolUrl$launcherPath?activity_url=${java.net.URLEncoder.encode(rewritten, "UTF-8")}"
+                                !rewritten.isNullOrBlank() -> rewritten
+                                !mat.uuid.isNullOrBlank() -> "$baseSchoolUrl$launcherPath?activity_url=${java.net.URLEncoder.encode("https://uchebnik.mos.ru/cms/materials/${mat.uuid}/launch", "UTF-8")}"
+                                mat.id != null -> "$baseSchoolUrl$launcherPath?activity_url=${java.net.URLEncoder.encode("https://uchebnik.mos.ru/cms/materials/${mat.id}/launch", "UTF-8")}"
                                 else -> "https://uchebnik.mos.ru"
                             }
 
@@ -2571,7 +2604,6 @@ class MeshRepository(val sessionManager: SessionManager) {
                                 )
                             )
                         } else {
-                            val detailed = mat.uuid?.let { detailedMaterialsMap[it] }
                             val fileUrl = detailed?.urls?.find { it.type == "download" || it.type == "view" || it.type == "player" }?.url
                                 ?: detailed?.urls?.firstOrNull()?.url
                                 ?: mat.urls?.firstOrNull()?.url
@@ -2652,14 +2684,21 @@ class MeshRepository(val sessionManager: SessionManager) {
             val guid = profile.contingentGuid.ifBlank { "3473f068-8ec0-47a1-920a-a18e75d6c389" }
             val pid = profile.profileId.toString()
 
-            val cookieHeader = "auth_token=$token; aupd_token=$token; student_person_id=$guid; aupd_current_role=2:1; profile_id=$pid"
+            val region = RegionRegistry.currentRegion
+            val rolePair = if (region.isCollege) "59:32" else "2:1"
+            val cookieHeader = "auth_token=$token; aupd_token=$token; student_person_id=$guid; aupd_current_role=$rolePair; profile_id=$pid"
 
-            val request = okhttp3.Request.Builder()
+            val requestBuilder = okhttp3.Request.Builder()
                 .url(urlToCall)
                 .addHeader("Cookie", cookieHeader)
                 .addHeader("User-Agent", "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Mobile Safari/537.36 MeshClient/2.0 MobileApp")
-                .get()
-                .build()
+            if (token.isNotBlank()) {
+                requestBuilder
+                    .addHeader("Authorization", "Bearer $token")
+                    .addHeader("x-mes-subsystem", region.mesSubsystem)
+                    .addHeader("client-type", "diary-mobile")
+            }
+            val request = requestBuilder.get().build()
 
             val response = MeshNetworkClient.okHttpClient.newCall(request).execute()
             if (response.isSuccessful) {
@@ -2813,8 +2852,31 @@ class MeshRepository(val sessionManager: SessionManager) {
                 }
             }
 
-            val studentsResp = executeGosuslugiWithRefresh { gosuslugiApi.getStudents() }
+            var studentsResp = executeGosuslugiWithRefresh { gosuslugiApi.getStudents("student") }
+            if (!studentsResp.isSuccessful || studentsResp.body().isNullOrEmpty()) {
+                ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                    "EPGU_SYNC",
+                    "getStudents(student) -> code=${studentsResp.code()}, count=${studentsResp.body()?.size ?: -1}"
+                )
+                val parentResp = executeGosuslugiWithRefresh { gosuslugiApi.getStudents("parent") }
+                if (parentResp.isSuccessful && !parentResp.body().isNullOrEmpty()) {
+                    studentsResp = parentResp
+                } else {
+                    ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                        "EPGU_SYNC",
+                        "getStudents(parent) -> code=${parentResp.code()}, count=${parentResp.body()?.size ?: -1}"
+                    )
+                    val rawResp = executeGosuslugiWithRefresh { gosuslugiApi.getStudents(null) }
+                    if (rawResp.isSuccessful) {
+                        studentsResp = rawResp
+                    }
+                }
+            }
             if (!studentsResp.isSuccessful) {
+                ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                    "EPGU_SYNC",
+                    "getStudents failed: HTTP ${studentsResp.code()}"
+                )
                 if (studentsResp.code() == 401) notifyUnauthorized()
                 return@withContext
             }
@@ -2864,6 +2926,10 @@ class MeshRepository(val sessionManager: SessionManager) {
 
             val dmResp = executeGosuslugiWithRefresh { gosuslugiApi.fetchDatamart(requests) }
             if (!dmResp.isSuccessful) {
+                ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                    "EPGU_SYNC",
+                    "fetchDatamart failed: HTTP ${dmResp.code()}"
+                )
                 if (dmResp.code() == 401) notifyUnauthorized()
                 return@withContext
             }
@@ -2923,7 +2989,11 @@ class MeshRepository(val sessionManager: SessionManager) {
             }
 
             _isOffline.value = false
-        } catch (_: Exception) {
+        } catch (t: Throwable) {
+            ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                "EPGU_SYNC",
+                "Throwable: ${t.javaClass.simpleName}: ${t.message}"
+            )
             _isOffline.value = true
         }
     }
@@ -3357,13 +3427,15 @@ class MeshRepository(val sessionManager: SessionManager) {
                         "variant" to 1
                     )
                 )
-                val baseSchoolUrl = RegionRegistry.currentRegion.apiSchoolUrl.trimEnd('/')
+                val activeRegion = RegionRegistry.currentRegion
+                val baseSchoolUrl = activeRegion.apiSchoolUrl.trimEnd('/')
+                val ejPrefix = activeRegion.ejApiPrefix
                 val createReq = okhttp3.Request.Builder()
-                    .url("$baseSchoolUrl/api/ej/attachments/v1/student_work")
+                    .url("$baseSchoolUrl/$ejPrefix/attachments/v1/student_work")
                     .post(createJson.toRequestBody("application/json".toMediaType()))
                     .addHeader("Authorization", "Bearer $token")
                     .addHeader("Profile-id", profileId)
-                    .addHeader("X-Mes-Subsystem", "familymp")
+                    .addHeader("X-Mes-Subsystem", activeRegion.mesSubsystem)
                     .build()
 
                 val createResp = client.newCall(createReq).execute()
@@ -3388,13 +3460,15 @@ class MeshRepository(val sessionManager: SessionManager) {
                 lessonWorkIdCache[lessonScheduleItemId] = workId
             }
 
-            val baseSchoolUrl = RegionRegistry.currentRegion.apiSchoolUrl.trimEnd('/')
+            val activeRegion2 = RegionRegistry.currentRegion
+            val baseSchoolUrl = activeRegion2.apiSchoolUrl.trimEnd('/')
+            val ejPrefix2 = activeRegion2.ejApiPrefix
             val accessReq = okhttp3.Request.Builder()
-                .url("$baseSchoolUrl/api/ej/attachments/v1/files/by_student_work/$workId/storage_access")
+                .url("$baseSchoolUrl/$ejPrefix2/attachments/v1/files/by_student_work/$workId/storage_access")
                 .post("{}".toRequestBody("application/json".toMediaType()))
                 .addHeader("Authorization", "Bearer $token")
                 .addHeader("Profile-id", profileId)
-                .addHeader("X-Mes-Subsystem", "familymp")
+                .addHeader("X-Mes-Subsystem", activeRegion2.mesSubsystem)
                 .build()
 
             val accessResp = client.newCall(accessReq).execute()
@@ -3446,11 +3520,11 @@ class MeshRepository(val sessionManager: SessionManager) {
                 )
             )
             val attachReq = okhttp3.Request.Builder()
-                .url("${RegionRegistry.currentRegion.apiSchoolUrl.trimEnd('/')}/api/ej/attachments/v1/files/by_student_work/$workId")
+                .url("${RegionRegistry.currentRegion.apiSchoolUrl.trimEnd('/')}/${RegionRegistry.currentRegion.ejApiPrefix}/attachments/v1/files/by_student_work/$workId")
                 .post(attachJson.toRequestBody("application/json".toMediaType()))
                 .addHeader("Authorization", "Bearer $token")
                 .addHeader("Profile-id", profileId)
-                .addHeader("X-Mes-Subsystem", "familymp")
+                .addHeader("X-Mes-Subsystem", RegionRegistry.currentRegion.mesSubsystem)
                 .build()
 
             val attachResp = client.newCall(attachReq).execute()
