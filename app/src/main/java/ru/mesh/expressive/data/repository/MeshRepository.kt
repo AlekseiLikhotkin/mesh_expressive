@@ -521,9 +521,10 @@ class MeshRepository(val sessionManager: SessionManager) {
             _academicClassRanks.value = sortServerRankItems(cachedRanks, myGuid)
         }
         sessionManager.cachedAttendance?.let { _attendance.value = it }
-        sessionManager.cachedPeriodsSchedules?.let {
-            _periodsSchedules.value = it
-            val vacs = calculateVacationPeriods(it)
+        sessionManager.cachedPeriodsSchedules?.let { raw ->
+            val sanitized = sanitizePeriodSchedule(raw)
+            _periodsSchedules.value = sanitized
+            val vacs = calculateVacationPeriods(sanitized)
             _vacationPeriods.value = vacs
             _upcomingVacation.value = vacs.find { v -> v.isCurrent || v.isUpcoming }
         }
@@ -577,7 +578,34 @@ class MeshRepository(val sessionManager: SessionManager) {
         }
     }
 
+    private val gosuslugiApi by lazy {
+        ru.mesh.expressive.data.remote.GosuslugiApiClient.create(sessionManager)
+    }
+
+    private val gosuslugiAuth by lazy {
+        ru.mesh.expressive.data.remote.GosuslugiAuthManager(sessionManager)
+    }
+
+    private suspend fun <T> executeGosuslugiWithRefresh(
+        call: suspend () -> retrofit2.Response<T>
+    ): retrofit2.Response<T> {
+        val first = call()
+        if (first.code() == 401) {
+            val refreshRes = gosuslugiAuth.refreshSession()
+            if (refreshRes.isSuccess) {
+                return call()
+            } else {
+                notifyUnauthorized()
+            }
+        }
+        return first
+    }
+
     private suspend fun fetchRemoteDataInternal() = withContext(Dispatchers.IO) {
+        if (ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.isGosuslugiProvider) {
+            fetchGosuslugiRemoteDataInternal()
+            return@withContext
+        }
         val rawToken = sessionManager.authToken
         if (rawToken.isNullOrBlank()) {
             return@withContext
@@ -903,7 +931,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                     to = "${academicStartYear + 1}-05-31"
                 )
                 if (periodsResp.isSuccessful && periodsResp.body() != null) {
-                    val periods = periodsResp.body()!!
+                    val periods = sanitizePeriodSchedule(periodsResp.body()!!)
                     _periodsSchedules.value = periods
                     sessionManager.cachedPeriodsSchedules = periods
                     val vacs = calculateVacationPeriods(periods)
@@ -2644,10 +2672,20 @@ class MeshRepository(val sessionManager: SessionManager) {
         return@withContext rawUrl
     }
 
+    private fun sanitizePeriodSchedule(items: List<PeriodScheduleItemDTO>): List<PeriodScheduleItemDTO> =
+        items.map {
+            PeriodScheduleItemDTO(
+                date = (it.date as String?) ?: "",
+                type = (it.type as String?) ?: "workday",
+                title = (it.title as String?) ?: ""
+            )
+        }
+
     fun calculateVacationPeriods(items: List<PeriodScheduleItemDTO>): List<VacationPeriodInfo> {
         if (items.isEmpty()) return emptyList()
+        val safeItems = sanitizePeriodSchedule(items)
         val vacations = mutableListOf<VacationPeriodInfo>()
-        val vacationDays = items.filter { it.type == "vacation" || it.title.contains("каникул", ignoreCase = true) }
+        val vacationDays = safeItems.filter { it.type == "vacation" || it.title.contains("каникул", ignoreCase = true) }
         if (vacationDays.isEmpty()) return emptyList()
 
         val todayStr = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault()).format(java.util.Date())
@@ -2765,7 +2803,135 @@ class MeshRepository(val sessionManager: SessionManager) {
         false
     }
 
+    private suspend fun fetchGosuslugiRemoteDataInternal() = withContext(Dispatchers.IO) {
+        try {
+            if (sessionManager.epguSessionId.isNullOrBlank() || sessionManager.epguAccessToken.isNullOrBlank()) {
+                val refreshRes = gosuslugiAuth.refreshSession()
+                if (refreshRes.isFailure) {
+                    notifyUnauthorized()
+                    return@withContext
+                }
+            }
+
+            val studentsResp = executeGosuslugiWithRefresh { gosuslugiApi.getStudents() }
+            if (!studentsResp.isSuccessful) {
+                if (studentsResp.code() == 401) notifyUnauthorized()
+                return@withContext
+            }
+
+            val students = studentsResp.body().orEmpty()
+            val savedStudentId = sessionManager.epguStudentId
+            val activeStudent = students.firstOrNull { it.studentId == savedStudentId }
+                ?: students.firstOrNull()
+                ?: return@withContext
+
+            val studentId = activeStudent.studentId
+            sessionManager.epguStudentId = studentId
+            sessionManager.studentId = studentId.toLongOrNull() ?: 0L
+
+            runCatching {
+                executeGosuslugiWithRefresh {
+                    gosuslugiApi.sendWelcome(mapOf("student_id" to studentId))
+                }
+            }
+
+            val today = java.time.LocalDate.now()
+            val tomorrow = today.plusDays(1)
+            val isoFmt = java.time.format.DateTimeFormatter.ISO_LOCAL_DATE
+            val todayStr = today.format(isoFmt)
+            val tomorrowStr = tomorrow.format(isoFmt)
+
+            val currentYear = runCatching {
+                executeGosuslugiWithRefresh { gosuslugiApi.getCurrentYear() }.body()?.currentYear
+            }.getOrNull() ?: today.year
+            val yearIntervalId = currentYear.toString()
+
+            val rangeStart = today.minusDays(14)
+            val rangeEnd = today.plusDays(14)
+            val weekIntervalIds = ru.mesh.expressive.data.remote.GosuslugiIntervalHelper
+                .intervalIdsForRange(rangeStart, rangeEnd)
+
+            val requests = buildList {
+                add(ru.mesh.expressive.data.remote.EpguDatamartRequest("student_classes", studentId, yearIntervalId))
+                add(ru.mesh.expressive.data.remote.EpguDatamartRequest("student_pmarks", studentId, yearIntervalId))
+                add(ru.mesh.expressive.data.remote.EpguDatamartRequest("student_ymarks", studentId, yearIntervalId))
+                for (wId in weekIntervalIds) {
+                    add(ru.mesh.expressive.data.remote.EpguDatamartRequest("student_lessons", studentId, wId))
+                    add(ru.mesh.expressive.data.remote.EpguDatamartRequest("student_marks", studentId, wId))
+                    add(ru.mesh.expressive.data.remote.EpguDatamartRequest("student_homeworks_materials", studentId, wId))
+                }
+            }
+
+            val dmResp = executeGosuslugiWithRefresh { gosuslugiApi.fetchDatamart(requests) }
+            if (!dmResp.isSuccessful) {
+                if (dmResp.code() == 401) notifyUnauthorized()
+                return@withContext
+            }
+
+            val dmList = dmResp.body().orEmpty()
+            val classes = GosuslugiMapper.extractItems(dmList, "student_classes", ru.mesh.expressive.data.remote.EpguClassDto::class.java)
+            val lessons = GosuslugiMapper.extractItems(dmList, "student_lessons", ru.mesh.expressive.data.remote.EpguLessonDto::class.java)
+            val marks = GosuslugiMapper.extractItems(dmList, "student_marks", ru.mesh.expressive.data.remote.EpguMarkDto::class.java)
+            val periodMarks = GosuslugiMapper.extractItems(dmList, "student_pmarks", ru.mesh.expressive.data.remote.EpguPeriodMarkDto::class.java)
+            val yearMarks = GosuslugiMapper.extractItems(dmList, "student_ymarks", ru.mesh.expressive.data.remote.EpguYearMarkDto::class.java)
+            val homeworks = GosuslugiMapper.extractItems(dmList, "student_homeworks_materials", ru.mesh.expressive.data.remote.EpguHomeworkDto::class.java)
+
+            val summaries = GosuslugiMapper.mapSubjectSummaries(marks, periodMarks, yearMarks, lessons)
+            val validAvgs = summaries.map { it.averageMark }.filter { it > 0.0 }
+            val overallGpa = if (validAvgs.isNotEmpty()) validAvgs.average() else 0.0
+
+            val profileObj = GosuslugiMapper.mapStudentProfile(activeStudent, classes, overallGpa)
+            _studentProfile.value = profileObj
+            sessionManager.cachedProfile = profileObj
+
+            val mappedLessons = GosuslugiMapper.mapLessons(lessons, marks, homeworks)
+            val weekMap = mappedLessons.groupBy { it.date }.toMutableMap()
+            var cursor = rangeStart
+            while (!cursor.isAfter(rangeEnd)) {
+                val dStr = cursor.format(isoFmt)
+                if (!weekMap.containsKey(dStr)) {
+                    weekMap[dStr] = emptyList()
+                }
+                cursor = cursor.plusDays(1)
+            }
+            _weekSchedule.value = weekMap
+            sessionManager.cachedWeekSchedule = weekMap
+
+            _scheduleToday.value = weekMap[todayStr].orEmpty()
+            _scheduleTomorrow.value = weekMap[tomorrowStr].orEmpty()
+            sessionManager.cachedScheduleToday = _scheduleToday.value
+            sessionManager.cachedScheduleTomorrow = _scheduleTomorrow.value
+
+            val mappedHw = GosuslugiMapper.mapHomeworks(homeworks)
+            _homeworkList.value = mappedHw
+            sessionManager.cachedHomeworkList = mappedHw
+
+            _subjectSummaries.value = summaries
+            sessionManager.cachedSubjectSummaries = summaries
+
+            val periodSchedule = GosuslugiMapper.mapPeriodSchedule(
+                classes = classes,
+                startDate = rangeStart.format(isoFmt),
+                endDate = rangeEnd.format(isoFmt)
+            )
+            if (periodSchedule.isNotEmpty()) {
+                _periodsSchedules.value = periodSchedule
+                sessionManager.cachedPeriodsSchedules = periodSchedule
+                val vacs = calculateVacationPeriods(periodSchedule)
+                _vacationPeriods.value = vacs
+                _upcomingVacation.value = vacs.find { it.isCurrent || it.isUpcoming }
+            }
+
+            _isOffline.value = false
+        } catch (_: Exception) {
+            _isOffline.value = true
+        }
+    }
+
     suspend fun loadScheduleForDateRange(beginDate: String, endDate: String): Boolean = withContext(Dispatchers.IO) {
+        if (ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.isGosuslugiProvider) {
+            return@withContext loadGosuslugiScheduleForDateRange(beginDate, endDate)
+        }
         try {
             val rawToken = sessionManager.authToken ?: return@withContext false
             val bearerToken = if (rawToken.startsWith("Bearer ")) rawToken else "Bearer $rawToken"
@@ -2867,6 +3033,62 @@ class MeshRepository(val sessionManager: SessionManager) {
             }
         } catch (_: Exception) {}
         false
+    }
+
+    private suspend fun loadGosuslugiScheduleForDateRange(beginDate: String, endDate: String): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val studentId = sessionManager.epguStudentId?.takeIf { it.isNotBlank() }
+                ?: _studentProfile.value.id.takeIf { it.isNotBlank() }
+                ?: run {
+                    val sResp = executeGosuslugiWithRefresh { gosuslugiApi.getStudents() }
+                    sResp.body()?.firstOrNull()?.studentId?.also { sessionManager.epguStudentId = it }
+                }
+                ?: return@withContext false
+
+            val startLocal = runCatching { java.time.LocalDate.parse(beginDate.take(10)) }.getOrNull()
+                ?: return@withContext false
+            val endLocal = runCatching { java.time.LocalDate.parse(endDate.take(10)) }.getOrNull()
+                ?: return@withContext false
+
+            val intervalIds = ru.mesh.expressive.data.remote.GosuslugiIntervalHelper
+                .intervalIdsForRange(startLocal, endLocal)
+
+            val requests = buildList {
+                for (wId in intervalIds) {
+                    add(ru.mesh.expressive.data.remote.EpguDatamartRequest("student_lessons", studentId, wId))
+                    add(ru.mesh.expressive.data.remote.EpguDatamartRequest("student_marks", studentId, wId))
+                    add(ru.mesh.expressive.data.remote.EpguDatamartRequest("student_homeworks_materials", studentId, wId))
+                }
+            }
+
+            val dmResp = executeGosuslugiWithRefresh { gosuslugiApi.fetchDatamart(requests) }
+            if (!dmResp.isSuccessful) return@withContext false
+
+            val dmList = dmResp.body().orEmpty()
+            val lessons = GosuslugiMapper.extractItems(dmList, "student_lessons", ru.mesh.expressive.data.remote.EpguLessonDto::class.java)
+            val marks = GosuslugiMapper.extractItems(dmList, "student_marks", ru.mesh.expressive.data.remote.EpguMarkDto::class.java)
+            val homeworks = GosuslugiMapper.extractItems(dmList, "student_homeworks_materials", ru.mesh.expressive.data.remote.EpguHomeworkDto::class.java)
+
+            val mapped = GosuslugiMapper.mapLessons(lessons, marks, homeworks)
+            val eventMap = mapped.groupBy { it.date }
+
+            val updated = _weekSchedule.value.toMutableMap()
+            val isoFmt = java.time.format.DateTimeFormatter.ISO_LOCAL_DATE
+            var cursor = startLocal
+            while (!cursor.isAfter(endLocal)) {
+                val dStr = cursor.format(isoFmt)
+                if (!eventMap.containsKey(dStr) && !updated.containsKey(dStr)) {
+                    updated[dStr] = emptyList()
+                }
+                cursor = cursor.plusDays(1)
+            }
+            updated.putAll(eventMap)
+            _weekSchedule.value = updated
+            sessionManager.cachedWeekSchedule = updated
+            return@withContext true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     fun logout() {

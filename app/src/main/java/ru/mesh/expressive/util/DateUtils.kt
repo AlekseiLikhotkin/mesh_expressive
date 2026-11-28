@@ -191,10 +191,10 @@ object DateUtils {
         // 1. Аттестационные периоды напрямую из /subject_marks/short
         val fromSubjects = linkedMapOf<String, Pair<String, String>>()
         subjectSummaries.forEach { subj ->
-            subj.periods.forEach { p ->
-                val title = p.title.trim()
-                val start = p.startDate.substringBefore("T").trim()
-                val end = p.endDate.substringBefore("T").trim()
+            subj.periods.orEmpty().forEach { p ->
+                val title = (p.title as String?)?.trim().orEmpty()
+                val start = (p.startDate as String?)?.substringBefore("T")?.trim().orEmpty()
+                val end = (p.endDate as String?)?.substringBefore("T")?.trim().orEmpty()
                 if (title.isNotBlank() && isRecognizedPeriodTitle(title) && start.isNotBlank() && end.isNotBlank()) {
                     val existing = fromSubjects[title]
                     if (existing == null) {
@@ -224,9 +224,10 @@ object DateUtils {
         // 2. Периоды из /periods_schedules (включая полугодия и модули)
         val groups = mutableMapOf<String, MutableList<String>>()
         periodsSchedules.forEach { item ->
-            val t = item.title.trim()
-            if (isRecognizedPeriodTitle(t)) {
-                groups.getOrPut(t) { mutableListOf() }.add(item.date.substringBefore("T").trim())
+            val t = (item.title as String?)?.trim().orEmpty()
+            val d = (item.date as String?)?.substringBefore("T")?.trim().orEmpty()
+            if (isRecognizedPeriodTitle(t) && d.isNotBlank()) {
+                groups.getOrPut(t) { mutableListOf() }.add(d)
             }
         }
         if (groups.isNotEmpty()) {
@@ -246,7 +247,7 @@ object DateUtils {
         }
 
         // 3. Умный fallback по классу (10-11 классы в МЭШ обычно на полугодиях)
-        val gradeNum = Regex("^(\\d+)").find(className.trim())?.groupValues?.getOrNull(1)?.toIntOrNull()
+        val gradeNum = Regex("^(\\d+)").find((className as String?)?.trim().orEmpty())?.groupValues?.getOrNull(1)?.toIntOrNull()
         val fallbackMode = if (gradeNum != null && gradeNum >= 10) "SEMESTERS" else "QUARTERS"
         return buildFallbackPeriods(fallbackMode, startYear, today)
     }
