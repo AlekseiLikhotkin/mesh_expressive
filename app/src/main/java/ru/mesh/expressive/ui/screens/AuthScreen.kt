@@ -21,12 +21,15 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.filled.*
@@ -44,6 +47,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.launch
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import ru.mesh.expressive.data.local.RootTokenExtractor
 import ru.mesh.expressive.ui.components.M3CircularWavyLoader
 import ru.mesh.expressive.ui.theme.*
@@ -795,38 +799,151 @@ private fun RegionPickerModalSheet(
     onSelectCustom: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        RegionPickerContent(
+            selectedRegion = selectedRegion,
+            initialCustomUrl = initialCustomUrl,
+            onSelectPreset = onSelectPreset,
+            onSelectCustom = onSelectCustom
+        )
+    }
+}
+
+@Composable
+private fun RegionPickerContent(
+    selectedRegion: ru.mesh.expressive.data.remote.RegionConfig,
+    initialCustomUrl: String,
+    onSelectPreset: (Int) -> Unit,
+    onSelectCustom: (String) -> Unit,
+    initialSearchQuery: String = ""
+) {
+    var searchQuery by remember { mutableStateOf(initialSearchQuery) }
     var showCustomInput by remember {
         mutableStateOf(selectedRegion.rgn == ru.mesh.expressive.data.remote.RegionRegistry.REGION_CUSTOM)
     }
     var customUrlText by remember { mutableStateOf(initialCustomUrl) }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+    val filteredRegions = remember(searchQuery) {
+        ru.mesh.expressive.data.remote.RegionRegistry.searchRegions(searchQuery)
+    }
+    val detectedCustomUrl = remember(searchQuery) {
+        ru.mesh.expressive.data.remote.RegionRegistry.detectDomainFromQuery(searchQuery)
+    }
+    val detectedHost = remember(detectedCustomUrl) {
+        detectedCustomUrl?.toHttpUrlOrNull()?.host
+    }
+    val hasExactPresetHostMatch = remember(detectedHost, filteredRegions) {
+        detectedHost != null && filteredRegions.any {
+            it.apiHost.equals(detectedHost, ignoreCase = true) ||
+                it.portalHost.equals(detectedHost, ignoreCase = true)
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .imePadding()
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Column(
+        Text(
+            text = "Выберите регион",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold
+        )
+        Text(
+            text = "Москва (МЭШ) или региональная система ФГИС «Моя школа»",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            placeholder = { Text("Регион, код или домен", maxLines = 1) },
+            leadingIcon = {
+                Icon(Icons.Default.Search, contentDescription = null)
+            },
+            trailingIcon = {
+                if (searchQuery.isNotEmpty()) {
+                    IconButton(onClick = { searchQuery = "" }) {
+                        Icon(Icons.Default.Close, contentDescription = "Очистить поиск")
+                    }
+                }
+            },
+            singleLine = true,
+            shape = PillShape,
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+            ),
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        if (detectedCustomUrl != null && detectedHost != null && !hasExactPresetHostMatch) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(ExpressiveCardShape)
+                    .clickable { onSelectCustom(detectedCustomUrl) },
+                shape = ExpressiveCardShape,
+                color = MaterialTheme.colorScheme.tertiaryContainer
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Language,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Определён домен: $detectedHost",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+                        Text(
+                            text = "Подключить $detectedCustomUrl",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f)
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onTertiaryContainer
+                    )
+                }
+            }
+        }
+
+        LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
+                .heightIn(max = 420.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
-                text = "Выберите регион",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(bottom = 4.dp)
-            )
-            Text(
-                text = "Москва (МЭШ) или региональная система ФГИС «Моя школа»",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = 8.dp)
-            )
-
-            ru.mesh.expressive.data.remote.RegionRegistry.PRESET_REGIONS.forEach { region ->
+            items(filteredRegions, key = { it.rgn }) { region ->
                 val isSelected = selectedRegion.rgn == region.rgn && !showCustomInput
+                val hostLabel = if (region.portalHost != region.apiHost) {
+                    "${region.apiHost} • ${region.portalHost}"
+                } else {
+                    region.apiHost
+                }
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -836,9 +953,28 @@ private fun RegionPickerModalSheet(
                     color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Box(
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 36.dp, minHeight = 32.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (isSelected) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.surfaceContainerLowest
+                                )
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = region.rgn.toString(),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = region.name,
@@ -847,7 +983,7 @@ private fun RegionPickerModalSheet(
                                 color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = region.apiHost,
+                                text = hostLabel,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -863,56 +999,88 @@ private fun RegionPickerModalSheet(
                 }
             }
 
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(ExpressiveCardShape)
-                    .clickable { showCustomInput = !showCustomInput },
-                shape = ExpressiveCardShape,
-                color = if (showCustomInput) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+            if (filteredRegions.isEmpty() && detectedCustomUrl == null) {
+                item(key = "empty_search") {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = ExpressiveCardShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "Регион не найден",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Введите домен сервера ФГИС (например myschool.yanao.ru) в поиск выше или укажите его вручную ниже.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
+            item(key = "custom_domain_toggle") {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(ExpressiveCardShape)
+                        .clickable { showCustomInput = !showCustomInput },
+                    shape = ExpressiveCardShape,
+                    color = if (showCustomInput) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Другой регион (свой домен)",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (showCustomInput) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "Указать адрес регионального сервера ФГИС вручную",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (showCustomInput) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Другой регион (свой домен)",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (showCustomInput) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Указать адрес регионального сервера ФГИС вручную",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (showCustomInput) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Icon(
+                            imageVector = if (showCustomInput) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Icon(
-                        imageVector = if (showCustomInput) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
             }
 
             if (showCustomInput) {
-                Spacer(modifier = Modifier.height(4.dp))
-                OutlinedTextField(
-                    value = customUrlText,
-                    onValueChange = { customUrlText = it },
-                    label = { Text("Адрес сервера (например myschool.yanao.ru)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
-                )
-                Button(
-                    onClick = { onSelectCustom(customUrlText) },
-                    enabled = ru.mesh.expressive.data.remote.RegionRegistry.normalizeBaseUrl(customUrlText) != null,
-                    shape = PillShape,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Применить сервер")
+                item(key = "custom_domain_input") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = customUrlText,
+                            onValueChange = { customUrlText = it },
+                            label = { Text("Адрес сервера (например myschool.yanao.ru)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                        Button(
+                            onClick = { onSelectCustom(customUrlText) },
+                            enabled = ru.mesh.expressive.data.remote.RegionRegistry.normalizeBaseUrl(customUrlText) != null,
+                            shape = PillShape,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Применить сервер")
+                        }
+                    }
                 }
             }
         }
@@ -1145,6 +1313,21 @@ private fun AuthWelcomeRegionPreview() {
                 onLoginPrimaryClick = {},
                 onLoginKauthClick = {},
                 onContinueDemoClick = {}
+            )
+        }
+    }
+}
+
+@Preview(showBackground = true, widthDp = 412, heightDp = 760)
+@Composable
+private fun RegionPickerSheetPreview() {
+    MeshExpressiveTheme(darkTheme = true) {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+            RegionPickerContent(
+                selectedRegion = ru.mesh.expressive.data.remote.RegionRegistry.MOSCOW,
+                initialCustomUrl = "",
+                onSelectPreset = {},
+                onSelectCustom = {}
             )
         }
     }

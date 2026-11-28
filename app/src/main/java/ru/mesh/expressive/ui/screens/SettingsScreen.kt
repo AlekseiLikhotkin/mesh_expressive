@@ -620,7 +620,7 @@ fun SettingsScreen(
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     SettingsSectionHeader("События")
-                    ExpressiveSegmentedCard(index = 0, count = 5) {
+                    ExpressiveSegmentedCard(index = 0, count = 6) {
                         SettingsToggleRow(
                             icon = Icons.Default.AddTask,
                             title = "Новые оценки",
@@ -629,7 +629,7 @@ fun SettingsScreen(
                             onCheckedChange = { v -> viewModel.updateMarksNotifyConfig(context) { it.copy(notifyNew = v) } }
                         )
                     }
-                    ExpressiveSegmentedCard(index = 1, count = 5) {
+                    ExpressiveSegmentedCard(index = 1, count = 6) {
                         SettingsToggleRow(
                             icon = Icons.Default.EditNote,
                             title = "Исправления и изменения",
@@ -638,7 +638,7 @@ fun SettingsScreen(
                             onCheckedChange = { v -> viewModel.updateMarksNotifyConfig(context) { it.copy(notifyChanged = v) } }
                         )
                     }
-                    ExpressiveSegmentedCard(index = 2, count = 5) {
+                    ExpressiveSegmentedCard(index = 2, count = 6) {
                         SettingsToggleRow(
                             icon = Icons.Default.FiberManualRecord,
                             title = "Выставление точки",
@@ -647,7 +647,7 @@ fun SettingsScreen(
                             onCheckedChange = { v -> viewModel.updateMarksNotifyConfig(context) { it.copy(notifyPoint = v) } }
                         )
                     }
-                    ExpressiveSegmentedCard(index = 3, count = 5) {
+                    ExpressiveSegmentedCard(index = 3, count = 6) {
                         SettingsToggleRow(
                             icon = Icons.Default.Alarm,
                             title = "Истекающие точки",
@@ -656,13 +656,22 @@ fun SettingsScreen(
                             onCheckedChange = { v -> viewModel.updateMarksNotifyConfig(context) { it.copy(notifyPointExpiring = v) } }
                         )
                     }
-                    ExpressiveSegmentedCard(index = 4, count = 5) {
+                    ExpressiveSegmentedCard(index = 4, count = 6) {
                         SettingsToggleRow(
                             icon = Icons.Default.Verified,
                             title = "Итоговые оценки",
                             subtitle = "При выставлении оценки за четверть или год",
                             isChecked = notifyConfig.notifyFinal,
                             onCheckedChange = { v -> viewModel.updateMarksNotifyConfig(context) { it.copy(notifyFinal = v) } }
+                        )
+                    }
+                    ExpressiveSegmentedCard(index = 5, count = 6) {
+                        SettingsToggleRow(
+                            icon = Icons.Default.Cake,
+                            title = "Дни рождения одноклассников",
+                            subtitle = "Уведомлять в день рождения учеников класса",
+                            isChecked = notifyConfig.notifyBirthdays,
+                            onCheckedChange = { v -> viewModel.updateMarksNotifyConfig(context) { it.copy(notifyBirthdays = v) } }
                         )
                     }
                 }

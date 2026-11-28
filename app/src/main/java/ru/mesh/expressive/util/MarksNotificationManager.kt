@@ -16,9 +16,12 @@ import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import ru.mesh.expressive.MainActivity
 import ru.mesh.expressive.R
 import ru.mesh.expressive.data.local.SessionManager
@@ -247,6 +250,116 @@ object MarksNotificationManager {
                 }
             }
         } catch (_: Exception) {}
+
+        try {
+            val client = OkHttpClient.Builder()
+                .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+                .readTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+                .build()
+            pollClassmateBirthdays(context, sessionManager, client, token, profileId)
+        } catch (_: Exception) {}
+    }
+
+    private fun pollClassmateBirthdays(
+        context: Context,
+        sessionManager: SessionManager,
+        client: OkHttpClient,
+        token: String,
+        profileId: String
+    ) {
+        if (!sessionManager.marksNotifyEnabled || !sessionManager.marksNotifyBirthdays) return
+        if (!hasNotificationPermission(context) || isQuietHoursNow(sessionManager)) return
+        val classUid = sessionManager.classUid.takeIf { it.isNotBlank() } ?: return
+        val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        if (sessionManager.marksNotifyLastBirthdayDate == todayStr) return
+
+        val payload = JsonObject().apply {
+            add("filters", JsonObject().apply { addProperty("classUid", classUid) })
+            add("sorting", JsonObject().apply {
+                addProperty("orderBy", "firstName")
+                addProperty("direction", "ASC")
+            })
+        }
+        val reqBody = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+        val req = Request.Builder()
+            .url("https://school.mos.ru/api/gamification/v1/persons/search")
+            .post(reqBody)
+            .addHeader("Authorization", "Bearer $token")
+            .addHeader("Profile-id", profileId)
+            .addHeader("X-Mes-Subsystem", "familymp")
+            .addHeader("client-type", "diary-mobile")
+            .build()
+
+        val resp = client.newCall(req).execute()
+        val body = resp.body?.string().orEmpty()
+        if (!resp.isSuccessful || body.isBlank()) return
+
+        val parsed = JsonParser.parseString(body)
+        if (!parsed.isJsonArray) return
+
+        val myGamifId = sessionManager.cachedGamificationProfile?.gamificationId.orEmpty()
+        val birthdayNames = parsed.asJsonArray.mapNotNull { el ->
+            if (!el.isJsonObject) return@mapNotNull null
+            val obj = el.asJsonObject
+            if (obj.get("isBirthdayToday")?.asBoolean != true) return@mapNotNull null
+            val gamifId = obj.get("gamificationId")?.asString.orEmpty()
+            if (myGamifId.isNotEmpty() && gamifId == myGamifId) return@mapNotNull null
+            val firstName = obj.get("firstName")?.asString.orEmpty()
+            val lastName = obj.get("lastName")?.asString.orEmpty()
+            "$firstName $lastName".trim().takeIf { it.isNotBlank() }
+        }
+
+        if (birthdayNames.isNotEmpty()) {
+            notifyClassmateBirthdaysIfNeeded(context, sessionManager, birthdayNames)
+        }
+    }
+
+    fun notifyClassmateBirthdaysIfNeeded(
+        context: Context,
+        sessionManager: SessionManager,
+        birthdayNames: List<String>
+    ) {
+        if (!sessionManager.marksNotifyEnabled || !sessionManager.marksNotifyBirthdays) return
+        if (!hasNotificationPermission(context)) return
+        if (isQuietHoursNow(sessionManager)) return
+        val names = birthdayNames.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        if (names.isEmpty()) return
+
+        val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        if (sessionManager.marksNotifyLastBirthdayDate == todayStr) return
+        sessionManager.marksNotifyLastBirthdayDate = todayStr
+
+        ensureChannels(context)
+        val title = if (names.size == 1) "День рождения сегодня" else "Дни рождения сегодня (${names.size})"
+        val body = if (names.size == 1) {
+            "Сегодня день рождения у ${names.first()}"
+        } else {
+            "Сегодня день рождения у: ${names.joinToString(", ")}"
+        }
+
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra("open_tab", "CLASSMATES")
+        }
+        val pi = PendingIntent.getActivity(
+            context,
+            5900,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notif = NotificationCompat.Builder(context, CHANNEL_ALERTS)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .build()
+        try {
+            NotificationManagerCompat.from(context).notify(5900, notif)
+        } catch (_: SecurityException) {}
     }
 
     private fun isQuietHoursNow(sessionManager: SessionManager): Boolean {

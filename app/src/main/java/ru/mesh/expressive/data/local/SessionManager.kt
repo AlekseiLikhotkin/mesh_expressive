@@ -71,6 +71,42 @@ class SessionManager(context: Context) {
         get() = prefs.getString("mesh_refresh_token", null)
         set(value) = prefs.edit().putString("mesh_refresh_token", value).apply()
 
+    var epguUserId: String?
+        get() = prefs.getString("epgu_user_id", null)
+        set(value) = prefs.edit().putString("epgu_user_id", value).apply()
+
+    var epguSessionId: String?
+        get() = prefs.getString("epgu_session_id", null)
+        set(value) = prefs.edit().putString("epgu_session_id", value).apply()
+
+    var epguAccessToken: String?
+        get() = prefs.getString("epgu_access_token", null)
+        set(value) = prefs.edit().putString("epgu_access_token", value).apply()
+
+    var epguRefreshToken: String?
+        get() = prefs.getString("epgu_refresh_token", null)
+        set(value) = prefs.edit().putString("epgu_refresh_token", value).apply()
+
+    var epguEntToken: String?
+        get() = prefs.getString("epgu_ent_token", null)
+        set(value) = prefs.edit().putString("epgu_ent_token", value).apply()
+
+    var epguDeviceId: String?
+        get() = prefs.getString("epgu_device_id", null)
+        set(value) = prefs.edit().putString("epgu_device_id", value).apply()
+
+    var epguStudentId: String?
+        get() = prefs.getString("epgu_student_id", null)
+        set(value) = prefs.edit().putString("epgu_student_id", value).apply()
+
+    var epguTimeMarker: String?
+        get() = prefs.getString("epgu_time_marker", null)
+        set(value) = prefs.edit().putString("epgu_time_marker", value).apply()
+
+    var epguClientSecret: String?
+        get() = prefs.getString("epgu_client_secret", null)
+        set(value) = prefs.edit().putString("epgu_client_secret", value).apply()
+
     var personId: Long
         get() = prefs.getLong("person_id", 0L)
         set(value) = prefs.edit().putLong("person_id", value).apply()
@@ -92,7 +128,11 @@ class SessionManager(context: Context) {
         set(value) = prefs.edit().putLong("class_unit_id", value).apply()
 
     val isLoggedIn: Boolean
-        get() = !authToken.isNullOrBlank()
+        get() = if (getActiveRegion().isGosuslugiProvider) {
+            !epguSessionId.isNullOrBlank() && !epguAccessToken.isNullOrBlank()
+        } else {
+            !authToken.isNullOrBlank()
+        }
 
     var infiniteStarsOverride: Boolean
         get() = prefs.getBoolean("infinite_stars_override", false)
@@ -391,6 +431,10 @@ class SessionManager(context: Context) {
         get() = prefs.getBoolean("marks_notify_final", true)
         set(value) = prefs.edit().putBoolean("marks_notify_final", value).apply()
 
+    var marksNotifyBirthdays: Boolean
+        get() = prefs.getBoolean("marks_notify_birthdays", true)
+        set(value) = prefs.edit().putBoolean("marks_notify_birthdays", value).apply()
+
     var marksNotifyValues: Set<Int>
         get() {
             val raw = prefs.getString("marks_notify_values", "2,3,4,5") ?: "2,3,4,5"
@@ -431,6 +475,10 @@ class SessionManager(context: Context) {
         get() = prefs.getString("marks_notify_last_expiring_date", null)
         set(value) = prefs.edit().putString("marks_notify_last_expiring_date", value).apply()
 
+    var marksNotifyLastBirthdayDate: String?
+        get() = prefs.getString("marks_notify_last_birthday_date", null)
+        set(value) = prefs.edit().putString("marks_notify_last_birthday_date", value).apply()
+
     fun logout() {
         prefs.edit()
             .remove("auth_token")
@@ -444,6 +492,15 @@ class SessionManager(context: Context) {
             .remove("mesh_refresh_token")
             .remove("oauth_code_verifier")
             .remove("oauth_state")
+            .remove("epgu_user_id")
+            .remove("epgu_session_id")
+            .remove("epgu_access_token")
+            .remove("epgu_refresh_token")
+            .remove("epgu_ent_token")
+            .remove("epgu_device_id")
+            .remove("epgu_student_id")
+            .remove("epgu_time_marker")
+            .remove("epgu_client_secret")
             .apply()
         clearCache()
     }
