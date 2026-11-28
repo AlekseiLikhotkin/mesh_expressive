@@ -281,8 +281,11 @@ object MarksNotificationManager {
             })
         }
         val reqBody = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+        val searchUrl = ru.mesh.expressive.data.remote.RegionRegistry.rewriteUrl(
+            "https://school.mos.ru/api/gamification/v1/persons/search"
+        )
         val req = Request.Builder()
-            .url("https://school.mos.ru/api/gamification/v1/persons/search")
+            .url(searchUrl)
             .post(reqBody)
             .addHeader("Authorization", "Bearer $token")
             .addHeader("Profile-id", profileId)

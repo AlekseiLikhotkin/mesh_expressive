@@ -77,7 +77,7 @@ class MainActivity : ComponentActivity() {
 
     private fun handleDeepLink(intent: android.content.Intent?) {
         val uri = intent?.data ?: return
-        if (uri.scheme == "dnevnik-mes" || uri.scheme == "gosuslugi-school") {
+        if (uri.scheme == "dnevnik-mes" || uri.scheme == "diary-po" || uri.scheme == "gosuslugi-school") {
             intent.data = null
             viewModelRef?.handleAuthDeepLink(uri)
         }

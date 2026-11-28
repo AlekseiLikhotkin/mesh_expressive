@@ -27,6 +27,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -838,7 +839,16 @@ private fun RegionPickerModalSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        windowInsets = WindowInsets(0, 0, 0, 0),
+        shape = ExpressiveBottomSheetShape,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        dragHandle = {
+            BottomSheetDefaults.DragHandle(
+                width = 32.dp,
+                height = 4.dp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+            )
+        }
     ) {
         RegionPickerContent(
             selectedRegion = selectedRegion,
@@ -969,21 +979,22 @@ private fun RegionPickerContent(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 420.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            items(filteredRegions, key = { it.rgn }) { region ->
+            itemsIndexed(filteredRegions, key = { _, it -> it.rgn }) { idx, region ->
                 val isSelected = selectedRegion.rgn == region.rgn && !showCustomInput
                 val hostLabel = if (region.portalHost != region.apiHost) {
                     "${region.apiHost} • ${region.portalHost}"
                 } else {
                     region.apiHost
                 }
+                val segShape = expressiveSheetSegmentShape(idx, filteredRegions.size)
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(ExpressiveCardShape)
+                        .clip(segShape)
                         .clickable { onSelectPreset(region.rgn) },
-                    shape = ExpressiveCardShape,
+                    shape = segShape,
                     color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
                 ) {
                     Row(
@@ -1226,11 +1237,13 @@ private fun InAppAuthWebView(
                                 ): Boolean {
                                     val reqUri = request?.url ?: return false
                                     val host = reqUri.host.orEmpty()
-                                    if (host == "login.mos.ru" || host.endsWith(".login.mos.ru")) {
+                                    if (!ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.isCollege &&
+                                        (host == "login.mos.ru" || host.endsWith(".login.mos.ru"))
+                                    ) {
                                         onOpenExternalBrowser()
                                         return true
                                     }
-                                    if (reqUri.scheme == "dnevnik-mes" || reqUri.scheme == "gosuslugi-school") {
+                                    if (reqUri.scheme == "dnevnik-mes" || reqUri.scheme == "diary-po" || reqUri.scheme == "gosuslugi-school") {
                                         onDeepLinkCaptured(reqUri)
                                         return true
                                     }

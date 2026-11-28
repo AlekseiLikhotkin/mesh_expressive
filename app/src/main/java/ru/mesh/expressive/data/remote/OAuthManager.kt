@@ -51,19 +51,28 @@ class OAuthManager(
 
     companion object {
         const val REDIRECT_URI = "dnevnik-mes://oauth2redirect"
+        const val REDIRECT_URI_PO = "diary-po://oauth2redirect"
         const val REGION_REDIRECT_URI = "dnevnik-mes://authRegionRedirect"
+        const val REGION_OAUTH_REDIRECT_URI = "dnevnik-mes://oauth2redirect-region"
         const val AUTH_ENDPOINT = "https://login.mos.ru/sps/oauth/ae"
         const val TOKEN_ENDPOINT = "https://login.mos.ru/sps/oauth/te"
         const val REGISTER_ENDPOINT = "https://login.mos.ru/sps/oauth/register"
         const val MESH_AUTH_ENDPOINT = "https://school.mos.ru/v3/auth/sudir/auth"
         const val MESH_REFRESH_ENDPOINT = "https://school.mos.ru/v3/token/refresh"
         const val SCOPES = "birthday+contacts+openid+profile+snils+blitz_change_password+blitz_user_rights+blitz_qr_auth"
+        const val SCOPES_PO = "birthday+contacts+openid+profile+snils+blitz_qr_auth"
 
         private const val INITIAL_ACCESS_TOKEN =
             "ZPw1bweVJlJAGrRzXRTjPpToF53DOWCr2c5hGSUJQZvuE9MtLEOuQXGSFAAmiT5NlAYyzTwUaWbsaXLg7s0Pvg"
 
         private const val SOFTWARE_STATEMENT =
             "eyJraWQiOiJkZWZhdWx0IiwidHlwIjoiSldUIiwiYmxpdHo6a2luZCI6IlNPRlRfU1RNIiwiYWxnIjoiUlMyNTYifQ.eyJncmFudF90eXBlcyI6WyJhdXRob3JpemF0aW9uX2NvZGUiLCJjbGllbnRfY3JlZGVudGlhbHMiLCJyZWZyZXNoX3Rva2VuIiwidXJuOmlldGY6cGFyYW1zOm9hdXRoOmdyYW50LXR5cGU6dG9rZW4tZXhjaGFuZ2UiXSwic2NvcGUiOiJiaXJ0aGRheSBibGl0el9jaGFuZ2VfcGFzc3dvcmQgYmxpdHpfcXJfYXV0aCBibGl0el91c2VyX3JpZ2h0cyBjb250YWN0cyBvcGVuaWQgcHJvZmlsZSBzbmlscyIsImp0aSI6ImZmZjkwZWQ1LTZiZGQtNDU3OC1hYTMyLTc3YzQ0NTIwY2YzNSIsInNvZnR3YXJlX2lkIjoiZG5ldm5pay1tZXMiLCJzb2Z0d2FyZV92ZXJzaW9uIjoiMyIsInJlc3BvbnNlX3R5cGVzIjpbImNvZGUiXSwiaWF0IjoxNzg1OTI1NTMwLCJpc3MiOiJodHRwczovL2xvZ2luLm1vcy5ydSIsInJlZGlyZWN0X3VyaXMiOlsiZG5ldm5pay1tZXM6LyJdLCJhdWQiOlsiZG5ldm5pay1tZXMiXX0.MdwxLwmvFsGHAYYrq7EVR-uiMy7w3-cVc4UXCi2dU1uQjSFucgvVju4hl_EXlFHKbj6WHn_RRIM9RTku2h7FXhr0SmEv1Dm47oDb3CPhtcipSjPdQ0xKLU1dymM_HTsAYHGtlwIFdUmsPnFE2BOHjQ6HOr6lzLJ0mk7WxRkZDqkYehxhhT2ZV3b9SplggJBP92UId6X1Ad2QpRLATiPEKqViRbd1coEpdD907jYOE0lMwJ8f2S5C2mAsUKdTZrqHR7rnPvm5LTlIN0yBd3d92jkUYmgHBSMwki8YQb7gb736iZv1XZf6eN2CQP1jNDsuQeggUaMx_jws1D7t1qRSJg"
+
+        private const val INITIAL_ACCESS_TOKEN_PO =
+            "0WiYJIAXFbFC7_Gf0FQKbP76zcSXiYEn1gZxwyymXUOYiQsk8E3BIlOf2f6tFKtcuh20MZ3Frh6Ik_E7IRNsGA"
+
+        private const val SOFTWARE_STATEMENT_PO =
+            "eyJ0eXAiOiJKV1QiLCJibGl0ejpraW5kIjoiU09GVF9TVE0iLCJhbGciOiJSUzI1NiJ9.eyJncmFudF90eXBlcyI6WyJhdXRob3JpemF0aW9uX2NvZGUiLCJjbGllbnRfY3JlZGVudGlhbHMiLCJyZWZyZXNoX3Rva2VuIl0sInNjb3BlIjoiYmlydGhkYXkgYmxpdHpfcXJfYXV0aCBjb250YWN0cyBvcGVuaWQgcHJvZmlsZSBzbmlscyIsImp0aSI6ImFhYTI1ZWU5LTM5YjAtNGExOC1hNGZjLTBlMjU4MjVhZGIwZCIsInNvZnR3YXJlX2lkIjoiZGlhcnktcG8iLCJzb2Z0d2FyZV92ZXJzaW9uIjoiMSIsInJlc3BvbnNlX3R5cGVzIjpbImNvZGUiXSwiaWF0IjoxNzIxMTI4MzU2LCJpc3MiOiJodHRwczovL2xvZ2luLm1vcy5ydSIsInJlZGlyZWN0X3VyaXMiOlsiZGlhcnktcG86LyJdLCJhdWQiOlsiZGlhcnktcG8iXX0.MjSC_9InwsAHJxPTELJyeAtgV0J_iC7JVGlYjjm-6DLokZRokyXR5hq1Bxf_e5RjeePbnYrxXpiqKZoPy0_-u-eolhUndJFakpoUy-rqE6QCia05Z5RLepvpiO2TGkNy8thUtbA0mf_IbFwIdjELbZLWEe5ipjT43TQOlI9Fh4zKBAQKxEP79pFy0Ljzqm67i17bO5QIUPw7aIE5n6D0ZoEHBMxa-nzYpuOE7eS0-rvlQvQ4vhHtSKvFBORW1XsPGCSupjcsKQtz0wMaIY-39ojK_NyqTN6lJs7F3TMQRZJGgTUGlzA9Az2opfsiifwIbS-luO-NEt83UPhwNE1Y1g"
     }
 
     private data class RegisterRequest(
@@ -112,24 +121,25 @@ class OAuthManager(
         }
     }
 
-    suspend fun getOrRegisterClient(): Pair<String, String> = withContext(Dispatchers.IO) {
+    suspend fun getOrRegisterClient(isCollege: Boolean = sessionManager.getActiveRegion().isCollege): Pair<String, String> = withContext(Dispatchers.IO) {
         registerMutex.withLock {
-            val existingClientId = sessionManager.oauthClientId
-            val existingClientSecret = sessionManager.oauthClientSecret
+            val existingClientId = if (isCollege) sessionManager.oauthClientIdPo else sessionManager.oauthClientId
+            val existingClientSecret = if (isCollege) sessionManager.oauthClientSecretPo else sessionManager.oauthClientSecret
             if (!existingClientId.isNullOrBlank() && !existingClientSecret.isNullOrBlank()) {
                 return@withLock Pair(existingClientId, existingClientSecret)
             }
 
             val regBody = RegisterRequest(
-                softwareId = "dnevnik-mes",
+                softwareId = if (isCollege) "diary-po" else "dnevnik-mes",
                 deviceType = "mobile",
-                softwareStatement = SOFTWARE_STATEMENT
+                softwareStatement = if (isCollege) SOFTWARE_STATEMENT_PO else SOFTWARE_STATEMENT
             )
+            val initToken = if (isCollege) INITIAL_ACCESS_TOKEN_PO else INITIAL_ACCESS_TOKEN
             val jsonBody = gson.toJson(regBody).toRequestBody("application/json".toMediaType())
             val request = Request.Builder()
                 .url(REGISTER_ENDPOINT)
                 .post(jsonBody)
-                .addHeader("Authorization", "Bearer $INITIAL_ACCESS_TOKEN")
+                .addHeader("Authorization", "Bearer $initToken")
                 .addHeader("Content-Type", "application/json")
                 .build()
 
@@ -142,8 +152,13 @@ class OAuthManager(
                     throw IllegalStateException("Пустой ответ от сервера регистрации")
                 }
                 val parsed = gson.fromJson(respBody, RegisterResponse::class.java)
-                sessionManager.oauthClientId = parsed.clientId
-                sessionManager.oauthClientSecret = parsed.clientSecret
+                if (isCollege) {
+                    sessionManager.oauthClientIdPo = parsed.clientId
+                    sessionManager.oauthClientSecretPo = parsed.clientSecret
+                } else {
+                    sessionManager.oauthClientId = parsed.clientId
+                    sessionManager.oauthClientSecret = parsed.clientSecret
+                }
 
                 Pair(parsed.clientId, parsed.clientSecret)
             }
@@ -157,16 +172,21 @@ class OAuthManager(
             sessionManager.oauthState = state
 
             val authUrl = if (region.usesMosRuOAuth) {
-                val (clientId, _) = getOrRegisterClient()
+                val isCollege = region.isCollege
+                val (clientId, _) = getOrRegisterClient(isCollege)
                 val codeVerifier = generateCodeVerifier()
                 val codeChallenge = generateCodeChallenge(codeVerifier)
                 sessionManager.oauthCodeVerifier = codeVerifier
 
+                val scope = if (isCollege) "birthday contacts openid profile snils blitz_qr_auth"
+                else "birthday contacts openid profile snils blitz_change_password blitz_user_rights blitz_qr_auth"
+                val redirectUri = if (isCollege) REDIRECT_URI_PO else REDIRECT_URI
+
                 Uri.parse(AUTH_ENDPOINT).buildUpon()
                     .appendQueryParameter("client_id", clientId)
                     .appendQueryParameter("response_type", "code")
-                    .appendQueryParameter("scope", "birthday contacts openid profile snils blitz_change_password blitz_user_rights blitz_qr_auth")
-                    .appendQueryParameter("redirect_uri", REDIRECT_URI)
+                    .appendQueryParameter("scope", scope)
+                    .appendQueryParameter("redirect_uri", redirectUri)
                     .appendQueryParameter("state", state)
                     .appendQueryParameter("code_challenge", codeChallenge)
                     .appendQueryParameter("code_challenge_method", "S256")
@@ -220,7 +240,9 @@ class OAuthManager(
             }
 
             val region = sessionManager.getActiveRegion()
-            val isRegionalRedirect = uri.host == "authRegionRedirect" || !region.usesMosRuOAuth
+            val isRegionalRedirect = uri.host == "authRegionRedirect" ||
+                uri.host == "oauth2redirect-region" ||
+                !region.usesMosRuOAuth
 
             if (isRegionalRedirect) {
                 val effectiveState = state ?: savedState ?: ""
@@ -260,14 +282,16 @@ class OAuthManager(
             val codeVerifier = sessionManager.oauthCodeVerifier
                 ?: return@withContext Result.failure(IllegalStateException("Параметр code_verifier отсутствует в сессии"))
 
-            val (clientId, clientSecret) = getOrRegisterClient()
+            val isCollege = region.isCollege
+            val (clientId, clientSecret) = getOrRegisterClient(isCollege)
+            val effectiveRedirectUri = if (isCollege || uri.scheme == "diary-po") REDIRECT_URI_PO else REDIRECT_URI
 
             // 1. Обмен кода авторизации на токен mos.ru
             val basicCredentials = Base64.encodeToString("$clientId:$clientSecret".toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
             val tokenRequestBody = FormBody.Builder()
                 .add("grant_type", "authorization_code")
                 .add("code", code)
-                .add("redirect_uri", REDIRECT_URI)
+                .add("redirect_uri", effectiveRedirectUri)
                 .add("code_verifier", codeVerifier)
                 .build()
 
@@ -365,7 +389,8 @@ class OAuthManager(
                 // Попытка 2: Рефреш токена mos.ru через refresh_token
                 val mosRefresh = sessionManager.mosRefreshToken
                 if (!mosRefresh.isNullOrBlank()) {
-                    val (clientId, clientSecret) = getOrRegisterClient()
+                    val isCollege = region.isCollege
+                    val (clientId, clientSecret) = getOrRegisterClient(isCollege)
                     val basicCredentials = Base64.encodeToString("$clientId:$clientSecret".toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
                     val tokenRequestBody = FormBody.Builder()
                         .add("grant_type", "refresh_token")
@@ -416,8 +441,13 @@ class OAuthManager(
                             // Сбрасываем невалидный mosRefreshToken, чтобы не провоцировать антифрод СУДИР повторными вызовами
                             sessionManager.mosRefreshToken = null
                             if (mosTokenJson.contains("invalid_client", ignoreCase = true)) {
-                                sessionManager.oauthClientId = null
-                                sessionManager.oauthClientSecret = null
+                                if (isCollege) {
+                                    sessionManager.oauthClientIdPo = null
+                                    sessionManager.oauthClientSecretPo = null
+                                } else {
+                                    sessionManager.oauthClientId = null
+                                    sessionManager.oauthClientSecret = null
+                                }
                             }
                         }
                     }

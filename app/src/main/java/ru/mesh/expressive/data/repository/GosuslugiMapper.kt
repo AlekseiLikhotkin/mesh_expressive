@@ -1,25 +1,38 @@
 package ru.mesh.expressive.data.repository
 
 import com.google.gson.Gson
+import ru.mesh.expressive.data.model.AttendanceDayRecord
+import ru.mesh.expressive.data.model.AttendanceSummary
 import ru.mesh.expressive.data.model.AttendanceType
 import ru.mesh.expressive.data.model.HomeworkAttachmentItem
 import ru.mesh.expressive.data.model.HomeworkItem
 import ru.mesh.expressive.data.model.LessonMaterialItem
 import ru.mesh.expressive.data.model.LessonScheduleItem
 import ru.mesh.expressive.data.model.MarkItem
+import ru.mesh.expressive.data.model.MissedLessonItem
 import ru.mesh.expressive.data.model.PeriodScheduleItemDTO
+import ru.mesh.expressive.data.model.PortfolioAchievementItem
 import ru.mesh.expressive.data.model.StudentProfile
 import ru.mesh.expressive.data.model.StudyPeriodOption
 import ru.mesh.expressive.data.model.SubjectPeriodInfo
 import ru.mesh.expressive.data.model.SubjectSummary
 import ru.mesh.expressive.data.remote.EpguClassDto
+import ru.mesh.expressive.data.remote.EpguCollegeHomeworkDto
+import ru.mesh.expressive.data.remote.EpguCollegeLessonDto
+import ru.mesh.expressive.data.remote.EpguCollegeMarkDto
 import ru.mesh.expressive.data.remote.EpguDatamartResponse
+import ru.mesh.expressive.data.remote.EpguGtoDto
 import ru.mesh.expressive.data.remote.EpguHomeworkDto
 import ru.mesh.expressive.data.remote.EpguLessonDto
 import ru.mesh.expressive.data.remote.EpguMarkDto
+import ru.mesh.expressive.data.remote.EpguOlympiadDto
 import ru.mesh.expressive.data.remote.EpguPeriodMarkDto
+import ru.mesh.expressive.data.remote.EpguStatSubjectDto
 import ru.mesh.expressive.data.remote.EpguStudentInfoDto
+import ru.mesh.expressive.data.remote.EpguTeachingStaffDto
+import ru.mesh.expressive.data.remote.EpguVolunteerDto
 import ru.mesh.expressive.data.remote.EpguYearMarkDto
+import ru.mesh.expressive.data.remote.RegionRegistry
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
@@ -35,13 +48,24 @@ object GosuslugiMapper {
         val result = mutableListOf<T>()
         for (resp in responses) {
             if (resp.objType != objType) continue
+            if (resp.dataStatus.equals("error", ignoreCase = true)) {
+                ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                    "EPGU_MAP",
+                    "datamart error status for obj_type=$objType, interval=${resp.intervalId}"
+                )
+                continue
+            }
             val items = resp.data ?: continue
             for (jsonObj in items) {
                 val action = jsonObj.get("obj_action")?.takeIf { !it.isJsonNull }?.asString
                 if (action == "delete") continue
                 try {
                     result.add(gson.fromJson(jsonObj, clazz))
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                        "EPGU_MAP",
+                        "Failed to parse $objType: ${e.javaClass.simpleName}: ${e.message}"
+                    )
                 }
             }
         }
@@ -51,12 +75,25 @@ object GosuslugiMapper {
     fun mapStudentProfile(
         student: EpguStudentInfoDto,
         classes: List<EpguClassDto> = emptyList(),
-        gpa: Double = 0.0
+        gpa: Double = 0.0,
+        avatarUrl: String? = null,
+        isCollege: Boolean = false
     ): StudentProfile {
         val activeClass = classes.maxByOrNull { it.academYear ?: 0 }
         val classNum = activeClass?.classNum ?: 0
         val classLetter = activeClass?.classLetter?.trim().orEmpty()
-        val className = if (classNum > 0) "$classNum$classLetter" else ""
+        val className = when {
+            classNum > 0 -> "$classNum$classLetter"
+            isCollege -> "СПО"
+            else -> ""
+        }
+        val regionTitle = RegionRegistry.currentRegion.shortName.takeIf { it.isNotBlank() }
+        val schoolTitle = when {
+            isCollege && regionTitle != null -> "Госуслуги СПО • $regionTitle"
+            regionTitle != null && RegionRegistry.currentRegion.rgn != RegionRegistry.REGION_GOSUSLUGI_RF ->
+                "Моя школа • $regionTitle"
+            else -> "Госуслуги Моя школа"
+        }
 
         return StudentProfile(
             id = student.studentId,
@@ -70,9 +107,204 @@ object GosuslugiMapper {
             lastName = student.lastName.orEmpty(),
             middleName = student.middleName.orEmpty(),
             className = className,
-            schoolName = "Госуслуги Моя школа",
-            gpa = gpa
+            schoolName = schoolTitle,
+            gpa = gpa,
+            avatarUrl = avatarUrl
         )
+    }
+
+    fun convertCollegeLessons(items: List<EpguCollegeLessonDto>): List<EpguLessonDto> =
+        items.map { c ->
+            val roomLabel = listOfNotNull(
+                c.room?.takeIf { it.isNotBlank() },
+                c.campusName?.takeIf { it.isNotBlank() }
+            ).joinToString(" • ").ifBlank { null }
+            val skipType = when {
+                c.skipLesson != true && c.skippingId.isNullOrBlank() -> null
+                c.skipRespectful == true -> 2
+                else -> 3
+            }
+            EpguLessonDto(
+                lessonId = c.lessonId,
+                subjectName = c.subjectName,
+                room = roomLabel,
+                startDatetime = c.startDatetime,
+                endDatetime = c.endDatetime,
+                isDistant = c.isDistant,
+                link = c.link,
+                firstName = c.firstName,
+                lastName = c.lastName,
+                patronymic = c.patronymic,
+                lessonType = c.lessonType,
+                skippingId = c.skippingId ?: if (c.skipLesson == true) "college_skip" else null,
+                skipDate = c.skipDate,
+                typeValue = skipType,
+                createDatetime = c.createDatetime,
+                active = c.active
+            )
+        }
+
+    fun convertCollegeHomeworks(items: List<EpguCollegeHomeworkDto>): List<EpguHomeworkDto> =
+        items.map { c ->
+            EpguHomeworkDto(
+                homeworksId = c.homeworksId,
+                subjectId = c.subjectId,
+                subjectName = c.subjectName,
+                description = c.description,
+                planReadyDate = c.planReadyDate,
+                issueLessonId = c.issueLessonId,
+                readyLessonId = c.readyLessonId,
+                createDatetime = c.createDatetime,
+                materials = c.materials
+            )
+        }
+
+    fun convertCollegeMarks(items: List<EpguCollegeMarkDto>): List<EpguMarkDto> =
+        items.map { c ->
+            EpguMarkDto(
+                marksId = c.marksId,
+                studentId = c.studentId,
+                periodId = c.periodId,
+                lessonId = c.lessonId,
+                subjectName = c.subjectName,
+                markDate = c.markDate,
+                correctionMaybe = c.correctionMaybe,
+                correctionDate = c.correctionDate,
+                workKind = c.workKind ?: c.practicType,
+                workName = c.workName,
+                markValue1 = c.markValue1,
+                workTypeValue = c.workTypeValue,
+                createDatetime = c.createDatetime
+            )
+        }
+
+    fun mapAttendance(lessons: List<EpguLessonDto>): AttendanceSummary {
+        val activeLessons = lessons.filter { it.active != false }
+        val grouped = activeLessons
+            .filter { !it.skippingId.isNullOrBlank() }
+            .groupBy { extractDate(it.skipDate ?: it.startDatetime) }
+            .filterKeys { it.isNotBlank() }
+        val dayRecords = grouped.entries.sortedByDescending { it.key }.map { (date, skipped) ->
+            val missedLessons = skipped.mapIndexed { idx, dto ->
+                val reason = when (dto.typeValue) {
+                    1 -> "Болезнь"
+                    2 -> "Уважительная причина"
+                    3 -> "Неуважительная причина"
+                    4 -> "Опоздание"
+                    else -> "Пропуск"
+                }
+                MissedLessonItem(
+                    lessonNumber = idx + 1,
+                    subjectName = dto.subjectName.orEmpty().ifBlank { "Урок" },
+                    timeStr = "${extractTime(dto.startDatetime)}—${extractTime(dto.endDatetime)}".trim('—'),
+                    theme = dto.theme.orEmpty(),
+                    reason = reason,
+                    description = "",
+                    isExcused = dto.typeValue == 1 || dto.typeValue == 2
+                )
+            }
+            val excused = missedLessons.all { it.isExcused }
+            val hasIllness = skipped.any { it.typeValue == 1 }
+            AttendanceDayRecord(
+                rawDate = date,
+                dateFormatted = date,
+                missedLessons = missedLessons,
+                hasIllness = hasIllness,
+                isExcused = excused,
+                summary = if (excused) "Уважительный пропуск" else "Пропуск"
+            )
+        }
+        val totalSkipped = dayRecords.sumOf { it.missedLessons.size }
+        val totalLessons = activeLessons.size
+        val attendedLessons = (totalLessons - totalSkipped).coerceAtLeast(0)
+        val pct = if (totalLessons > 0) (attendedLessons.toDouble() / totalLessons) * 100.0 else 100.0
+        return AttendanceSummary(
+            totalLessons = totalLessons,
+            attendedLessons = attendedLessons,
+            excusedAbsences = dayRecords.count { it.isExcused },
+            unexcusedAbsences = dayRecords.count { !it.isExcused },
+            percentage = pct,
+            totalAbsenceLessons = totalSkipped,
+            illnessAbsences = dayRecords.count { it.hasIllness },
+            days = dayRecords
+        )
+    }
+
+    fun mapDspAchievements(
+        gtoList: List<EpguGtoDto>,
+        volunteerList: List<EpguVolunteerDto>,
+        olympiadsList: List<EpguOlympiadDto>
+    ): List<PortfolioAchievementItem> {
+        val items = mutableListOf<PortfolioAchievementItem>()
+        var nextId = 1L
+
+        gtoList.flatMap { it.events.orEmpty() }.forEach { ev ->
+            val title = ev.gtoType?.takeIf { it.isNotBlank() } ?: "ГТО"
+            items.add(
+                PortfolioAchievementItem(
+                    id = nextId++,
+                    title = title,
+                    category = "Спорт (ГТО)",
+                    level = ev.gtoAgeLevel.orEmpty().ifBlank { "Всероссийский" },
+                    type = "Знак ГТО",
+                    date = ev.gtoPassYear?.let { "$it-01-01" }.orEmpty(),
+                    organization = ev.gtoPassOrganization.orEmpty(),
+                    resultText = ev.gtoLicense.orEmpty(),
+                    isVerified = true
+                )
+            )
+        }
+
+        volunteerList.flatMap { it.events.orEmpty() }.forEach { ev ->
+            val hours = ev.verifiedHours ?: ev.workedHours
+            items.add(
+                PortfolioAchievementItem(
+                    id = nextId++,
+                    title = ev.eventName.orEmpty().ifBlank { "Волонтёрство" },
+                    category = "Волонтёрство",
+                    type = ev.eventType.orEmpty().ifBlank { "Мероприятие" },
+                    date = extractDate(ev.dateStart),
+                    endDate = extractDate(ev.dateEnd),
+                    resultText = hours?.let { "${it.toInt()} ч." }.orEmpty(),
+                    isVerified = (ev.verifiedHours ?: 0.0) > 0.0
+                )
+            )
+        }
+
+        olympiadsList.flatMap { it.events.orEmpty() }.forEach { ev ->
+            items.add(
+                PortfolioAchievementItem(
+                    id = nextId++,
+                    title = ev.eventName.orEmpty().ifBlank { "Олимпиада" },
+                    category = "Олимпиады",
+                    level = ev.eventLevel.orEmpty().ifBlank { "Региональный" },
+                    type = ev.eventType.orEmpty().ifBlank { "Олимпиада" },
+                    date = ev.studyYear.orEmpty(),
+                    resultText = ev.eventAchievement.orEmpty(),
+                    subjects = listOfNotNull(ev.eventSubject?.takeIf { it.isNotBlank() }),
+                    isVerified = true,
+                    isOlympiad = true
+                )
+            )
+        }
+
+        return items
+    }
+
+    fun buildTeacherMapFromStaff(staffList: List<EpguTeachingStaffDto>): Map<String, String> {
+        val result = mutableMapOf<String, String>()
+        staffList.flatMap { it.teachingStaff.orEmpty() }.forEach { t ->
+            val subject = t.name?.trim().orEmpty()
+            val fio = listOfNotNull(
+                t.lastName?.trim()?.takeIf { it.isNotEmpty() },
+                t.firstName?.trim()?.takeIf { it.isNotEmpty() },
+                t.patronymic?.trim()?.takeIf { it.isNotEmpty() }
+            ).joinToString(" ")
+            if (subject.isNotBlank() && fio.isNotBlank()) {
+                result.putIfAbsent(subject, fio)
+            }
+        }
+        return result
     }
 
     fun mapLessons(
@@ -216,9 +448,9 @@ object GosuslugiMapper {
         }
     }
 
-    fun mapMarks(marks: List<EpguMarkDto>): List<MarkItem> {
+    fun mapMarks(marks: List<EpguMarkDto>, targetStudentId: String? = null): List<MarkItem> {
         return marks.mapNotNull { dto ->
-            val parsed = parseMarkValue(dto)
+            val parsed = parseMarkValue(dto, targetStudentId)
             if (parsed.rawValue.isBlank()) return@mapNotNull null
 
             val numeric = parsed.numericValue ?: 0
@@ -246,9 +478,12 @@ object GosuslugiMapper {
         marks: List<EpguMarkDto>,
         periodMarks: List<EpguPeriodMarkDto> = emptyList(),
         yearMarks: List<EpguYearMarkDto> = emptyList(),
-        lessons: List<EpguLessonDto> = emptyList()
+        lessons: List<EpguLessonDto> = emptyList(),
+        staffTeachers: Map<String, String> = emptyMap(),
+        statSubjects: List<EpguStatSubjectDto> = emptyList(),
+        targetStudentId: String? = null
     ): List<SubjectSummary> {
-        val mappedMarks = mapMarks(marks)
+        val mappedMarks = mapMarks(marks, targetStudentId)
         val marksBySubject = mappedMarks.groupBy { it.subject }
 
         val periodItemsBySubject = periodMarks
@@ -259,6 +494,14 @@ object GosuslugiMapper {
         val yearBySubject = yearMarks
             .filter { !it.subjectName.isNullOrBlank() }
             .associateBy { it.subjectName!! }
+
+        val statBySubject = statSubjects
+            .flatMap { it.student.orEmpty() }
+            .filter { !it.subjectName.isNullOrBlank() }
+            .groupBy { it.subjectName!! }
+            .mapValues { (_, list) ->
+                list.mapNotNull { it.fivepointTotal ?: it.total }.lastOrNull { it > 0.0 } ?: 0.0
+            }
 
         val teacherBySubject = lessons
             .filter { !it.subjectName.isNullOrBlank() && (!it.lastName.isNullOrBlank() || !it.firstName.isNullOrBlank()) }
@@ -271,7 +514,7 @@ object GosuslugiMapper {
                 dto.subjectName!! to name
             }
 
-        val allSubjects = (marksBySubject.keys + periodItemsBySubject.keys + yearBySubject.keys)
+        val allSubjects = (marksBySubject.keys + periodItemsBySubject.keys + yearBySubject.keys + statBySubject.keys)
             .filter { it.isNotBlank() }
             .sorted()
 
@@ -281,11 +524,12 @@ object GosuslugiMapper {
             val subjYear = yearBySubject[subject]
 
             val validForAvg = subjMarks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 2..5 }
-            val avg = if (validForAvg.isNotEmpty()) {
+            val computedAvg = if (validForAvg.isNotEmpty()) {
                 val totalW = validForAvg.sumOf { it.weight }
                 if (totalW > 0.0) validForAvg.sumOf { it.effectiveValue * it.weight } / totalW
                 else validForAvg.map { it.effectiveValue }.average()
             } else 0.0
+            val avg = if (computedAvg > 0.0) computedAvg else (statBySubject[subject] ?: 0.0)
 
             val periods = subjPeriodItems.sortedBy { it.periodNum ?: 0 }.map { p ->
                 val start = extractDate(p.periodStartDate)
@@ -326,7 +570,7 @@ object GosuslugiMapper {
                 finalMark = finalMark,
                 marks = subjMarks,
                 periods = periods,
-                teacher = teacherBySubject[subject] ?: "Учитель предмета"
+                teacher = teacherBySubject[subject] ?: staffTeachers[subject] ?: "Учитель предмета"
             )
         }
     }
@@ -391,9 +635,13 @@ object GosuslugiMapper {
         val isPoint: Boolean
     )
 
-    private fun parseMarkValue(dto: EpguMarkDto?): ParsedMark {
+    private fun parseMarkValue(dto: EpguMarkDto?, targetStudentId: String? = null): ParsedMark {
         if (dto == null) return ParsedMark(null, "", false)
+        val matchedTest = if (!targetStudentId.isNullOrBlank()) {
+            dto.studentsTest?.firstOrNull { it.studentId == targetStudentId }
+        } else null
         val raw = dto.markValue1?.trim()
+            ?: matchedTest?.markValue1?.trim()
             ?: dto.studentsTest?.firstOrNull()?.markValue1?.trim()
             ?: ""
         if (raw.isBlank()) return ParsedMark(null, "", false)

@@ -149,6 +149,9 @@ class GosuslugiAuthManager(
             val rawScope = "http://esia.gosuslugi.ru/usr_inf?mode=w%20http://esia.gosuslugi.ru/usr_sec?mode=w"
             val encodedRedirect = Uri.encode(REDIRECT_URI)
             val encodedInstanceId = Uri.encode(entToken)
+            val encodedPermissions = Uri.encode(
+                Base64.encodeToString(entToken.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+            )
             val authUriString = "$AUTHORIZE_ENDPOINT?" +
                 "client_id=$CLIENT_ID" +
                 "&client_secret=${Uri.encode(signData.secret)}" +
@@ -159,7 +162,9 @@ class GosuslugiAuthManager(
                 "&timestamp=$encodedTimestamp" +
                 "&code_challenge=${Uri.encode(codeChallenge)}" +
                 "&code_challenge_method=S256" +
-                "&instanceId=$encodedInstanceId"
+                "&instanceId=$encodedInstanceId" +
+                "&access_type=offline" +
+                "&permissions=$encodedPermissions"
 
             Result.success(Uri.parse(authUriString))
         } catch (e: Exception) {
@@ -259,13 +264,15 @@ class GosuslugiAuthManager(
 
             val tokenJson = tokenResponse.body?.string() ?: ""
             val esiaTokens = gson.fromJson(tokenJson, EsiaTokenResponse::class.java)
-            val oid = esiaTokens.oid?.takeIf { it.isNotBlank() } ?: ""
+            val oid = esiaTokens.oid?.takeIf { it.isNotBlank() }
+                ?: extractOidFromJwt(esiaTokens.accessToken)
+                ?: ""
 
             // Шаг Б: сохранение токенов и создание sp_session
             val saveRequestObj = SaveTokensRequest(
                 id = deviceId,
                 userId = oid,
-                name = Build.MODEL,
+                name = Build.MODEL.ifBlank { "Android" },
                 expires = esiaTokens.expiresIn ?: 3600L,
                 accessToken = esiaTokens.accessToken,
                 type = vendor,
@@ -301,7 +308,7 @@ class GosuslugiAuthManager(
             sessionManager.epguRefreshToken = esiaTokens.refreshToken
             sessionManager.authToken = effectiveAccessToken
 
-            Result.success(sessionId)
+            Result.success(effectiveAccessToken)
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -336,26 +343,117 @@ class GosuslugiAuthManager(
                 .build()
 
             val response = okHttpClient.newCall(request).execute()
-            if (!response.isSuccessful) {
-                val errBody = response.body?.string() ?: ""
-                return@withContext Result.failure(
-                    IllegalStateException("Ошибка обновления сессии Госуслуг: HTTP ${response.code} $errBody")
-                )
+            if (response.isSuccessful) {
+                val respJson = response.body?.string() ?: ""
+                val parsed = gson.fromJson(respJson, EpguSessionResponse::class.java)
+                val newSessionId = parsed.sessionId
+                    ?: return@withContext Result.failure(IllegalStateException("Сервер не вернул новый sessionId"))
+                val newAccessToken = parsed.accessToken?.takeIf { it.isNotBlank() } ?: accessToken
+
+                sessionManager.epguSessionId = newSessionId
+                sessionManager.epguAccessToken = newAccessToken
+                sessionManager.authToken = newAccessToken
+
+                return@withContext Result.success(newAccessToken)
             }
 
-            val respJson = response.body?.string() ?: ""
-            val parsed = gson.fromJson(respJson, EpguSessionResponse::class.java)
-            val newSessionId = parsed.sessionId
-                ?: return@withContext Result.failure(IllegalStateException("Сервер не вернул новый sessionId"))
-            val newAccessToken = parsed.accessToken?.takeIf { it.isNotBlank() } ?: accessToken
+            val errCode = response.code
+            val errBody = response.body?.string() ?: ""
 
-            sessionManager.epguSessionId = newSessionId
-            sessionManager.epguAccessToken = newAccessToken
-            sessionManager.authToken = newAccessToken
+            // Fallback: пробуем обновить access_token через ESIA refresh_token и пересоздать sp_session
+            val refreshToken = sessionManager.epguRefreshToken?.takeIf { it.isNotBlank() }
+            if ((errCode == 401 || errCode == 403 || errCode == 400) && refreshToken != null) {
+                val refreshed = refreshEsiaAndCreateSession(userId, refreshToken, deviceId, entToken)
+                if (refreshed != null) {
+                    return@withContext Result.success(refreshed)
+                }
+            }
 
-            Result.success(newSessionId)
+            Result.failure(
+                IllegalStateException("Ошибка обновления сессии Госуслуг: HTTP $errCode $errBody")
+            )
         } catch (e: Exception) {
             Result.failure(e)
+        }
+    }
+
+    private fun refreshEsiaAndCreateSession(
+        userId: String,
+        refreshToken: String,
+        deviceId: String,
+        entToken: String
+    ): String? {
+        return try {
+            val clientSecret = sessionManager.epguClientSecret ?: return null
+            val timeMarker = sessionManager.epguTimeMarker ?: return null
+            val state = sessionManager.oauthState ?: UUID.randomUUID().toString()
+            val form = FormBody.Builder()
+                .add("client_id", CLIENT_ID)
+                .add("client_secret", clientSecret)
+                .add("scope", SCOPE)
+                .add("state", state)
+                .add("timestamp", timeMarker)
+                .add("instanceId", entToken)
+                .add("redirect_uri", TOKEN_REDIRECT_URI)
+                .add("grant_type", "refresh_token")
+                .add("refresh_token", refreshToken)
+                .add("token_type", "Bearer")
+                .build()
+            val req = Request.Builder()
+                .url(TOKEN_ENDPOINT)
+                .post(form)
+                .addHeader("User-Agent", USER_AGENT)
+                .addHeader("Content-Type", "application/x-www-form-urlencoded")
+                .build()
+            val resp = okHttpClient.newCall(req).execute()
+            if (!resp.isSuccessful) return null
+            val esiaTokens = gson.fromJson(resp.body?.string().orEmpty(), EsiaTokenResponse::class.java)
+            val saveReq = SaveTokensRequest(
+                id = deviceId,
+                userId = esiaTokens.oid?.takeIf { it.isNotBlank() } ?: userId,
+                name = Build.MODEL.ifBlank { "Android" },
+                expires = esiaTokens.expiresIn ?: 3600L,
+                accessToken = esiaTokens.accessToken,
+                type = "Android",
+                refreshToken = esiaTokens.refreshToken ?: refreshToken,
+                entToken = entToken
+            )
+            val saveHttp = Request.Builder()
+                .url(SAVE_TOKEN_ENDPOINT)
+                .post(gson.toJson(saveReq).toRequestBody("application/json".toMediaType()))
+                .addHeader("User-Agent", USER_AGENT)
+                .addHeader("Content-Type", "application/json")
+                .build()
+            val saveResp = okHttpClient.newCall(saveHttp).execute()
+            if (!saveResp.isSuccessful) return null
+            val parsed = gson.fromJson(saveResp.body?.string().orEmpty(), EpguSessionResponse::class.java)
+            val newSessionId = parsed.sessionId ?: return null
+            val newAccess = parsed.accessToken?.takeIf { it.isNotBlank() } ?: esiaTokens.accessToken
+            sessionManager.epguSessionId = newSessionId
+            sessionManager.epguAccessToken = newAccess
+            if (!esiaTokens.refreshToken.isNullOrBlank()) {
+                sessionManager.epguRefreshToken = esiaTokens.refreshToken
+            }
+            sessionManager.authToken = newAccess
+            newAccess
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun extractOidFromJwt(jwt: String): String? {
+        return try {
+            val parts = jwt.split(".")
+            if (parts.size < 2) return null
+            val payloadJson = String(
+                Base64.decode(parts[1], Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP),
+                Charsets.UTF_8
+            )
+            val obj = com.google.gson.JsonParser.parseString(payloadJson).asJsonObject
+            obj.get("urn:esia:sbj_id")?.takeIf { !it.isJsonNull }?.asString
+                ?: obj.get("sub")?.takeIf { !it.isJsonNull }?.asString
+        } catch (_: Exception) {
+            null
         }
     }
 
