@@ -144,8 +144,13 @@ fun AuthScreen(
                             onSelectRegionClick = { showRegionPicker = true },
                             onLoginPrimaryClick = {
                                 lastUseEsia = true
-                                screenState = AuthScreenState.OAUTH_WAITING
-                                viewModel.startOAuthLogin(context, useEsia = true)
+                                if (selectedRegion.isGosuslugiProvider) {
+                                    screenState = AuthScreenState.WEBVIEW_LOGIN
+                                    viewModel.prepareAuthWebViewUrl(useEsia = true)
+                                } else {
+                                    screenState = AuthScreenState.OAUTH_WAITING
+                                    viewModel.startOAuthLogin(context, useEsia = true)
+                                }
                             },
                             onLoginKauthClick = {
                                 lastUseEsia = false
@@ -710,7 +715,7 @@ private fun WelcomeLandingView(
                 )
             }
 
-            if (!selectedRegion.usesMosRuOAuth) {
+            if (!selectedRegion.usesMosRuOAuth && !selectedRegion.isGosuslugiProvider) {
                 OutlinedButton(
                     onClick = onLoginKauthClick,
                     modifier = Modifier
@@ -1191,7 +1196,7 @@ private fun InAppAuthWebView(
                                     request: WebResourceRequest?
                                 ): Boolean {
                                     val reqUri = request?.url ?: return false
-                                    if (reqUri.scheme == "dnevnik-mes") {
+                                    if (reqUri.scheme == "dnevnik-mes" || reqUri.scheme == "gosuslugi-school") {
                                         onDeepLinkCaptured(reqUri)
                                         return true
                                     }
