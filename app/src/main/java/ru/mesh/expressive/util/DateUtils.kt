@@ -289,7 +289,7 @@ object DateUtils {
                 val end = normalizePeriodDate(p.endDate as String?, startYear)
                 val isValidPeriod = title.isNotBlank() &&
                     !isNonStudyScheduleTitle(title) &&
-                    (isRecognizedPeriodTitle(title) || (start.isNotBlank() && end.isNotBlank()))
+                    isRecognizedPeriodTitle(title)
                 if (isValidPeriod) {
                     if (seenTitlesForSubj.add(title)) {
                         periodSubjectCounts[title] = (periodSubjectCounts[title] ?: 0) + 1
