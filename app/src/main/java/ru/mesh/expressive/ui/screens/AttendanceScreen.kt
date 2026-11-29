@@ -35,11 +35,42 @@ import ru.mesh.expressive.ui.components.ExpressiveEmptyState
 import ru.mesh.expressive.ui.theme.*
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
 
+enum class AttendanceFilter {
+    ALL, EXCUSED, UNEXCUSED, PLANNED
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AttendanceScreen(viewModel: MeshMainViewModel) {
     val attendance by viewModel.attendance.collectAsState()
     var showPlannedSheet by remember { mutableStateOf(false) }
+    var activeFilter by remember { mutableStateOf(AttendanceFilter.ALL) }
+
+    val filteredDays = remember(attendance.days, activeFilter) {
+        when (activeFilter) {
+            AttendanceFilter.ALL -> attendance.days
+            AttendanceFilter.EXCUSED -> attendance.days.mapNotNull { day ->
+                val matching = day.missedLessons.filter { it.isExcused && !it.isPlanned }
+                when {
+                    matching.isNotEmpty() -> day.copy(missedLessons = matching)
+                    day.hasIllness || day.isExcused -> day
+                    else -> null
+                }
+            }
+            AttendanceFilter.UNEXCUSED -> attendance.days.mapNotNull { day ->
+                val matching = day.missedLessons.filter { !it.isExcused && !it.isPlanned }
+                if (matching.isNotEmpty()) day.copy(missedLessons = matching) else null
+            }
+            AttendanceFilter.PLANNED -> attendance.days.mapNotNull { day ->
+                val matching = day.missedLessons.filter { it.isPlanned }
+                when {
+                    matching.isNotEmpty() -> day.copy(missedLessons = matching)
+                    day.plannedAbsence != null -> day
+                    else -> null
+                }
+            }
+        }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -175,6 +206,8 @@ fun AttendanceScreen(viewModel: MeshMainViewModel) {
                             count = "${attendance.totalAbsenceLessons} ур.",
                             color = if (attendance.totalAbsenceLessons > 0) MaterialTheme.colorScheme.primary else ScoreGreen,
                             bgColor = if (attendance.totalAbsenceLessons > 0) MaterialTheme.colorScheme.primaryContainer else ScoreGreenContainer,
+                            isSelected = activeFilter == AttendanceFilter.ALL,
+                            onClick = { activeFilter = AttendanceFilter.ALL },
                             modifier = Modifier.weight(1f)
                         )
                         AttendanceStatChip(
@@ -182,6 +215,10 @@ fun AttendanceScreen(viewModel: MeshMainViewModel) {
                             count = "${attendance.excusedAbsences} ур.",
                             color = ScoreGreen,
                             bgColor = ScoreGreenContainer,
+                            isSelected = activeFilter == AttendanceFilter.EXCUSED,
+                            onClick = {
+                                activeFilter = if (activeFilter == AttendanceFilter.EXCUSED) AttendanceFilter.ALL else AttendanceFilter.EXCUSED
+                            },
                             modifier = Modifier.weight(1f)
                         )
                         AttendanceStatChip(
@@ -189,6 +226,10 @@ fun AttendanceScreen(viewModel: MeshMainViewModel) {
                             count = "${attendance.unexcusedAbsences} ур.",
                             color = if (attendance.unexcusedAbsences > 0) ScoreRed else MaterialTheme.colorScheme.onSurfaceVariant,
                             bgColor = if (attendance.unexcusedAbsences > 0) ScoreRedContainer else MaterialTheme.colorScheme.surfaceVariant,
+                            isSelected = activeFilter == AttendanceFilter.UNEXCUSED,
+                            onClick = {
+                                activeFilter = if (activeFilter == AttendanceFilter.UNEXCUSED) AttendanceFilter.ALL else AttendanceFilter.UNEXCUSED
+                            },
                             modifier = Modifier.weight(1f)
                         )
                         AttendanceStatChip(
@@ -196,6 +237,10 @@ fun AttendanceScreen(viewModel: MeshMainViewModel) {
                             count = "${attendance.plannedAbsencesCount} дн.",
                             color = ScoreOrange,
                             bgColor = ScoreOrangeContainer,
+                            isSelected = activeFilter == AttendanceFilter.PLANNED,
+                            onClick = {
+                                activeFilter = if (activeFilter == AttendanceFilter.PLANNED) AttendanceFilter.ALL else AttendanceFilter.PLANNED
+                            },
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -229,16 +274,22 @@ fun AttendanceScreen(viewModel: MeshMainViewModel) {
             )
         }
 
-        if (attendance.days.isEmpty()) {
+        if (filteredDays.isEmpty()) {
             item {
+                val emptySubtitle = when (activeFilter) {
+                    AttendanceFilter.ALL -> "Информация от турникетов «Москвёнок» и пропуски уроков появятся здесь"
+                    AttendanceFilter.EXCUSED -> "Пропусков по уважительной причине не найдено"
+                    AttendanceFilter.UNEXCUSED -> "Пропусков без уважительной причины не найдено"
+                    AttendanceFilter.PLANNED -> "Запланированных пропусков не найдено"
+                }
                 ExpressiveEmptyState(
                     title = "Нет записей",
-                    subtitle = "Информация от турникетов «Москвёнок» и пропуски уроков появятся здесь",
+                    subtitle = emptySubtitle,
                     icon = Icons.Default.Schedule
                 )
             }
         } else {
-            items(attendance.days) { dayRecord ->
+            items(filteredDays) { dayRecord ->
                 DailyAttendanceTimelineCard(record = dayRecord)
             }
         }
@@ -535,13 +586,14 @@ fun DailyAttendanceTimelineCard(record: AttendanceDayRecord) {
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
                                         text = lesson.subjectName,
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f, fill = false)
                                     )
                                     if (lesson.timeStr.isNotBlank()) {
                                         Spacer(modifier = Modifier.width(8.dp))
@@ -549,7 +601,9 @@ fun DailyAttendanceTimelineCard(record: AttendanceDayRecord) {
                                             text = lesson.timeStr,
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.primary,
-                                            fontWeight = FontWeight.SemiBold
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            softWrap = false
                                         )
                                     }
                                 }
@@ -791,12 +845,17 @@ fun AttendanceStatChip(
     count: String,
     color: Color,
     bgColor: Color,
+    isSelected: Boolean = false,
+    onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     Surface(
         shape = PillShape,
         color = bgColor,
+        border = if (isSelected) BorderStroke(1.5.dp, color) else null,
         modifier = modifier
+            .clip(PillShape)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
     ) {
         Column(
             modifier = Modifier.padding(vertical = 8.dp, horizontal = 10.dp),
