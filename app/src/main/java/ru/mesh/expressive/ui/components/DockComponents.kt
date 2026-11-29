@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Assignment
+import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CardGiftcard
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.MilitaryTech
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Restaurant
@@ -124,6 +126,8 @@ fun mainTabMeta(tab: MainTab): Triple<ImageVector, ImageVector, String> {
         MainTab.ATTENDANCE -> Triple(Icons.Rounded.CheckCircle, Icons.Rounded.CheckCircle, "Визиты")
         MainTab.MEALS -> Triple(Icons.Rounded.Restaurant, Icons.Rounded.Restaurant, "Питание")
         MainTab.PORTFOLIO -> Triple(Icons.Rounded.MilitaryTech, Icons.Rounded.MilitaryTech, "Портфолио")
+        MainTab.GRADEBOOK -> Triple(Icons.Rounded.MenuBook, Icons.Rounded.MenuBook, "Зачётка")
+        MainTab.STUDENT_CARD -> Triple(Icons.Rounded.Badge, Icons.Rounded.Badge, "Студенческий")
         MainTab.SETTINGS -> Triple(SymbolSettings, SymbolSettings, "Настройки")
         MainTab.AUTH -> Triple(Icons.Rounded.AccountCircle, Icons.Rounded.AccountCircle, "Вход")
     }

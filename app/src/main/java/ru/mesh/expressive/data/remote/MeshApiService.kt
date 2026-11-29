@@ -118,7 +118,15 @@ data class WebChildData(
     @SerializedName("school")
     val school: WebSchoolData? = null,
     @SerializedName("contingent_guid")
-    val contingentGuid: String? = null
+    val contingentGuid: String? = null,
+    @SerializedName("grade_book_number")
+    val gradeBookNumber: String? = null,
+    @SerializedName("grade_book_date")
+    val gradeBookDate: String? = null,
+    @SerializedName("profession_specialty_name")
+    val professionSpecialtyName: String? = null,
+    @SerializedName("profession_specialty_code")
+    val professionSpecialtyCode: String? = null
 )
 
 data class WebSchoolData(
@@ -646,10 +654,25 @@ interface MeshFamilyMobileApi {
     suspend fun getAttestation(
         @Header("Authorization") token: String,
         @Header("Profile-Id") profileId: Long,
-        @Header("x-mes-subsystem") subsystem: String = "familymp",
+        @Header("x-mes-subsystem") subsystem: String = "familypom",
         @Header("client-type") clientType: String = "diary-mobile",
-        @Query("student_id") studentId: Long
-    ): Response<com.google.gson.JsonElement>
+        @Query("student_id") studentId: Long,
+        @Query("attestation_forms") attestationForms: List<String>,
+        @Query("academic_year_id") academicYearId: Int? = null,
+        @Query("is_current_year") isCurrentYear: Boolean? = null
+    ): Response<AttestationResponseDTO>
+
+    @Streaming
+    @GET("attestation/file")
+    suspend fun getAttestationFile(
+        @Header("Authorization") token: String,
+        @Header("Profile-Id") profileId: Long,
+        @Header("x-mes-subsystem") subsystem: String = "familypom",
+        @Header("client-type") clientType: String = "diary-mobile",
+        @Query("student_id") studentId: Long,
+        @Query("person_id") personId: String,
+        @Query("school_id") schoolId: Long
+    ): Response<okhttp3.ResponseBody>
 
     @GET("schedule/short")
     suspend fun getScheduleShort(
@@ -1599,7 +1622,7 @@ interface MeshSoftSkillsApi {
         @Header("X-Mes-Subsystem") subsystem: String = "familymp",
         @Header("aid") aid: Long? = null,
         @Body body: SoftSkillsSaveSurveyRequestDTO
-    ): Response<SoftSkillsSaveSurveyResponseDTO>
+    ): Response<okhttp3.ResponseBody>
 
     @DELETE("survey/{id}")
     suspend fun deleteSurvey(
@@ -1608,5 +1631,5 @@ interface MeshSoftSkillsApi {
         @Header("X-Mes-Subsystem") subsystem: String = "familymp",
         @Header("aid") aid: Long? = null,
         @Path("id") surveyId: Long
-    ): Response<Unit>
+    ): Response<okhttp3.ResponseBody>
 }

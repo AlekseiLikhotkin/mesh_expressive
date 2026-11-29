@@ -457,6 +457,10 @@ class SessionManager(context: Context) {
         get() = prefs.getBoolean("migrated_soft_skills_drawer_v1", false)
         set(value) = prefs.edit().putBoolean("migrated_soft_skills_drawer_v1", value).apply()
 
+    var migratedCollegeDrawerV1: Boolean
+        get() = prefs.getBoolean("migrated_college_drawer_v1", false)
+        set(value) = prefs.edit().putBoolean("migrated_college_drawer_v1", value).apply()
+
     var studyPeriodMode: String
         get() = prefs.getString("study_period_mode", "AUTO") ?: "AUTO"
         set(value) = prefs.edit().putString("study_period_mode", value).apply()
@@ -628,6 +632,18 @@ class SessionManager(context: Context) {
         get() = getJson("cached_ege_oge_exams")
         set(value) = saveJson("cached_ege_oge_exams", value)
 
+    var cachedCollegeStudentCard: ru.mesh.expressive.data.remote.StudentCardDTO?
+        get() = getJson("cached_college_student_card")
+        set(value) = saveJson("cached_college_student_card", value)
+
+    var cachedCollegeStudentCardQr: ru.mesh.expressive.data.remote.StudentCardQrDTO?
+        get() = getJson("cached_college_student_card_qr")
+        set(value) = saveJson("cached_college_student_card_qr", value)
+
+    var cachedCollegeAttestations: Map<String, ru.mesh.expressive.data.remote.AttestationResponseDTO>?
+        get() = getJson("cached_college_attestations")
+        set(value) = saveJson("cached_college_attestations", value)
+
     // --- Настройки уведомлений об оценках ---
     var marksNotifyEnabled: Boolean
         get() = prefs.getBoolean("marks_notify_enabled", false)
@@ -757,6 +773,9 @@ class SessionManager(context: Context) {
             .remove("cached_portfolio_diagnostics")
             .remove("cached_gov_exams")
             .remove("cached_ege_oge_exams")
+            .remove("cached_college_student_card")
+            .remove("cached_college_student_card_qr")
+            .remove("cached_college_attestations")
             .remove("marks_notify_seen_ids")
             .remove("marks_notify_baseline_init")
             .remove("marks_notify_last_expiring_date")

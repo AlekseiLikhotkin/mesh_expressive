@@ -8,19 +8,24 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 import java.util.Locale
 import ru.mesh.expressive.data.local.SessionManager
 import ru.mesh.expressive.data.model.*
+import ru.mesh.expressive.data.remote.AttestationResponseDTO
 import ru.mesh.expressive.data.remote.GitHubReleaseInfo
 import ru.mesh.expressive.data.remote.GitHubUpdateManager
+import ru.mesh.expressive.data.remote.RegionRegistry
+import ru.mesh.expressive.data.remote.StudentCardDTO
+import ru.mesh.expressive.data.remote.StudentCardQrDTO
 import ru.mesh.expressive.data.repository.AutoCompleteResult
 import ru.mesh.expressive.data.repository.MeshRepository
 
 enum class MainTab {
-    DASHBOARD, SCHEDULE, HOMEWORK, MARKS, EXAMS, GIFTS, RATING, CLASSMATES, SOFT_SKILLS, ATTENDANCE, MEALS, PORTFOLIO, SETTINGS, AUTH
+    DASHBOARD, SCHEDULE, HOMEWORK, MARKS, EXAMS, GIFTS, RATING, CLASSMATES, SOFT_SKILLS, ATTENDANCE, MEALS, PORTFOLIO, GRADEBOOK, STUDENT_CARD, SETTINGS, AUTH
 }
 
 enum class DashboardDay {
@@ -56,7 +61,11 @@ class MeshMainViewModel(
 
     fun resolveStartTab(): MainTab {
         val saved = try { MainTab.valueOf(sessionManager.startTab) } catch (_: Exception) { MainTab.DASHBOARD }
-        return if (saved == MainTab.AUTH) MainTab.DASHBOARD else saved
+        if (saved == MainTab.AUTH) return MainTab.DASHBOARD
+        if (!RegionRegistry.currentRegion.isCollege && (saved == MainTab.GRADEBOOK || saved == MainTab.STUDENT_CARD)) {
+            return MainTab.DASHBOARD
+        }
+        return saved
     }
 
     private val _currentTab = MutableStateFlow(
@@ -159,8 +168,26 @@ class MeshMainViewModel(
     private val _cardOpacity = MutableStateFlow(sessionManager.cardOpacity)
     val cardOpacity: StateFlow<Float> = _cardOpacity.asStateFlow()
 
-    private val _dockTabs = MutableStateFlow(parseDockTabs(sessionManager.dockTabsOrder))
-    val dockTabs: StateFlow<List<MainTab>> = _dockTabs.asStateFlow()
+    val isCollegeRegion: StateFlow<Boolean> = RegionRegistry.activeRegionFlow
+        .map { it.isCollege }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = RegionRegistry.currentRegion.isCollege
+        )
+
+    private val _rawDockTabs = MutableStateFlow(parseDockTabs(sessionManager.dockTabsOrder))
+    val dockTabs: StateFlow<List<MainTab>> = combine(_rawDockTabs, isCollegeRegion) { tabs, isCollege ->
+        val filtered = if (isCollege) tabs else tabs.filter { it != MainTab.GRADEBOOK && it != MainTab.STUDENT_CARD }
+        if (filtered.size >= 2) filtered else DEFAULT_DOCK_TABS
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = parseDockTabs(sessionManager.dockTabsOrder).let { tabs ->
+            if (RegionRegistry.currentRegion.isCollege) tabs
+            else tabs.filter { it != MainTab.GRADEBOOK && it != MainTab.STUDENT_CARD }.takeIf { it.size >= 2 } ?: DEFAULT_DOCK_TABS
+        }
+    )
 
     private val _drawerVisibleTabs = MutableStateFlow(parseDrawerVisibleTabs(sessionManager.drawerVisibleTabs))
     val drawerVisibleTabs: StateFlow<Set<MainTab>> = _drawerVisibleTabs.asStateFlow()
@@ -304,6 +331,30 @@ class MeshMainViewModel(
     val egeOgeExams: StateFlow<List<EgeOgeExamDTO>> = repository.egeOgeExams
     val softSkillsState: StateFlow<SoftSkillsUiState> = repository.softSkillsState
     val isOffline: StateFlow<Boolean> = repository.isOffline
+
+    val collegeStudentCard: StateFlow<StudentCardDTO?> = repository.collegeStudentCard
+    val collegeStudentCardQr: StateFlow<StudentCardQrDTO?> = repository.collegeStudentCardQr
+    val isCollegeStudentCardLoading: StateFlow<Boolean> = repository.isCollegeStudentCardLoading
+    val collegeStudentCardNotFound: StateFlow<Boolean> = repository.collegeStudentCardNotFound
+    val collegeStudentCardError: StateFlow<String?> = repository.collegeStudentCardError
+
+    val collegeAttestations: StateFlow<Map<String, AttestationResponseDTO>> = repository.collegeAttestations
+    val isCollegeAttestationLoading: StateFlow<Boolean> = repository.isCollegeAttestationLoading
+    val collegeAttestationError: StateFlow<String?> = repository.collegeAttestationError
+
+    private val _isAttestationPdfDownloading = MutableStateFlow(false)
+    val isAttestationPdfDownloading: StateFlow<Boolean> = _isAttestationPdfDownloading.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            isCollegeRegion.collect { isCollege ->
+                if (!isCollege && (_currentTab.value == MainTab.GRADEBOOK || _currentTab.value == MainTab.STUDENT_CARD)) {
+                    _currentTab.value = MainTab.DASHBOARD
+                    updateCanNavigateBack()
+                }
+            }
+        }
+    }
 
     val activeGpa: StateFlow<Double> = combine(
         subjectSummaries,
@@ -751,6 +802,9 @@ class MeshMainViewModel(
     }
 
     fun selectTab(tab: MainTab) {
+        if (!isCollegeRegion.value && (tab == MainTab.GRADEBOOK || tab == MainTab.STUDENT_CARD)) {
+            return
+        }
         val cur = _currentTab.value
         if (tab != cur) {
             val homeTab = resolveStartTab()
@@ -767,6 +821,8 @@ class MeshMainViewModel(
             updateCanNavigateBack()
             if (tab == MainTab.SOFT_SKILLS && softSkillsState.value.periods.isEmpty() && !softSkillsState.value.isLoading) {
                 loadSoftSkills()
+            } else if (tab == MainTab.STUDENT_CARD && collegeStudentCard.value == null && !isCollegeStudentCardLoading.value) {
+                loadCollegeStudentCard()
             }
         }
     }
@@ -1017,13 +1073,13 @@ class MeshMainViewModel(
         val sanitized = tabs.filter { it != MainTab.AUTH }.distinct().take(5)
         if (sanitized.size < 2) return
         sessionManager.dockTabsOrder = sanitized.joinToString(",") { it.name }
-        _dockTabs.value = sanitized
+        _rawDockTabs.value = sanitized
     }
 
     fun resetDockTabs() {
         val defaults = DEFAULT_DOCK_TABS
         sessionManager.dockTabsOrder = defaults.joinToString(",") { it.name }
-        _dockTabs.value = defaults
+        _rawDockTabs.value = defaults
     }
 
     fun toggleDrawerTabVisibility(tab: MainTab, visible: Boolean) {
@@ -1178,8 +1234,19 @@ class MeshMainViewModel(
             Triple(MainTab.MEALS, "Питание", "Столовая, баланс, буфет"),
             Triple(MainTab.PORTFOLIO, "Портфолио", "Достижения, грамоты, олимпиады"),
             Triple(MainTab.SETTINGS, "Настройки", "Оформление, тема, профиль, обои")
-        )
+        ).let { base ->
+            if (isCollegeRegion.value) {
+                base + listOf(
+                    Triple(MainTab.GRADEBOOK, "Зачетная книжка", "Зачётка, экзамены, зачеты, курсовые, практика, ГИА"),
+                    Triple(MainTab.STUDENT_CARD, "Студенческий билет", "Студенческий, QR-код, льготы, скидки")
+                )
+            } else {
+                base
+            }
+        }
+        val isGosuslugiProvider = ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.isGosuslugiProvider
         for ((tab, title, keywords) in tabEntries) {
+            if (tab == MainTab.SOFT_SKILLS && isGosuslugiProvider) continue
             val score = fuzzyScore(q, title, keywords)
             if (score != null) {
                 scored.add(
@@ -1320,6 +1387,12 @@ class MeshMainViewModel(
             sessionManager.migratedSoftSkillsDrawerV1 = true
             sessionManager.drawerVisibleTabs = parsed.joinToString(",") { it.name }
         }
+        if (!sessionManager.migratedCollegeDrawerV1) {
+            parsed.add(MainTab.GRADEBOOK)
+            parsed.add(MainTab.STUDENT_CARD)
+            sessionManager.migratedCollegeDrawerV1 = true
+            sessionManager.drawerVisibleTabs = parsed.joinToString(",") { it.name }
+        }
         parsed.add(MainTab.SETTINGS)
         return parsed
     }
@@ -1339,6 +1412,8 @@ class MeshMainViewModel(
             MainTab.PORTFOLIO,
             MainTab.GIFTS,
             MainTab.RATING,
+            MainTab.GRADEBOOK,
+            MainTab.STUDENT_CARD,
             MainTab.SETTINGS
         )
     }
@@ -2147,6 +2222,56 @@ class MeshMainViewModel(
 
     fun clearPortfolioItemDetail() {
         _selectedPortfolioDetail.value = null
+    }
+
+    fun loadCollegeStudentCard(forceRefresh: Boolean = true) {
+        viewModelScope.launch {
+            repository.fetchCollegeStudentCard(forceRefresh = forceRefresh)
+        }
+    }
+
+    fun refreshCollegeStudentCardQr() {
+        viewModelScope.launch {
+            repository.createCollegeStudentCardQr()
+        }
+    }
+
+    fun loadCollegeAttestation(
+        cacheKey: String,
+        attestationForms: List<String>,
+        academicYearId: Int? = null,
+        isCurrentYear: Boolean? = null,
+        forceRefresh: Boolean = true
+    ) {
+        viewModelScope.launch {
+            repository.fetchCollegeAttestation(
+                cacheKey = cacheKey,
+                attestationForms = attestationForms,
+                academicYearId = academicYearId,
+                isCurrentYear = isCurrentYear,
+                forceRefresh = forceRefresh
+            )
+        }
+    }
+
+    fun downloadAttestationPdf(context: android.content.Context) {
+        if (_isAttestationPdfDownloading.value) return
+        viewModelScope.launch {
+            _isAttestationPdfDownloading.value = true
+            try {
+                when (val result = repository.downloadCollegeAttestationPdf(context)) {
+                    is ru.mesh.expressive.util.DownloadResult.Success -> {
+                        android.widget.Toast.makeText(context, "Файл скачан: ${result.fileName}", android.widget.Toast.LENGTH_SHORT).show()
+                        ru.mesh.expressive.util.MeshFileDownloader.openFile(context, result.uri, result.mimeType, result.fileName)
+                    }
+                    is ru.mesh.expressive.util.DownloadResult.Error -> {
+                        android.widget.Toast.makeText(context, result.message, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+            } finally {
+                _isAttestationPdfDownloading.value = false
+            }
+        }
     }
 
     class Factory(

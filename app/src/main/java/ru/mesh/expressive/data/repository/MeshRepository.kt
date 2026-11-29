@@ -578,6 +578,30 @@ class MeshRepository(val sessionManager: SessionManager) {
     private val _academicClassRanks = MutableStateFlow<List<AcademicClassRankItem>>(emptyList())
     val academicClassRanks: StateFlow<List<AcademicClassRankItem>> = _academicClassRanks.asStateFlow()
 
+    private val _collegeStudentCard = MutableStateFlow<StudentCardDTO?>(null)
+    val collegeStudentCard: StateFlow<StudentCardDTO?> = _collegeStudentCard.asStateFlow()
+
+    private val _collegeStudentCardQr = MutableStateFlow<StudentCardQrDTO?>(null)
+    val collegeStudentCardQr: StateFlow<StudentCardQrDTO?> = _collegeStudentCardQr.asStateFlow()
+
+    private val _isCollegeStudentCardLoading = MutableStateFlow(false)
+    val isCollegeStudentCardLoading: StateFlow<Boolean> = _isCollegeStudentCardLoading.asStateFlow()
+
+    private val _collegeStudentCardNotFound = MutableStateFlow(false)
+    val collegeStudentCardNotFound: StateFlow<Boolean> = _collegeStudentCardNotFound.asStateFlow()
+
+    private val _collegeStudentCardError = MutableStateFlow<String?>(null)
+    val collegeStudentCardError: StateFlow<String?> = _collegeStudentCardError.asStateFlow()
+
+    private val _collegeAttestations = MutableStateFlow<Map<String, AttestationResponseDTO>>(emptyMap())
+    val collegeAttestations: StateFlow<Map<String, AttestationResponseDTO>> = _collegeAttestations.asStateFlow()
+
+    private val _isCollegeAttestationLoading = MutableStateFlow(false)
+    val isCollegeAttestationLoading: StateFlow<Boolean> = _isCollegeAttestationLoading.asStateFlow()
+
+    private val _collegeAttestationError = MutableStateFlow<String?>(null)
+    val collegeAttestationError: StateFlow<String?> = _collegeAttestationError.asStateFlow()
+
     private val _cachedSubjectRanksMap = java.util.concurrent.ConcurrentHashMap<Long, List<AcademicClassRankItem>>()
     private val _cachedLessonRanksMap = java.util.concurrent.ConcurrentHashMap<String, List<AcademicClassRankItem>>()
     private val personDataNameCache = java.util.concurrent.ConcurrentHashMap<String, String>()
@@ -878,6 +902,9 @@ class MeshRepository(val sessionManager: SessionManager) {
         }
         sessionManager.cachedGovExams?.let { _govExams.value = it }
         sessionManager.cachedEgeOgeExams?.let { _egeOgeExams.value = it }
+        sessionManager.cachedCollegeStudentCard?.let { _collegeStudentCard.value = it }
+        sessionManager.cachedCollegeStudentCardQr?.let { _collegeStudentCardQr.value = it }
+        sessionManager.cachedCollegeAttestations?.let { _collegeAttestations.value = it }
     }
 
     suspend fun saveAuthToken(token: String) {
@@ -909,6 +936,12 @@ class MeshRepository(val sessionManager: SessionManager) {
         _portfolioDiagnostics.value = emptyList()
         _govExams.value = emptyList()
         _egeOgeExams.value = emptyList()
+        _collegeStudentCard.value = null
+        _collegeStudentCardQr.value = null
+        _collegeStudentCardNotFound.value = false
+        _collegeStudentCardError.value = null
+        _collegeAttestations.value = emptyMap()
+        _collegeAttestationError.value = null
     }
 
     private val isFetchingRemote = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -1383,13 +1416,18 @@ class MeshRepository(val sessionManager: SessionManager) {
                         classUid = cUid,
                         classUnitId = cUnitId,
                         classLevelId = child.classLevelId ?: 0,
+                        schoolId = child.school?.id ?: child.school?.globalSchoolId ?: _studentProfile.value.schoolId,
                         globalSchoolId = child.school?.globalSchoolId ?: child.school?.id ?: _studentProfile.value.globalSchoolId,
                         firstName = child.firstName ?: "",
                         lastName = child.lastName ?: "",
                         middleName = child.middleName ?: "",
                         className = child.className ?: "",
                         schoolName = child.school?.shortName ?: child.school?.name ?: "",
-                        gpa = _studentProfile.value.gpa
+                        gpa = _studentProfile.value.gpa,
+                        gradeBookNumber = child.gradeBookNumber ?: _studentProfile.value.gradeBookNumber,
+                        gradeBookDate = child.gradeBookDate ?: _studentProfile.value.gradeBookDate,
+                        professionSpecialtyName = child.professionSpecialtyName ?: _studentProfile.value.professionSpecialtyName,
+                        professionSpecialtyCode = child.professionSpecialtyCode ?: _studentProfile.value.professionSpecialtyCode
                     )
                     _studentProfile.value = profileObj
                     sessionManager.cachedProfile = profileObj
@@ -6222,34 +6260,164 @@ class MeshRepository(val sessionManager: SessionManager) {
 
     // ======================== Расширенные региональные / СПО / МЭШ / ЕПГУ API ========================
 
-    suspend fun fetchCollegeStudentCard(): ru.mesh.expressive.data.remote.StudentCardDTO? = withContext(Dispatchers.IO) {
+    suspend fun fetchCollegeStudentCard(forceRefresh: Boolean = true): StudentCardDTO? = withContext(Dispatchers.IO) {
+        if (!RegionRegistry.currentRegion.isCollege) return@withContext null
         val token = sessionManager.authToken ?: return@withContext null
         val bearer = if (token.startsWith("Bearer ")) token else "Bearer $token"
         val profileId = sessionManager.profileId.toLongOrNull() ?: 0L
         val studentId = sessionManager.studentId.takeIf { it > 0L } ?: return@withContext null
-        runCatching {
+        if (!forceRefresh && _collegeStudentCard.value != null) {
+            return@withContext _collegeStudentCard.value
+        }
+        _isCollegeStudentCardLoading.value = true
+        _collegeStudentCardError.value = null
+        try {
             val resp = MeshNetworkClient.familyMobileApi.getStudentCard(
                 token = bearer,
                 profileId = profileId,
+                subsystem = RegionRegistry.currentRegion.mesSubsystem,
                 studentId = studentId
             )
-            if (resp.isSuccessful) resp.body() else null
-        }.getOrNull()
+            when {
+                resp.isSuccessful && resp.body() != null -> {
+                    val card = resp.body()!!
+                    _collegeStudentCardNotFound.value = false
+                    _collegeStudentCard.value = card
+                    sessionManager.cachedCollegeStudentCard = card
+                    card
+                }
+                resp.code() == 404 -> {
+                    _collegeStudentCardNotFound.value = true
+                    _collegeStudentCard.value = null
+                    sessionManager.cachedCollegeStudentCard = null
+                    null
+                }
+                else -> {
+                    _collegeStudentCardError.value = "Ошибка загрузки билета (HTTP ${resp.code()})"
+                    _collegeStudentCard.value
+                }
+            }
+        } catch (e: Exception) {
+            _collegeStudentCardError.value = e.localizedMessage ?: "Сетевая ошибка"
+            _collegeStudentCard.value
+        } finally {
+            _isCollegeStudentCardLoading.value = false
+        }
     }
 
-    suspend fun createCollegeStudentCardQr(): ru.mesh.expressive.data.remote.StudentCardQrDTO? = withContext(Dispatchers.IO) {
+    suspend fun createCollegeStudentCardQr(): StudentCardQrDTO? = withContext(Dispatchers.IO) {
+        if (!RegionRegistry.currentRegion.isCollege) return@withContext null
         val token = sessionManager.authToken ?: return@withContext null
         val bearer = if (token.startsWith("Bearer ")) token else "Bearer $token"
         val profileId = sessionManager.profileId.toLongOrNull() ?: 0L
         val studentId = sessionManager.studentId.takeIf { it > 0L } ?: return@withContext null
-        runCatching {
+        try {
             val resp = MeshNetworkClient.familyMobileApi.createStudentCardQr(
                 token = bearer,
                 profileId = profileId,
+                subsystem = RegionRegistry.currentRegion.mesSubsystem,
                 studentId = studentId
             )
-            if (resp.isSuccessful) resp.body() else null
-        }.getOrNull()
+            if (resp.isSuccessful && resp.body() != null) {
+                val qr = resp.body()!!
+                _collegeStudentCardQr.value = qr
+                sessionManager.cachedCollegeStudentCardQr = qr
+                qr
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun fetchCollegeAttestation(
+        cacheKey: String,
+        attestationForms: List<String>,
+        academicYearId: Int? = null,
+        isCurrentYear: Boolean? = null,
+        forceRefresh: Boolean = true
+    ): AttestationResponseDTO? = withContext(Dispatchers.IO) {
+        if (!RegionRegistry.currentRegion.isCollege) return@withContext null
+        val token = sessionManager.authToken ?: return@withContext null
+        val bearer = if (token.startsWith("Bearer ")) token else "Bearer $token"
+        val profileId = sessionManager.profileId.toLongOrNull() ?: 0L
+        val studentId = sessionManager.studentId.takeIf { it > 0L } ?: return@withContext null
+        val existing = _collegeAttestations.value[cacheKey]
+        if (!forceRefresh && existing != null) {
+            return@withContext existing
+        }
+        _isCollegeAttestationLoading.value = true
+        _collegeAttestationError.value = null
+        try {
+            val resp = MeshNetworkClient.familyMobileApi.getAttestation(
+                token = bearer,
+                profileId = profileId,
+                subsystem = RegionRegistry.currentRegion.mesSubsystem,
+                studentId = studentId,
+                attestationForms = attestationForms,
+                academicYearId = academicYearId,
+                isCurrentYear = isCurrentYear
+            )
+            if (resp.isSuccessful && resp.body() != null) {
+                val body = resp.body()!!
+                val updated = _collegeAttestations.value.toMutableMap().apply {
+                    put(cacheKey, body)
+                }
+                _collegeAttestations.value = updated
+                sessionManager.cachedCollegeAttestations = updated
+                body
+            } else {
+                _collegeAttestationError.value = "Ошибка загрузки зачетной книжки (HTTP ${resp.code()})"
+                existing
+            }
+        } catch (e: Exception) {
+            _collegeAttestationError.value = e.localizedMessage ?: "Сетевая ошибка"
+            existing
+        } finally {
+            _isCollegeAttestationLoading.value = false
+        }
+    }
+
+    suspend fun downloadCollegeAttestationPdf(context: android.content.Context): ru.mesh.expressive.util.DownloadResult = withContext(Dispatchers.IO) {
+        if (!RegionRegistry.currentRegion.isCollege) {
+            return@withContext ru.mesh.expressive.util.DownloadResult.Error("Доступно только для колледжа")
+        }
+        val token = sessionManager.authToken
+            ?: return@withContext ru.mesh.expressive.util.DownloadResult.Error("Требуется авторизация")
+        val bearer = if (token.startsWith("Bearer ")) token else "Bearer $token"
+        val profileId = sessionManager.profileId.toLongOrNull() ?: 0L
+        val studentId = sessionManager.studentId.takeIf { it > 0L }
+            ?: return@withContext ru.mesh.expressive.util.DownloadResult.Error("Не определен ID студента")
+        val personGuid = _studentProfile.value.contingentGuid.ifBlank {
+            ru.mesh.expressive.data.local.TokenUtils.extractPersonGuid(token).orEmpty()
+        }
+        if (personGuid.isBlank()) {
+            return@withContext ru.mesh.expressive.util.DownloadResult.Error("Не определен GUID студента")
+        }
+        val schoolId = (_studentProfile.value.schoolId.takeIf { it > 0L }
+            ?: _studentProfile.value.globalSchoolId.takeIf { it > 0L })
+            ?: return@withContext ru.mesh.expressive.util.DownloadResult.Error("Не определен ID колледжа")
+        try {
+            val resp = MeshNetworkClient.familyMobileApi.getAttestationFile(
+                token = bearer,
+                profileId = profileId,
+                subsystem = RegionRegistry.currentRegion.mesSubsystem,
+                studentId = studentId,
+                personId = personGuid,
+                schoolId = schoolId
+            )
+            if (!resp.isSuccessful) {
+                return@withContext ru.mesh.expressive.util.DownloadResult.Error("Ошибка выгрузки PDF (HTTP ${resp.code()})")
+            }
+            val body = resp.body()
+                ?: return@withContext ru.mesh.expressive.util.DownloadResult.Error("Пустой ответ от сервера")
+            val gbNum = _studentProfile.value.gradeBookNumber.takeIf { it.isNotBlank() }?.let { "_$it" }.orEmpty()
+            val fileName = "Зачетная_книжка${gbNum}.pdf"
+            ru.mesh.expressive.util.MeshFileDownloader.saveResponseBody(context, body, fileName)
+        } catch (e: Exception) {
+            ru.mesh.expressive.util.DownloadResult.Error(e.localizedMessage ?: "Ошибка выгрузки PDF")
+        }
     }
 
     suspend fun fetchLessonCompilations(
@@ -6388,6 +6556,13 @@ class MeshRepository(val sessionManager: SessionManager) {
             _softSkillsState.value = SoftSkillsDataMapper.buildDemoState()
             return@withContext
         }
+        if (ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.isGosuslugiProvider) {
+            _softSkillsState.value = _softSkillsState.value.copy(
+                isLoading = false,
+                error = "Раздел недоступен для провайдера Госуслуги Моя школа"
+            )
+            return@withContext
+        }
         val rawToken = sessionManager.authToken?.trim().orEmpty()
         if (rawToken.isBlank()) return@withContext
         val cleanToken = if (rawToken.startsWith("Bearer ", ignoreCase = true)) {
@@ -6506,14 +6681,28 @@ class MeshRepository(val sessionManager: SessionManager) {
                     }.getOrNull()
                 }
                 val qaDeferred = async {
-                    runCatching {
+                    val primary = runCatching {
                         MeshNetworkClient.softSkillsApi.getQuestionsAnswers(
                             token = bearer,
                             profileId = profileId,
                             aid = resolvedAyId,
-                            parallel = classLevel
+                            parallel = null
                         )
                     }.getOrNull()
+                    if (primary != null && primary.isSuccessful && primary.body()?.questionGroups?.isNotEmpty() == true) {
+                        primary
+                    } else if (classLevel != null) {
+                        runCatching {
+                            MeshNetworkClient.softSkillsApi.getQuestionsAnswers(
+                                token = bearer,
+                                profileId = profileId,
+                                aid = resolvedAyId,
+                                parallel = classLevel
+                            )
+                        }.getOrNull() ?: primary
+                    } else {
+                        primary
+                    }
                 }
                 val studentDeferred = async {
                     if (targetPeriodId == null || orgId <= 0L) null
@@ -6645,13 +6834,38 @@ class MeshRepository(val sessionManager: SessionManager) {
         val cleanToken = if (rawToken.startsWith("Bearer ", ignoreCase = true)) rawToken.substring(7).trim() else rawToken
         val bearer = "Bearer $cleanToken"
         val profileId = sessionManager.profileId.toLongOrNull() ?: _studentProfile.value.profileId
+        val personGuid = state.studentPersonId.ifBlank {
+            _studentProfile.value.contingentGuid.ifBlank { sessionManager.cachedProfile?.contingentGuid.orEmpty() }
+        }.trim()
+
+        if (personGuid.isBlank()) {
+            _softSkillsState.value = state.copy(actionMessage = "Ошибка: не найден student_person_id")
+            return@withContext false
+        }
+
+        // Официальный клиент в режиме редактирования шлет только изменённые ответы (getAnswersDiff)
+        val existingAnswersMap = state.groups
+            .flatMap { it.questions }
+            .mapNotNull { q -> q.studentAnswerId?.let { ansId -> q.questionId to ansId } }
+            .toMap()
+        val isEdit = state.studentSurveyId != null && existingAnswersMap.isNotEmpty()
+        val answersToSend = if (isEdit) {
+            answers.filter { (qId, ansId) -> existingAnswersMap[qId] != ansId }
+        } else {
+            answers
+        }
+
+        if (answersToSend.isEmpty()) {
+            _softSkillsState.value = state.copy(actionMessage = "Изменений в ответах нет")
+            return@withContext true
+        }
 
         _softSkillsState.value = state.copy(isSaving = true, actionMessage = null)
         return@withContext try {
             val payload = SoftSkillsSaveSurveyRequestDTO(
-                studentPersonId = state.studentPersonId,
+                studentPersonId = personGuid,
                 periodId = periodId,
-                answers = answers.entries.map { (qId, aId) ->
+                answers = answersToSend.entries.map { (qId, aId) ->
                     SoftSkillsAnswerInputDTO(questionId = qId, answerId = aId)
                 }
             )
@@ -6662,17 +6876,23 @@ class MeshRepository(val sessionManager: SessionManager) {
                 body = payload
             )
             if (resp.isSuccessful) {
+                val rawBody = runCatching { resp.body()?.string() }.getOrNull().orEmpty()
+                val parsedSurveyId = runCatching {
+                    if (rawBody.isNotBlank()) {
+                        com.google.gson.Gson().fromJson(rawBody, SoftSkillsSaveSurveyResponseDTO::class.java)?.surveyId
+                    } else null
+                }.getOrNull()
                 fetchSoftSkills(state.selectedAcademicYearId, periodId)
                 _softSkillsState.value = _softSkillsState.value.copy(
                     isSaving = false,
-                    actionMessage = "Самооценка сохранена (survey_id=${resp.body()?.surveyId ?: "ok"})"
+                    actionMessage = "Самооценка сохранена${parsedSurveyId?.let { " (survey_id=$it)" } ?: ""}"
                 )
                 true
             } else {
-                val err = runCatching { resp.errorBody()?.string()?.take(180) }.getOrNull()
+                val err = runCatching { resp.errorBody()?.string()?.take(240) }.getOrNull()
                 _softSkillsState.value = _softSkillsState.value.copy(
                     isSaving = false,
-                    actionMessage = "Ошибка сохранения (HTTP ${resp.code()}${if (!err.isNullOrBlank()) ": $err" else ""})"
+                    actionMessage = "Ошибка сохранения HTTP ${resp.code()}${if (!err.isNullOrBlank()) ": $err" else ""}"
                 )
                 false
             }

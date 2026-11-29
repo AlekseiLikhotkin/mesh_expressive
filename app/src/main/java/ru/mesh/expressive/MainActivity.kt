@@ -369,8 +369,12 @@ fun MeshMainApp(
         )
     }
 
-    val filteredSchoolServices = remember(schoolServices, drawerVisibleTabs) {
-        schoolServices.filter { it.tab in drawerVisibleTabs }
+    val isGosuslugiProvider = ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.isGosuslugiProvider
+
+    val filteredSchoolServices = remember(schoolServices, drawerVisibleTabs, isGosuslugiProvider) {
+        schoolServices.filter {
+            it.tab in drawerVisibleTabs && !(it.tab == MainTab.SOFT_SKILLS && isGosuslugiProvider)
+        }
     }
     val filteredAchievementServices = remember(achievementServices, drawerVisibleTabs) {
         achievementServices.filter { it.tab in drawerVisibleTabs }
@@ -847,6 +851,7 @@ fun MeshMainApp(
                                         MainTab.PORTFOLIO -> "Портфолио и Экзамены"
                                         MainTab.GIFTS -> "Подарки и Звезды"
                                         MainTab.CLASSMATES -> "Мой класс"
+                                        MainTab.SOFT_SKILLS -> "Учебные навыки"
                                         MainTab.RATING -> "Рейтинг"
                                         MainTab.ATTENDANCE -> "Посещаемость"
                                         MainTab.MEALS -> "Москвёнок"

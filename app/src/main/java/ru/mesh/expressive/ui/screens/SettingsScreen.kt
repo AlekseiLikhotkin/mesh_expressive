@@ -1167,7 +1167,10 @@ fun SettingsScreen(
     }
 
     if (showDockTabsDialog) {
-        val allAvailableTabs = remember { MainTab.entries.filter { it != MainTab.AUTH } }
+        val isGosuslugiProvider = ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.isGosuslugiProvider
+        val allAvailableTabs = remember(isGosuslugiProvider) {
+            MainTab.entries.filter { it != MainTab.AUTH && !(it == MainTab.SOFT_SKILLS && isGosuslugiProvider) }
+        }
         DockTabsEditorDialog(
             currentTabs = dockTabs,
             allAvailableTabs = allAvailableTabs,
@@ -1186,7 +1189,8 @@ fun SettingsScreen(
     }
 
     if (showDrawerVisibilityDialog) {
-        val allDrawerTabs = remember {
+        val isGosuslugiProvider = ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.isGosuslugiProvider
+        val allDrawerTabs = remember(isGosuslugiProvider) {
             listOf(
                 MainTab.MEALS,
                 MainTab.ATTENDANCE,
@@ -1196,7 +1200,7 @@ fun SettingsScreen(
                 MainTab.GIFTS,
                 MainTab.RATING,
                 MainTab.SETTINGS
-            )
+            ).filter { !(it == MainTab.SOFT_SKILLS && isGosuslugiProvider) }
         }
         DrawerVisibilityDialog(
             visibleTabs = drawerVisibleTabs,
