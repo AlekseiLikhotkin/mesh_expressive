@@ -1133,9 +1133,11 @@ object MeshNetworkClient {
         }
 
         val path = finalUrl.encodedPath
+        val isFamilyMobilePath = path.startsWith("/api/family/mobile/") ||
+            path.startsWith("/api/profeducation/family/mobile/")
         val effectiveMobileSubsystem = when {
             !forceSubsystemHeader.isNullOrBlank() -> forceSubsystemHeader
-            region.isCollege && path.startsWith("/api/family/mobile/") -> RegionRegistry.collegeMobileSubsystemOverride
+            region.isCollege && isFamilyMobilePath -> RegionRegistry.collegeMobileSubsystemOverride
             else -> null
         }
         if (effectiveMobileSubsystem != null) {
@@ -1156,7 +1158,7 @@ object MeshNetworkClient {
         if (region.isCollege && !path.contains("/acl/") && !path.startsWith("/api/family/web/") && request.header("X-Mes-RoleId") == null) {
             reqBuilder.addHeader("X-Mes-RoleId", collegeRoleId)
             reqChanged = true
-        } else if (region.isMoscowRegion && !region.isCollege && path.startsWith("/api/family/mobile/") && request.header("X-Mes-RoleId") == null) {
+        } else if (region.isMoscowRegion && !region.isCollege && isFamilyMobilePath && request.header("X-Mes-RoleId") == null) {
             reqBuilder.addHeader("X-Mes-RoleId", if (collegeRoleId == "2") "2" else "1")
             reqChanged = true
         }
@@ -1165,7 +1167,7 @@ object MeshNetworkClient {
             reqChanged = true
         }
 
-        if (path.startsWith("/api/family/mobile/") || path.startsWith("/api/profeducation/family/mobile/")) {
+        if (isFamilyMobilePath) {
             if (request.header("Content-Type") == null && request.body !is okhttp3.MultipartBody) {
                 reqBuilder.addHeader("Content-Type", "application/json")
                 reqChanged = true
@@ -1200,7 +1202,7 @@ object MeshNetworkClient {
             path.startsWith("/api/family/materials/") ||
             path.startsWith("/api/ej/") ||
             path.startsWith("/api/avatarmanagement/") ||
-            (region.isCollege && path.startsWith("/api/family/mobile/") && (forceAuthTokenHeader == "1" || RegionRegistry.collegeForceAuthToken))
+            (region.isCollege && isFamilyMobilePath && (forceAuthTokenHeader == "1" || RegionRegistry.collegeForceAuthToken))
         if (needsAuthToken &&
             authHeader != null &&
             authHeader.startsWith("Bearer ", ignoreCase = true) &&

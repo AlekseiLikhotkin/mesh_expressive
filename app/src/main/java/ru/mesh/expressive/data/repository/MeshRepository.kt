@@ -580,6 +580,118 @@ class MeshRepository(val sessionManager: SessionManager) {
 
     private val _cachedSubjectRanksMap = java.util.concurrent.ConcurrentHashMap<Long, List<AcademicClassRankItem>>()
     private val _cachedLessonRanksMap = java.util.concurrent.ConcurrentHashMap<String, List<AcademicClassRankItem>>()
+    private val personDataNameCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+    @Volatile private var isGamificationProfileEndpointUnavailable = false
+
+    private data class ResolvedClassmateIdentity(
+        val displayName: String,
+        val gamificationId: String,
+        val profileId: Long
+    )
+
+    private fun extractPersonNameFromJson(el: com.google.gson.JsonElement?): String {
+        val root = el?.takeIf { it.isJsonObject }?.asJsonObject ?: return ""
+        val obj = listOf("person", "data", "payload", "profile")
+            .firstNotNullOfOrNull { key -> root.get(key)?.takeIf { it.isJsonObject }?.asJsonObject }
+            ?: root
+        val ln = (obj.get("last_name") ?: obj.get("lastName"))?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
+        val fn = (obj.get("first_name") ?: obj.get("firstName"))?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
+        val fullName = (obj.get("full_name") ?: obj.get("fullName") ?: obj.get("fio"))?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
+        return when {
+            ln.isNotBlank() && fn.isNotBlank() -> "$fn $ln"
+            fn.isNotBlank() -> fn
+            ln.isNotBlank() -> ln
+            fullName.isNotBlank() -> fullName
+            else -> ""
+        }
+    }
+
+    private suspend fun resolveClassmateIdentity(
+        bearerToken: String,
+        dynamicProfileId: Long,
+        guid: String,
+        classmatesByPid: Map<Long, ClassmateItem>,
+        classmatesByGamif: Map<String, ClassmateItem>
+    ): ResolvedClassmateIdentity {
+        if (guid.isBlank()) return ResolvedClassmateIdentity("", "", 0L)
+        var name = ""
+        var gamifId = ""
+        var pid = 0L
+
+        if (!isGamificationProfileEndpointUnavailable) {
+            try {
+                val profResp = MeshNetworkClient.gamificationApi.getGamificationProfile(
+                    token = bearerToken,
+                    profileId = dynamicProfileId,
+                    subsystem = "familymp",
+                    clientType = "diary-mobile",
+                    personId = guid
+                )
+                if (profResp.isSuccessful && profResp.body() != null) {
+                    val p = profResp.body()!!
+                    val fn = p.firstName.orEmpty()
+                    val ln = p.lastName.orEmpty()
+                    gamifId = p.gamificationId.orEmpty()
+                    pid = p.id ?: 0L
+                    val cm = classmatesByPid[pid] ?: classmatesByGamif[gamifId]
+                    val fullLn = cm?.lastName?.ifBlank { ln } ?: ln
+                    name = if (fn.isNotBlank()) "$fn $fullLn".trim() else ""
+                } else if (profResp.code() == 404) {
+                    isGamificationProfileEndpointUnavailable = true
+                }
+            } catch (_: Exception) {}
+        }
+
+        if (name.isBlank()) {
+            val cached = personDataNameCache[guid.lowercase()]
+            if (!cached.isNullOrBlank()) {
+                name = cached
+            } else {
+                try {
+                    val pdResp = MeshExtendedNetworkClient.additionalServicesApi.getPersonData(
+                        token = bearerToken,
+                        personId = guid
+                    )
+                    if (pdResp.isSuccessful && pdResp.body() != null) {
+                        val parsed = extractPersonNameFromJson(pdResp.body())
+                        if (parsed.isNotBlank()) {
+                            personDataNameCache[guid.lowercase()] = parsed
+                            name = parsed
+                        }
+                    }
+                } catch (_: Exception) {}
+            }
+        }
+
+        return ResolvedClassmateIdentity(name, gamifId, pid)
+    }
+
+    private fun extractHomeworkDescriptionFromLessonJson(lObj: com.google.gson.JsonObject): String? {
+        val parts = mutableListOf<String>()
+        listOf("homework", "homework_to_give", "homework_text", "description").forEach { key ->
+            val el = lObj.get(key)
+            if (el != null && !el.isJsonNull && el.isJsonPrimitive) {
+                val s = el.asString.trim()
+                if (s.isNotBlank()) parts.add(s)
+            } else if (el != null && el.isJsonObject) {
+                val obj = el.asJsonObject
+                val d = (obj.get("description") ?: obj.get("text"))?.takeIf { !it.isJsonNull }?.asString?.trim()
+                if (!d.isNullOrBlank()) parts.add(d)
+                obj.getAsJsonArray("descriptions")?.forEach { descEl ->
+                    if (descEl.isJsonPrimitive && descEl.asString.isNotBlank()) parts.add(descEl.asString.trim())
+                }
+            }
+        }
+        lObj.getAsJsonArray("homeworks")?.forEach { hwEl ->
+            if (hwEl.isJsonPrimitive && hwEl.asString.isNotBlank()) {
+                parts.add(hwEl.asString.trim())
+            } else if (hwEl.isJsonObject) {
+                val d = (hwEl.asJsonObject.get("description") ?: hwEl.asJsonObject.get("homework"))?.takeIf { !it.isJsonNull }?.asString?.trim()
+                if (!d.isNullOrBlank()) parts.add(d)
+            }
+        }
+        return parts.distinct().takeIf { it.isNotEmpty() }?.joinToString("; ")
+    }
 
     private val _mealsBalance = MutableStateFlow(MealsBalance())
     val mealsBalance: StateFlow<MealsBalance> = _mealsBalance.asStateFlow()
@@ -1336,6 +1448,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                             val lId = lObj.get("schedule_item_id")?.takeIf { !it.isJsonNull }?.asLong
                                 ?: lObj.get("lesson_id")?.takeIf { !it.isJsonNull }?.asLong
                             val sId = lObj.get("subject_id")?.takeIf { !it.isJsonNull }?.asLong ?: 0L
+                            val hwDesc = extractHomeworkDescriptionFromLessonJson(lObj)
                             dayLessons.add(
                                 LessonScheduleItem(
                                     id = lId?.toString() ?: "po_${idx}_$dateKey",
@@ -1349,8 +1462,96 @@ class MeshRepository(val sessionManager: SessionManager) {
                                     teacherName = "",
                                     isOngoing = false,
                                     isCanceled = false,
+                                    homework = hwDesc,
                                     topic = topic
                                 )
+                            )
+                            if (!hwDesc.isNullOrBlank()) {
+                                val formattedDate = formatApiDateToReadable(dateKey, todayStr, tomorrowStr)
+                                extraHwList.add(
+                                    HomeworkItem(
+                                        id = "po_hw_${lId ?: 0}_${dateKey}_${idx}_${hwDesc.hashCode()}",
+                                        lessonId = lId,
+                                        subject = subj,
+                                        subjectId = sId,
+                                        description = hwDesc,
+                                        date = dateKey,
+                                        dueDate = formattedDate,
+                                        isDone = false,
+                                        rawDueDate = dateKey,
+                                        rawTargetDate = dateKey,
+                                        targetDate = formattedDate,
+                                        assignedDate = dateKey
+                                    )
+                                )
+                            }
+                        }
+                    }
+                    // Дополнительно пробуем /api/profeducation/eventcalendar/ для получения обычных ДЗ, если в schedule/short их нет
+                    if (activeGuid.isNotBlank()) {
+                        try {
+                            val evResp = MeshNetworkClient.eventCalendarApi.getEvents(
+                                token = currentRawAndBearer().second,
+                                profileId = dynamicProfileId,
+                                personIds = activeGuid,
+                                beginDate = mondayStr,
+                                endDate = twoWeeksSundayStr
+                            )
+                            if (evResp.isSuccessful && evResp.body()?.response != null) {
+                                evResp.body()!!.response.orEmpty().forEach { ev ->
+                                    val evStart = ev.startAt ?: ""
+                                    val evDate = if (evStart.length >= 10) evStart.substring(0, 10) else todayStr
+                                    val evHwDesc = ev.homework?.descriptions?.filter { it.isNotBlank() }?.joinToString("; ")
+                                    val eventMatCount = (ev.homework?.materials?.let { (it.countHomework ?: 0) + (it.countLearn ?: 0) + (it.countExecute ?: 0) } ?: 0) +
+                                        (ev.materials?.let { (it.countHomework ?: 0) + (it.countLearn ?: 0) + (it.countExecute ?: 0) } ?: 0)
+                                    if (!evHwDesc.isNullOrBlank()) {
+                                        val formattedDate = formatApiDateToReadable(evDate, todayStr, tomorrowStr)
+                                        val executeMatCount = (ev.homework?.materials?.countExecute ?: 0) +
+                                            (ev.materials?.countExecute ?: 0)
+                                        extraHwList.add(
+                                            HomeworkItem(
+                                                id = "ev_hw_${ev.id ?: 0}_${evDate}_${evHwDesc.hashCode()}",
+                                                lessonId = ev.id,
+                                                subject = ev.subjectName ?: "Предмет",
+                                                subjectId = ev.subjectId ?: 0L,
+                                                description = evHwDesc,
+                                                date = evDate,
+                                                dueDate = formattedDate,
+                                                isDone = (ev.homework?.executeCount ?: 0) >= (ev.homework?.totalCount ?: 1),
+                                                hasDigitalTest = executeMatCount > 0,
+                                                rawDueDate = evDate,
+                                                rawTargetDate = evDate,
+                                                targetDate = formattedDate,
+                                                assignedDate = evDate,
+                                                materialsCount = eventMatCount
+                                            )
+                                        )
+                                        val dayList = eventMap[evDate]
+                                        if (dayList != null) {
+                                            val matchIdx = dayList.indexOfFirst {
+                                                it.homework.isNullOrBlank() &&
+                                                    ((ev.id != null && it.id == ev.id.toString()) ||
+                                                        it.subject.equals(ev.subjectName, ignoreCase = true))
+                                            }
+                                            if (matchIdx >= 0) {
+                                                dayList[matchIdx] = dayList[matchIdx].copy(
+                                                    homework = evHwDesc,
+                                                    materialsCount = maxOf(dayList[matchIdx].materialsCount, eventMatCount)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                                    "HOMEWORK",
+                                    "College eventcalendar HTTP ${evResp.code()}"
+                                )
+                            }
+                        } catch (e: Exception) {
+                            ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                                "HOMEWORK",
+                                "College eventcalendar err: ${e.javaClass.simpleName}"
                             )
                         }
                     }
@@ -1488,11 +1689,19 @@ class MeshRepository(val sessionManager: SessionManager) {
             } catch (_: Exception) {
                 null
             }
-            if (RegionRegistry.currentRegion.isCollege) {
-                return mobileResp ?: mobileCall(bearer)
-            }
             if (mobileResp != null && mobileResp.isSuccessful && mobileResp.body() != null) {
                 return mobileResp
+            }
+            if (RegionRegistry.currentRegion.isCollege) {
+                val webResp = try {
+                    webCall(raw, bearer)
+                } catch (_: Exception) {
+                    null
+                }
+                if (webResp != null && webResp.isSuccessful && webResp.body() != null) {
+                    return webResp
+                }
+                return mobileResp ?: webResp ?: mobileCall(bearer)
             }
             val webResp = try {
                 webCall(raw, bearer)
@@ -1531,6 +1740,12 @@ class MeshRepository(val sessionManager: SessionManager) {
                         )
                     }
                 )
+                if (!hwResp.isSuccessful) {
+                    ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                        "HOMEWORK",
+                        "homeworks/short HTTP ${hwResp.code()} college=${RegionRegistry.currentRegion.isCollege} sid=$dynamicStudentId pid=$dynamicProfileId"
+                    )
+                }
                 val primaryHwList = if (hwResp.isSuccessful && hwResp.body() != null) {
                     val payload = hwResp.body()!!.payload.orEmpty()
                     payload.mapIndexed { idx, item ->
@@ -2232,26 +2447,16 @@ class MeshRepository(val sessionManager: SessionManager) {
                                 var pid = if (isMe) dynamicProfileId else 0L
 
                                 if (!isMe && guid.isNotBlank()) {
-                                    try {
-                                        val profResp = MeshNetworkClient.gamificationApi.getGamificationProfile(
-                                            token = bearerToken,
-                                            profileId = dynamicProfileId,
-                                            subsystem = "familymp",
-                                            clientType = "diary-mobile",
-                                            personId = guid
-                                        )
-                                        if (profResp.isSuccessful && profResp.body() != null) {
-                                            val p = profResp.body()!!
-                                            val fn = p.firstName.orEmpty()
-                                            val ln = p.lastName.orEmpty()
-                                            gamifId = p.gamificationId.orEmpty()
-                                            pid = p.id ?: 0L
-
-                                            val cm = classmatesMap[pid] ?: classmatesGamifMap[gamifId]
-                                            val fullLn = cm?.lastName?.ifBlank { ln } ?: ln
-                                            name = if (fn.isNotBlank()) "$fn $fullLn".trim() else ""
-                                        }
-                                    } catch (_: Exception) {}
+                                    val resolved = resolveClassmateIdentity(
+                                        bearerToken = bearerToken,
+                                        dynamicProfileId = dynamicProfileId,
+                                        guid = guid,
+                                        classmatesByPid = classmatesMap,
+                                        classmatesByGamif = classmatesGamifMap
+                                    )
+                                    name = resolved.displayName
+                                    gamifId = resolved.gamificationId
+                                    pid = resolved.profileId
                                 }
 
                                 AcademicClassRankItem(
@@ -3371,7 +3576,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                             val guid = item.personId.orEmpty()
 
                             val existing = cachedRanksMap[guid]
-                            var name = existing?.displayName ?: ""
+                            val rawExistingName = existing?.displayName.orEmpty()
+                            var name = if (rawExistingName.startsWith("Ученик ") || rawExistingName == "Одноклассник") "" else rawExistingName
                             var gamifId = existing?.gamificationId ?: ""
                             var pid = existing?.profileId ?: 0L
 
@@ -3380,26 +3586,16 @@ class MeshRepository(val sessionManager: SessionManager) {
                                 gamifId = _gamificationProfile.value.gamificationId.orEmpty()
                                 pid = dynamicProfileId
                             } else if (name.isBlank() && guid.isNotBlank()) {
-                                try {
-                                    val profResp = MeshNetworkClient.gamificationApi.getGamificationProfile(
-                                        token = bearerToken,
-                                        profileId = dynamicProfileId,
-                                        subsystem = "familymp",
-                                        clientType = "diary-mobile",
-                                        personId = guid
-                                    )
-                                    if (profResp.isSuccessful && profResp.body() != null) {
-                                        val p = profResp.body()!!
-                                        val fn = p.firstName.orEmpty()
-                                        val ln = p.lastName.orEmpty()
-                                        gamifId = p.gamificationId.orEmpty()
-                                        pid = p.id ?: 0L
-
-                                        val cm = classmatesMap[pid] ?: classmatesGamifMap[gamifId]
-                                        val fullLn = cm?.lastName?.ifBlank { ln } ?: ln
-                                        name = if (fn.isNotBlank()) "$fn $fullLn".trim() else ""
-                                    }
-                                } catch (_: Exception) {}
+                                val resolved = resolveClassmateIdentity(
+                                    bearerToken = bearerToken,
+                                    dynamicProfileId = dynamicProfileId,
+                                    guid = guid,
+                                    classmatesByPid = classmatesMap,
+                                    classmatesByGamif = classmatesGamifMap
+                                )
+                                name = resolved.displayName
+                                if (resolved.gamificationId.isNotBlank()) gamifId = resolved.gamificationId
+                                if (resolved.profileId > 0L) pid = resolved.profileId
                             }
 
                             AcademicClassRankItem(
@@ -3561,7 +3757,8 @@ class MeshRepository(val sessionManager: SessionManager) {
 
                             val existing = cachedRanksMap[lowerGuid]
                             val cm = classmatesByGuid[lowerGuid] ?: (existing?.profileId?.let { classmatesByPid[it] })
-                            var name = existing?.displayName ?: ""
+                            val rawExistingName = existing?.displayName.orEmpty()
+                            var name = if (rawExistingName.startsWith("Ученик ") || rawExistingName == "Одноклассник") "" else rawExistingName
                             var gamifId = existing?.gamificationId ?: cm?.gamificationId.orEmpty()
                             var pid = existing?.profileId ?: cm?.profileId ?: 0L
 
@@ -3572,26 +3769,16 @@ class MeshRepository(val sessionManager: SessionManager) {
                             } else if (name.isBlank() && cm != null) {
                                 name = "${cm.lastName} ${cm.firstName}".trim()
                             } else if (name.isBlank() && guid.isNotBlank()) {
-                                try {
-                                    val profResp = MeshNetworkClient.gamificationApi.getGamificationProfile(
-                                        token = bearerToken,
-                                        profileId = dynamicProfileId,
-                                        subsystem = "familymp",
-                                        clientType = "diary-mobile",
-                                        personId = guid
-                                    )
-                                    if (profResp.isSuccessful && profResp.body() != null) {
-                                        val p = profResp.body()!!
-                                        val fn = p.firstName.orEmpty()
-                                        val ln = p.lastName.orEmpty()
-                                        gamifId = p.gamificationId.orEmpty()
-                                        pid = p.id ?: 0L
-
-                                        val matchedCm = classmatesByPid[pid] ?: classmatesByGamif[gamifId]
-                                        val fullLn = matchedCm?.lastName?.ifBlank { ln } ?: ln
-                                        name = if (fn.isNotBlank()) "$fn $fullLn".trim() else ""
-                                    }
-                                } catch (_: Exception) {}
+                                val resolved = resolveClassmateIdentity(
+                                    bearerToken = bearerToken,
+                                    dynamicProfileId = dynamicProfileId,
+                                    guid = guid,
+                                    classmatesByPid = classmatesByPid,
+                                    classmatesByGamif = classmatesByGamif
+                                )
+                                name = resolved.displayName
+                                if (resolved.gamificationId.isNotBlank()) gamifId = resolved.gamificationId
+                                if (resolved.profileId > 0L) pid = resolved.profileId
                             }
 
                             val serverAvg = item.rank?.averageMarkFive ?: 0.0
