@@ -1,12 +1,24 @@
 package ru.mesh.expressive.data.remote
 
 import android.content.Context
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import org.json.JSONObject
 import ru.mesh.expressive.BuildConfig
+import java.io.File
+import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 data class GitHubReleaseInfo(
     val tagName: String,
@@ -20,6 +32,24 @@ class GitHubUpdateManager {
 
     companion object {
         private const val GITHUB_REPO = "ametistik1337/mesh_expressive"
+        private const val PARALLEL_CHUNKS = 6
+        private const val MIN_PARALLEL_BYTES = 1024L * 1024L
+        private const val BUFFER_SIZE = 32 * 1024
+    }
+
+    private fun buildDownloadClient(): OkHttpClient {
+        val dispatcher = Dispatcher().apply {
+            maxRequests = 12
+            maxRequestsPerHost = 8
+        }
+        return OkHttpClient.Builder()
+            .dispatcher(dispatcher)
+            .connectionPool(ConnectionPool(8, 2, TimeUnit.MINUTES))
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .build()
     }
 
     suspend fun checkForUpdates(): GitHubReleaseInfo? = withContext(Dispatchers.IO) {
@@ -92,31 +122,151 @@ class GitHubUpdateManager {
         downloadUrl: String,
         tagName: String,
         onProgress: (Float) -> Unit
-    ): Result<java.io.File> = withContext(Dispatchers.IO) {
+    ): Result<File> = withContext(Dispatchers.IO) {
+        val safeTag = tagName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        val outFile = File(context.cacheDir, "mesh_update_$safeTag.apk")
+        val tempFile = File(context.cacheDir, "mesh_update_$safeTag.apk.part")
+        if (outFile.exists()) outFile.delete()
+        if (tempFile.exists()) tempFile.delete()
+
+        val client = buildDownloadClient()
         try {
-            val client = okhttp3.OkHttpClient.Builder()
-                .followRedirects(true)
-                .followSslRedirects(true)
-                .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
-                .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
-                .build()
-            val req = okhttp3.Request.Builder()
-                .url(downloadUrl)
+            val probe = probeRemoteFile(client, downloadUrl)
+            val downloadedOk = if (probe != null && probe.acceptsRanges && probe.contentLength >= MIN_PARALLEL_BYTES) {
+                runCatching {
+                    downloadParallel(client, probe.resolvedUrl, probe.contentLength, tempFile, onProgress)
+                }.onFailure { e ->
+                    if (e is CancellationException) throw e
+                    if (tempFile.exists()) tempFile.delete()
+                }.isSuccess
+            } else {
+                false
+            }
+
+            if (!downloadedOk) {
+                downloadSingleStream(client, probe?.resolvedUrl ?: downloadUrl, tempFile, onProgress)
+            }
+
+            if (outFile.exists()) outFile.delete()
+            if (!tempFile.renameTo(outFile)) {
+                tempFile.copyTo(outFile, overwrite = true)
+                tempFile.delete()
+            }
+            onProgress(1f)
+            Result.success(outFile)
+        } catch (e: CancellationException) {
+            if (tempFile.exists()) tempFile.delete()
+            throw e
+        } catch (e: Exception) {
+            if (tempFile.exists()) tempFile.delete()
+            Result.failure(e)
+        }
+    }
+
+    private data class RemoteProbe(
+        val resolvedUrl: String,
+        val contentLength: Long,
+        val acceptsRanges: Boolean
+    )
+
+    private fun probeRemoteFile(client: OkHttpClient, url: String): RemoteProbe? {
+        return try {
+            val req = Request.Builder()
+                .url(url)
+                .head()
                 .addHeader("User-Agent", "MeshExpressive-Android")
                 .build()
-            val resp = client.newCall(req).execute()
-            if (!resp.isSuccessful) {
-                return@withContext Result.failure(IllegalStateException("HTTP ${resp.code}"))
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                val len = resp.header("Content-Length")?.toLongOrNull() ?: -1L
+                val acceptRanges = resp.header("Accept-Ranges").orEmpty()
+                val supportsRanges = acceptRanges.contains("bytes", ignoreCase = true)
+                RemoteProbe(
+                    resolvedUrl = resp.request.url.toString(),
+                    contentLength = len,
+                    acceptsRanges = supportsRanges
+                )
             }
-            val body = resp.body ?: return@withContext Result.failure(IllegalStateException("Пустой ответ"))
-            val totalBytes = body.contentLength()
-            val safeTag = tagName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-            val outFile = java.io.File(context.cacheDir, "mesh_update_$safeTag.apk")
-            if (outFile.exists()) outFile.delete()
+        } catch (_: Exception) {
+            null
+        }
+    }
 
+    private suspend fun downloadParallel(
+        client: OkHttpClient,
+        url: String,
+        totalBytes: Long,
+        targetFile: File,
+        onProgress: (Float) -> Unit
+    ) = coroutineScope {
+        RandomAccessFile(targetFile, "rw").use { raf ->
+            raf.setLength(totalBytes)
+        }
+
+        val chunkSize = totalBytes / PARALLEL_CHUNKS
+        val totalDownloaded = AtomicLong(0L)
+        val lastReportedBytes = AtomicLong(0L)
+
+        val jobs = (0 until PARALLEL_CHUNKS).map { index ->
+            val start = index * chunkSize
+            val end = if (index == PARALLEL_CHUNKS - 1) totalBytes - 1L else (start + chunkSize - 1L)
+            async(Dispatchers.IO) {
+                val req = Request.Builder()
+                    .url(url)
+                    .addHeader("User-Agent", "MeshExpressive-Android")
+                    .addHeader("Range", "bytes=$start-$end")
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (resp.code != 206) {
+                        throw IllegalStateException("Range not honored: HTTP ${resp.code}")
+                    }
+                    val body = resp.body ?: throw IllegalStateException("Пустой ответ чанка $index")
+                    body.byteStream().use { input ->
+                        RandomAccessFile(targetFile, "rw").use { raf ->
+                            raf.seek(start)
+                            val buf = ByteArray(BUFFER_SIZE)
+                            var offset = start
+                            var read: Int
+                            while (input.read(buf).also { read = it } != -1) {
+                                val remaining = (end - offset + 1L).toInt().coerceAtMost(read)
+                                if (remaining <= 0) break
+                                raf.write(buf, 0, remaining)
+                                offset += remaining
+                                val sum = totalDownloaded.addAndGet(remaining.toLong())
+                                val prev = lastReportedBytes.get()
+                                if (sum - prev >= 64 * 1024 || sum >= totalBytes) {
+                                    if (lastReportedBytes.compareAndSet(prev, sum)) {
+                                        onProgress((sum.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        jobs.awaitAll()
+    }
+
+    private fun downloadSingleStream(
+        client: OkHttpClient,
+        url: String,
+        targetFile: File,
+        onProgress: (Float) -> Unit
+    ) {
+        val req = Request.Builder()
+            .url(url)
+            .addHeader("User-Agent", "MeshExpressive-Android")
+            .build()
+        client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) {
+                throw IllegalStateException("HTTP ${resp.code}")
+            }
+            val body = resp.body ?: throw IllegalStateException("Пустой ответ")
+            val totalBytes = body.contentLength()
             body.byteStream().use { input ->
-                outFile.outputStream().use { output: java.io.FileOutputStream ->
-                    val buf = ByteArray(16 * 1024)
+                targetFile.outputStream().use { output ->
+                    val buf = ByteArray(BUFFER_SIZE)
                     var downloaded = 0L
                     var read: Int
                     while (input.read(buf).also { read = it } != -1) {
@@ -129,10 +279,6 @@ class GitHubUpdateManager {
                     output.flush()
                 }
             }
-            onProgress(1f)
-            Result.success(outFile)
-        } catch (e: Exception) {
-            Result.failure(e)
         }
     }
 }
