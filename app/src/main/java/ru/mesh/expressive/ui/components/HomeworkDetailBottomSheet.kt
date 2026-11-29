@@ -182,10 +182,18 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                                     color = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.weight(1f)
                                 )
-                                if (hw.description.isNotBlank()) {
+                                val cleanDescription = remember(hw.description) {
+                                    hw.description
+                                        .lines()
+                                        .map { it.trim() }
+                                        .filter { it.isNotEmpty() }
+                                        .distinct()
+                                        .joinToString("\n")
+                                }
+                                if (cleanDescription.isNotBlank()) {
                                     IconButton(
                                         onClick = {
-                                            clipboardManager.setText(AnnotatedString(hw.description))
+                                            clipboardManager.setText(AnnotatedString(cleanDescription))
                                             Toast.makeText(context, "Задание скопировано", Toast.LENGTH_SHORT).show()
                                         },
                                         modifier = Modifier.size(32.dp)
@@ -202,7 +210,13 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                             Spacer(modifier = Modifier.height(8.dp))
                             SelectionContainer {
                                 LinkifiedText(
-                                    text = hw.description.ifBlank { "Описание задания отсутствует" },
+                                    text = hw.description
+                                        .lines()
+                                        .map { it.trim() }
+                                        .filter { it.isNotEmpty() }
+                                        .distinct()
+                                        .joinToString("\n")
+                                        .ifBlank { "Описание задания отсутствует" },
                                     style = MaterialTheme.typography.bodyLarge,
                                     fontWeight = FontWeight.Normal,
                                     color = MaterialTheme.colorScheme.onSurface

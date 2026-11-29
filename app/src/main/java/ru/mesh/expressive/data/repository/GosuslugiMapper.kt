@@ -345,7 +345,10 @@ object GosuslugiMapper {
                 val parsedMark = parseMarkValue(firstMark)
 
                 val lessonHws = hwByLesson[lessonId].orEmpty()
-                val hwText = lessonHws.mapNotNull { it.description?.trim()?.takeIf { d -> d.isNotEmpty() } }
+                val hwText = lessonHws
+                    .flatMap { it.description.orEmpty().lines() }
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
                     .distinct()
                     .joinToString("\n")
                     .ifBlank { null }
@@ -421,6 +424,15 @@ object GosuslugiMapper {
         return result
     }
 
+    private fun deduplicateHomeworkText(raw: String?): String {
+        return raw.orEmpty()
+            .lines()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .joinToString("\n")
+    }
+
     fun mapHomeworks(homeworks: List<EpguHomeworkDto>): List<HomeworkItem> {
         return homeworks.map { dto ->
             val dueDate = extractDate(dto.planReadyDate)
@@ -447,7 +459,7 @@ object GosuslugiMapper {
                 lessonId = dto.readyLessonId?.toLongOrNull() ?: dto.issueLessonId?.toLongOrNull(),
                 subject = dto.subjectName.orEmpty(),
                 subjectId = dto.subjectId?.toLongOrNull() ?: 0L,
-                description = dto.description.orEmpty(),
+                description = deduplicateHomeworkText(dto.description),
                 date = dueDate,
                 dueDate = dueDate,
                 isDone = false,
@@ -462,6 +474,12 @@ object GosuslugiMapper {
                 targetDate = dueDate,
                 assignedDate = assignedDate
             )
+        }.distinctBy { item ->
+            if (item.lessonId != null && item.description.isNotBlank()) {
+                "${item.lessonId}|${item.subject.trim()}|${item.description.trim()}"
+            } else {
+                item.id.ifBlank { "${item.date}|${item.subject}|${item.description}" }
+            }
         }
     }
 
