@@ -139,11 +139,13 @@ fun WallpaperCropDialog(
     var offset by remember { mutableStateOf(Offset.Zero) }
     var activeFrameW by remember { mutableFloatStateOf(0f) }
     var activeFrameH by remember { mutableFloatStateOf(0f) }
+    val cropModes = remember { listOf("CROP" to "Обрезка", "STRETCH" to "Растянуть") }
+    var selectedCropMode by remember { mutableStateOf(cropModes.first()) }
 
     LaunchedEffect(imageUri) {
         isLoading = true
         sourceBitmap = withContext(Dispatchers.IO) {
-            decodeSampledBitmap(context, imageUri, maxDim = 2048)
+            decodeSampledBitmap(context, imageUri, maxDim = 3840)
         }
         scale = 1f
         offset = Offset.Zero
@@ -261,54 +263,70 @@ fun WallpaperCropDialog(
                             )
                         }
 
+                        val isStretchMode = selectedCropMode.first == "STRETCH"
                         Box(
                             modifier = Modifier
                                 .size(frameWidthDp, frameHeightDp)
                                 .clip(RoundedCornerShape(24.dp))
                                 .background(Color.Black)
-                                .pointerInput(bmp, frameW, frameH) {
-                                    detectTransformGestures { _, pan, zoom, _ ->
-                                        val newScale = (scale * zoom).coerceIn(1f, 5f)
-                                        val newOffset = clampOffset(offset + pan, newScale)
-                                        scale = newScale
-                                        offset = newOffset
+                                .then(
+                                    if (!isStretchMode) {
+                                        Modifier.pointerInput(bmp, frameW, frameH) {
+                                            detectTransformGestures { _, pan, zoom, _ ->
+                                                val newScale = (scale * zoom).coerceIn(1f, 5f)
+                                                val newOffset = clampOffset(offset + pan, newScale)
+                                                scale = newScale
+                                                offset = newOffset
+                                            }
+                                        }
+                                    } else {
+                                        Modifier
                                     }
-                                },
+                                ),
                             contentAlignment = Alignment.Center
                         ) {
-                            Image(
-                                bitmap = bmp.asImageBitmap(),
-                                contentDescription = null,
-                                contentScale = ContentScale.FillBounds,
-                                modifier = Modifier
-                                    .size(baseWidthDp, baseHeightDp)
-                                    .graphicsLayer {
-                                        scaleX = scale
-                                        scaleY = scale
-                                        translationX = offset.x
-                                        translationY = offset.y
+                            if (isStretchMode) {
+                                Image(
+                                    bitmap = bmp.asImageBitmap(),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.FillBounds,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                Image(
+                                    bitmap = bmp.asImageBitmap(),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.FillBounds,
+                                    modifier = Modifier
+                                        .size(baseWidthDp, baseHeightDp)
+                                        .graphicsLayer {
+                                            scaleX = scale
+                                            scaleY = scale
+                                            translationX = offset.x
+                                            translationY = offset.y
+                                        }
+                                )
+
+                                Canvas(modifier = Modifier.fillMaxSize()) {
+                                    val lineColor = Color.White.copy(alpha = 0.35f)
+                                    val strokePx = 1.dp.toPx()
+                                    val thirdW = size.width / 3f
+                                    val thirdH = size.height / 3f
+
+                                    for (i in 1..2) {
+                                        drawLine(
+                                            color = lineColor,
+                                            start = Offset(thirdW * i, 0f),
+                                            end = Offset(thirdW * i, size.height),
+                                            strokeWidth = strokePx
+                                        )
+                                        drawLine(
+                                            color = lineColor,
+                                            start = Offset(0f, thirdH * i),
+                                            end = Offset(size.width, thirdH * i),
+                                            strokeWidth = strokePx
+                                        )
                                     }
-                            )
-
-                            Canvas(modifier = Modifier.fillMaxSize()) {
-                                val lineColor = Color.White.copy(alpha = 0.35f)
-                                val strokePx = 1.dp.toPx()
-                                val thirdW = size.width / 3f
-                                val thirdH = size.height / 3f
-
-                                for (i in 1..2) {
-                                    drawLine(
-                                        color = lineColor,
-                                        start = Offset(thirdW * i, 0f),
-                                        end = Offset(thirdW * i, size.height),
-                                        strokeWidth = strokePx
-                                    )
-                                    drawLine(
-                                        color = lineColor,
-                                        start = Offset(0f, thirdH * i),
-                                        end = Offset(size.width, thirdH * i),
-                                        strokeWidth = strokePx
-                                    )
                                 }
                             }
 
@@ -325,10 +343,26 @@ fun WallpaperCropDialog(
                     }
                 }
 
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    M3ConnectedButtonGroup(
+                        items = cropModes,
+                        selectedItem = selectedCropMode,
+                        onItemSelected = { selectedCropMode = it },
+                        label = { it.second },
+                        showCheckmark = true,
+                        scrollable = false
+                    )
+                }
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 24.dp, vertical = 16.dp),
+                        .padding(horizontal = 24.dp, vertical = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -351,6 +385,7 @@ fun WallpaperCropDialog(
                             val bmp = sourceBitmap ?: return@Button
                             if (isSaving) return@Button
                             isSaving = true
+                            val stretchMode = selectedCropMode.first == "STRETCH"
                             scope.launch {
                                 val savedPath = withContext(Dispatchers.IO) {
                                     cropAndSaveWallpaper(
@@ -359,7 +394,8 @@ fun WallpaperCropDialog(
                                         frameW = activeFrameW,
                                         frameH = activeFrameH,
                                         scale = scale,
-                                        offset = offset
+                                        offset = offset,
+                                        stretchToScreen = stretchMode
                                     )
                                 }
                                 isSaving = false
@@ -454,51 +490,45 @@ private fun cropAndSaveWallpaper(
     frameW: Float,
     frameH: Float,
     scale: Float,
-    offset: Offset
+    offset: Offset,
+    stretchToScreen: Boolean = false
 ): String? {
     return try {
-        val bmpW = bitmap.width.toFloat()
-        val bmpH = bitmap.height.toFloat()
         val safeFrameW = frameW.coerceAtLeast(1f)
         val safeFrameH = frameH.coerceAtLeast(1f)
-        val baseScale = max(safeFrameW / bmpW, safeFrameH / bmpH)
-        val effectiveScale = baseScale * scale
-
-        val centerBmpX = bmpW / 2f - offset.x / effectiveScale
-        val centerBmpY = bmpH / 2f - offset.y / effectiveScale
-        val visBmpW = safeFrameW / effectiveScale
-        val visBmpH = safeFrameH / effectiveScale
-
-        val cropLeft = (centerBmpX - visBmpW / 2f).roundToInt().coerceIn(0, bitmap.width - 1)
-        val cropTop = (centerBmpY - visBmpH / 2f).roundToInt().coerceIn(0, bitmap.height - 1)
-        val cropW = visBmpW.roundToInt().coerceIn(1, bitmap.width - cropLeft)
-        val cropH = visBmpH.roundToInt().coerceIn(1, bitmap.height - cropTop)
-
-        val cropped = Bitmap.createBitmap(bitmap, cropLeft, cropTop, cropW, cropH)
-        val maxOutputDim = 1440
-        val finalBitmap = if (max(cropped.width, cropped.height) > maxOutputDim) {
-            val ratio = min(
-                maxOutputDim.toFloat() / cropped.width,
-                maxOutputDim.toFloat() / cropped.height
-            )
-            val targetW = (cropped.width * ratio).roundToInt().coerceAtLeast(1)
-            val targetH = (cropped.height * ratio).roundToInt().coerceAtLeast(1)
-            Bitmap.createScaledBitmap(cropped, targetW, targetH, true).also {
-                if (it != cropped) cropped.recycle()
-            }
+        val finalBitmap = if (stretchToScreen) {
+            val screenAspect = safeFrameW / safeFrameH
+            val targetH = max(bitmap.height, 2160).coerceAtMost(3200)
+            val targetW = (targetH * screenAspect).roundToInt().coerceAtLeast(1)
+            Bitmap.createScaledBitmap(bitmap, targetW, targetH, true)
         } else {
-            cropped
+            val bmpW = bitmap.width.toFloat()
+            val bmpH = bitmap.height.toFloat()
+            val baseScale = max(safeFrameW / bmpW, safeFrameH / bmpH)
+            val effectiveScale = baseScale * scale
+
+            val centerBmpX = bmpW / 2f - offset.x / effectiveScale
+            val centerBmpY = bmpH / 2f - offset.y / effectiveScale
+            val visBmpW = safeFrameW / effectiveScale
+            val visBmpH = safeFrameH / effectiveScale
+
+            val cropLeft = (centerBmpX - visBmpW / 2f).roundToInt().coerceIn(0, bitmap.width - 1)
+            val cropTop = (centerBmpY - visBmpH / 2f).roundToInt().coerceIn(0, bitmap.height - 1)
+            val cropW = visBmpW.roundToInt().coerceIn(1, bitmap.width - cropLeft)
+            val cropH = visBmpH.roundToInt().coerceIn(1, bitmap.height - cropTop)
+
+            Bitmap.createBitmap(bitmap, cropLeft, cropTop, cropW, cropH)
         }
 
         context.filesDir.listFiles { _, name ->
-            name.startsWith("custom_wallpaper_") && name.endsWith(".jpg")
+            name.startsWith("custom_wallpaper_") && (name.endsWith(".jpg") || name.endsWith(".png"))
         }?.forEach { oldFile ->
             oldFile.delete()
         }
 
-        val outFile = File(context.filesDir, "custom_wallpaper_${System.currentTimeMillis()}.jpg")
+        val outFile = File(context.filesDir, "custom_wallpaper_${System.currentTimeMillis()}.png")
         FileOutputStream(outFile).use { fos ->
-            finalBitmap.compress(Bitmap.CompressFormat.JPEG, 92, fos)
+            finalBitmap.compress(Bitmap.CompressFormat.PNG, 100, fos)
         }
         if (finalBitmap != bitmap) {
             finalBitmap.recycle()
