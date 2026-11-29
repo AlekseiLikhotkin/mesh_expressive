@@ -41,8 +41,13 @@ class MeshMainViewModel(
     val sessionManager: SessionManager
 ) : ViewModel() {
 
+    fun resolveStartTab(): MainTab {
+        val saved = try { MainTab.valueOf(sessionManager.startTab) } catch (_: Exception) { MainTab.DASHBOARD }
+        return if (saved == MainTab.AUTH) MainTab.DASHBOARD else saved
+    }
+
     private val _currentTab = MutableStateFlow(
-        if (sessionManager.isLoggedIn) MainTab.DASHBOARD else MainTab.AUTH
+        if (sessionManager.isLoggedIn) resolveStartTab() else MainTab.AUTH
     )
     val currentTab: StateFlow<MainTab> = _currentTab.asStateFlow()
 
@@ -496,7 +501,7 @@ class MeshMainViewModel(
         _isTokenRefreshOverlayDismissed.value = true
         _showReAuthDialog.value = false
         if (_currentTab.value == MainTab.AUTH) {
-            _currentTab.value = MainTab.DASHBOARD
+            _currentTab.value = resolveStartTab()
         }
         repository.loadCachedData()
     }
@@ -518,7 +523,7 @@ class MeshMainViewModel(
     fun dismissReAuthDialog() {
         _showReAuthDialog.value = false
         if (_currentTab.value == MainTab.AUTH) {
-            _currentTab.value = MainTab.DASHBOARD
+            _currentTab.value = resolveStartTab()
         }
         repository.loadCachedData()
     }
@@ -672,7 +677,8 @@ class MeshMainViewModel(
         }
         val cur = _currentTab.value
         if (cur != MainTab.DASHBOARD && cur != MainTab.AUTH) {
-            _currentTab.value = MainTab.DASHBOARD
+            _currentTab.value = resolveStartTab()
+        updateCanNavigateBack()
             updateCanNavigateBack()
             return true
         }
@@ -845,7 +851,8 @@ class MeshMainViewModel(
             sessionManager.clearSessionIdentity(clearProfileId = true)
         }
         sessionManager.authToken = token
-        _currentTab.value = MainTab.DASHBOARD
+        _currentTab.value = resolveStartTab()
+        updateCanNavigateBack()
         viewModelScope.launch {
             _isRefreshing.value = true
             try {

@@ -288,14 +288,6 @@ fun MeshMainApp(
     val view = LocalView.current
     val context = LocalContext.current
 
-    LaunchedEffect(Unit) {
-        val savedTabStr = viewModel.sessionManager.startTab
-        val savedTab = try { MainTab.valueOf(savedTabStr) } catch (_: Exception) { MainTab.DASHBOARD }
-        if (savedTab != MainTab.DASHBOARD) {
-            viewModel.selectTab(savedTab)
-        }
-    }
-
     var isDockClickAnimating by remember { mutableStateOf(false) }
 
     // Sync pager when currentTab changes (e.g. from drawer or external navigation)
