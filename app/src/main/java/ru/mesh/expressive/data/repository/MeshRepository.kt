@@ -2409,6 +2409,108 @@ class MeshRepository(val sessionManager: SessionManager) {
                     _mealsBalance.value = updated
                     sessionManager.cachedMealsBalance = updated
                 }
+
+                // Меню столовой на сегодня и завтра (комплексы + буфет)
+                val parsedMenu = mutableListOf<MealMenuItem>()
+                fun parseMenuResponse(el: com.google.gson.JsonElement?, defaultCategory: String) {
+                    val arr = when {
+                        el == null || el.isJsonNull -> null
+                        el.isJsonArray -> el.asJsonArray
+                        el.isJsonObject -> {
+                            val o = el.asJsonObject
+                            o.getAsJsonArray("items")
+                                ?: o.getAsJsonArray("complexes")
+                                ?: o.getAsJsonArray("menu")
+                                ?: o.getAsJsonArray("payload")
+                                ?: o.getAsJsonArray("dishes")
+                        }
+                        else -> null
+                    } ?: return
+                    arr.forEach { entry ->
+                        if (!entry.isJsonObject) return@forEach
+                        val obj = entry.asJsonObject
+                        val dateRaw = (obj.get("date") ?: obj.get("day"))?.takeIf { !it.isJsonNull }?.asString.orEmpty().take(10)
+                        val nestedComplexes = obj.getAsJsonArray("complexes")
+                        val nestedDishes = obj.getAsJsonArray("dishes") ?: obj.getAsJsonArray("items")
+                        if (nestedComplexes != null && nestedComplexes.size() > 0) {
+                            nestedComplexes.forEach { cEl ->
+                                if (!cEl.isJsonObject) return@forEach
+                                val cObj = cEl.asJsonObject
+                                val title = (cObj.get("name") ?: cObj.get("title"))?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
+                                val kind = (cObj.get("mealType") ?: cObj.get("kind") ?: cObj.get("category"))?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
+                                val cat = when {
+                                    kind.contains("breakfast", ignoreCase = true) || title.contains("завтрак", ignoreCase = true) -> "Завтрак"
+                                    kind.contains("lunch", ignoreCase = true) || kind.contains("dinner", ignoreCase = true) || title.contains("обед", ignoreCase = true) -> "Обед"
+                                    kind.contains("snack", ignoreCase = true) || title.contains("полдник", ignoreCase = true) -> "Полдник"
+                                    else -> defaultCategory
+                                }
+                                val dishesList = (cObj.getAsJsonArray("dishes") ?: cObj.getAsJsonArray("items"))?.mapNotNull { dEl ->
+                                    if (dEl.isJsonObject) {
+                                        (dEl.asJsonObject.get("name") ?: dEl.asJsonObject.get("title"))?.takeIf { !it.isJsonNull }?.asString?.trim()
+                                    } else if (dEl.isJsonPrimitive) dEl.asString.trim() else null
+                                }.orEmpty().filter { it.isNotBlank() }
+                                val rawPrice = (cObj.get("price") ?: cObj.get("totalPrice"))?.takeIf { !it.isJsonNull }?.asLong
+                                val priceRub = rawPrice?.let { if (it > 0) it / 100.0 else null }
+                                if (title.isNotBlank() || dishesList.isNotEmpty()) {
+                                    parsedMenu.add(
+                                        MealMenuItem(
+                                            date = dateRaw.ifBlank { todayStr },
+                                            category = cat,
+                                            title = title.ifBlank { cat },
+                                            dishes = dishesList,
+                                            priceRub = priceRub
+                                        )
+                                    )
+                                }
+                            }
+                        } else {
+                            val title = (obj.get("name") ?: obj.get("title"))?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
+                            val kind = (obj.get("mealType") ?: obj.get("kind") ?: obj.get("category"))?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
+                            val cat = when {
+                                kind.contains("breakfast", ignoreCase = true) || title.contains("завтрак", ignoreCase = true) -> "Завтрак"
+                                kind.contains("lunch", ignoreCase = true) || kind.contains("dinner", ignoreCase = true) || title.contains("обед", ignoreCase = true) -> "Обед"
+                                kind.contains("snack", ignoreCase = true) || title.contains("полдник", ignoreCase = true) -> "Полдник"
+                                else -> defaultCategory
+                            }
+                            val dishesList = nestedDishes?.mapNotNull { dEl ->
+                                if (dEl.isJsonObject) {
+                                    (dEl.asJsonObject.get("name") ?: dEl.asJsonObject.get("title"))?.takeIf { !it.isJsonNull }?.asString?.trim()
+                                } else if (dEl.isJsonPrimitive) dEl.asString.trim() else null
+                            }.orEmpty().filter { it.isNotBlank() }
+                            val rawPrice = (obj.get("price") ?: obj.get("totalPrice"))?.takeIf { !it.isJsonNull }?.asLong
+                            val priceRub = rawPrice?.let { if (it > 0) it / 100.0 else null }
+                            if (title.isNotBlank() || dishesList.isNotEmpty()) {
+                                parsedMenu.add(
+                                    MealMenuItem(
+                                        date = dateRaw.ifBlank { todayStr },
+                                        category = cat,
+                                        title = title.ifBlank { cat },
+                                        dishes = dishesList,
+                                        priceRub = priceRub
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+
+                runCatching {
+                    val complexResp = MeshNetworkClient.mealsApi.getComplexMenu(
+                        bearerToken, "familymp", "diary-mobile", clientIdObjectJson, todayStr, tomorrowStr
+                    )
+                    if (complexResp.isSuccessful) parseMenuResponse(complexResp.body(), "Комплекс")
+                }
+                runCatching {
+                    val buffetResp = MeshNetworkClient.mealsApi.getBuffetMenu(
+                        bearerToken, "familymp", "diary-mobile", clientIdObjectJson, todayStr, tomorrowStr
+                    )
+                    if (buffetResp.isSuccessful) parseMenuResponse(buffetResp.body(), "Буфет")
+                }
+                if (parsedMenu.isNotEmpty()) {
+                    val updated = _mealsBalance.value.copy(menuItems = parsedMenu)
+                    _mealsBalance.value = updated
+                    sessionManager.cachedMealsBalance = updated
+                }
             }
         } catch (_: Exception) {}
 

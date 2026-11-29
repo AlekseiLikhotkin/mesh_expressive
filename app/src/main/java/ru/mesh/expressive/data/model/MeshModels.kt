@@ -1031,7 +1031,16 @@ data class MealsBalance(
     val dailyLimitRub: Double? = null,
     val hotMealSubscribed: Boolean = false,
     val cardId: String = "",
-    val transactions: List<MealTransaction> = emptyList()
+    val transactions: List<MealTransaction> = emptyList(),
+    val menuItems: List<MealMenuItem> = emptyList()
+)
+
+data class MealMenuItem(
+    val date: String = "",
+    val category: String = "",
+    val title: String = "",
+    val dishes: List<String> = emptyList(),
+    val priceRub: Double? = null
 )
 
 data class MealTransaction(

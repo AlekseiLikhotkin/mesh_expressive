@@ -938,6 +938,28 @@ interface MeshMealsApi {
         @Query("from") from: String,
         @Query("to") to: String
     ): Response<OrdersHistoryResponse>
+
+    @GET("menu/complexes")
+    suspend fun getComplexMenu(
+        @Header("Authorization") token: String,
+        @Header("X-Mes-Subsystem") subsystem: String = "familymp",
+        @Header("client-type") clientType: String = "diary-mobile",
+        @Query("clientId") clientId: String,
+        @Query("from") from: String,
+        @Query("to") to: String,
+        @Query("withPreorder") withPreorder: Boolean = false
+    ): Response<com.google.gson.JsonElement>
+
+    @GET("menu/buffet")
+    suspend fun getBuffetMenu(
+        @Header("Authorization") token: String,
+        @Header("X-Mes-Subsystem") subsystem: String = "familymp",
+        @Header("client-type") clientType: String = "diary-mobile",
+        @Query("clientId") clientId: String,
+        @Query("from") from: String,
+        @Query("to") to: String,
+        @Query("withFoodbox") withFoodbox: Boolean = false
+    ): Response<com.google.gson.JsonElement>
 }
 
 data class AdditionalMaterialsRequest(

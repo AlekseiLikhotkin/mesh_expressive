@@ -558,7 +558,7 @@ fun MeshMainApp(
                     modifier = Modifier
                         .width(320.dp)
                         .fillMaxHeight(),
-                    drawerContainerColor = if (isScrubbing) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow
+                    drawerContainerColor = if (isScrubbing) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 1f)
                 ) {
                     Box(
                         modifier = Modifier
