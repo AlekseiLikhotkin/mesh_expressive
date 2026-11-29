@@ -35,8 +35,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import ru.mesh.expressive.data.model.HomeworkAttachmentItem
 import ru.mesh.expressive.data.model.HomeworkItem
 import ru.mesh.expressive.data.model.LessonMaterialItem
@@ -146,7 +149,7 @@ fun HomeworkContent(
                     active.forEachIndexed { idx, hw ->
                         add(
                             HomeworkListEntry.Item(
-                                key = "hw_${hw.id}_$idx",
+                                key = "hw_${hw.id.ifBlank { "a_$idx" }}",
                                 homework = hw,
                                 indexInGroup = idx,
                                 groupSize = active.size,
@@ -160,7 +163,7 @@ fun HomeworkContent(
                     done.forEachIndexed { idx, hw ->
                         add(
                             HomeworkListEntry.Item(
-                                key = "hw_done_${hw.id}_$idx",
+                                key = "hw_${hw.id.ifBlank { "d_$idx" }}",
                                 homework = hw,
                                 indexInGroup = idx,
                                 groupSize = done.size,
@@ -192,7 +195,7 @@ fun HomeworkContent(
                     groupItems.forEachIndexed { idx, hw ->
                         add(
                             HomeworkListEntry.Item(
-                                key = "hw_${gIdx}_${hw.id}_$idx",
+                                key = "hw_${hw.id.ifBlank { "${gIdx}_$idx" }}",
                                 homework = hw,
                                 indexInGroup = idx,
                                 groupSize = groupItems.size,
@@ -228,6 +231,9 @@ fun HomeworkContent(
             highlightedHomeworkId = null
         }
     }
+
+    val pendingVisualDone = remember { mutableStateMapOf<String, Boolean>() }
+    val toggleScope = rememberCoroutineScope()
 
     ExpressivePullToRefreshBox(
         isRefreshing = isRefreshing,
@@ -412,14 +418,28 @@ fun HomeworkContent(
                             val shape = expressiveSheetSegmentShape(entry.indexInGroup, entry.groupSize)
                             val highlightRadius = if (entry.groupSize == 1 || entry.indexInGroup == 0 || entry.indexInGroup == entry.groupSize - 1) 20.dp else 6.dp
                             val bottomSpacer = if (entry.indexInGroup == entry.groupSize - 1) 4.dp else 0.dp
+                            val hw = entry.homework
+                            val visualHw = pendingVisualDone[hw.id]?.let { hw.copy(isDone = it) } ?: hw
+                            val shouldDelayListMove = filter == "На завтра" || filter == "Активные" || hideCompletedHomework
                             ExpressiveHomeworkSegmentCard(
-                                homework = entry.homework,
+                                homework = visualHw,
                                 shape = shape,
-                                onClick = { onOpenHomeworkDetails(entry.homework) },
-                                onToggle = { onToggleHomework(entry.homework.id) },
+                                onClick = { onOpenHomeworkDetails(hw) },
+                                onToggle = {
+                                    if (!shouldDelayListMove) {
+                                        onToggleHomework(hw.id)
+                                    } else if (hw.id !in pendingVisualDone) {
+                                        pendingVisualDone[hw.id] = !hw.isDone
+                                        toggleScope.launch {
+                                            delay(340L)
+                                            pendingVisualDone.remove(hw.id)
+                                            onToggleHomework(hw.id)
+                                        }
+                                    }
+                                },
                                 modifier = Modifier
                                     .padding(bottom = bottomSpacer)
-                                    .searchHighlight(highlightedHomeworkId == entry.homework.id, cornerRadius = highlightRadius),
+                                    .searchHighlight(highlightedHomeworkId == hw.id, cornerRadius = highlightRadius),
                                 maxDescriptionLines = 3,
                                 showDateBadge = entry.showDateBadge
                             )

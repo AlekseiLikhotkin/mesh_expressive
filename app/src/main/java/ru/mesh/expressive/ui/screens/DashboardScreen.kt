@@ -18,6 +18,8 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -1076,6 +1078,8 @@ private fun DashboardHomeworkSection(
             val showMoreFooter = remainingCount > 0
             val totalSegments = displayedHw.size + (if (showMoreFooter) 1 else 0)
             var segCursor = 0
+            val pendingVisualDone = remember { mutableStateMapOf<String, Boolean>() }
+            val toggleScope = rememberCoroutineScope()
 
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -1083,14 +1087,26 @@ private fun DashboardHomeworkSection(
             ) {
                 displayedHw.forEach { hw ->
                     val shape = expressiveSheetSegmentShape(segCursor++, totalSegments)
-                    ExpressiveHomeworkSegmentCard(
-                        homework = hw,
-                        shape = shape,
-                        onClick = { onOpenHomeworkDetails(hw) },
-                        onToggle = { onToggleHomework(hw.id) },
-                        maxDescriptionLines = 2,
-                        showDateBadge = !hasTomorrowSection
-                    )
+                    key(hw.id) {
+                        val visualHw = pendingVisualDone[hw.id]?.let { hw.copy(isDone = it) } ?: hw
+                        ExpressiveHomeworkSegmentCard(
+                            homework = visualHw,
+                            shape = shape,
+                            onClick = { onOpenHomeworkDetails(hw) },
+                            onToggle = {
+                                if (hw.id !in pendingVisualDone) {
+                                    pendingVisualDone[hw.id] = !hw.isDone
+                                    toggleScope.launch {
+                                        delay(340L)
+                                        pendingVisualDone.remove(hw.id)
+                                        onToggleHomework(hw.id)
+                                    }
+                                }
+                            },
+                            maxDescriptionLines = 2,
+                            showDateBadge = !hasTomorrowSection
+                        )
+                    }
                 }
 
                 if (showMoreFooter) {
