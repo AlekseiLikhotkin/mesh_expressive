@@ -321,7 +321,7 @@ object RegionRegistry {
         private set
 
     fun setCollegeRoleId(roleId: String) {
-        collegeRoleId = if (roleId == "2") "2" else "32"
+        collegeRoleId = if (roleId == "2" || roleId == "1") roleId else "32"
     }
 
     fun findById(rgn: Int, customUrl: String? = null): RegionConfig {

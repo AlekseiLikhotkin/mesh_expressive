@@ -265,7 +265,9 @@ interface MeshFamilyWebApi {
     suspend fun getProfile(
         @Header("Auth-Token") token: String,
         @Header("Profile-Id") profileId: Long = 0L,
-        @Header("X-Mes-Subsystem") subsystem: String = "familyweb"
+        @Header("X-Mes-Subsystem") subsystem: String = "familyweb",
+        @Header("Authorization") bearerToken: String? = null,
+        @Header("X-Skip-Unauth-Notify") skipUnauthNotify: String? = null
     ): Response<WebProfileResponse>
 
     @GET("attendance")
@@ -425,7 +427,8 @@ interface MeshFamilyMobileApi {
         @Header("Authorization") token: String,
         @Header("Profile-Id") profileId: Long,
         @Header("x-mes-subsystem") subsystem: String = "familymp",
-        @Header("client-type") clientType: String = "diary-mobile"
+        @Header("client-type") clientType: String = "diary-mobile",
+        @Header("X-Skip-Unauth-Notify") skipUnauthNotify: String? = null
     ): Response<WebProfileResponse>
 
     @GET("attendance")
@@ -905,7 +908,8 @@ data class DetailedMaterialItem(
     @SerializedName("type") val type: String? = null,
     @SerializedName("type_name") val typeName: String? = null,
     @SerializedName("urls") val urls: List<LessonMaterialUrlDTO>? = null,
-    @SerializedName("action_name") val actionName: String? = null
+    @SerializedName("action_name") val actionName: String? = null,
+    @SerializedName("action_id") val actionId: Int? = null
 )
 
 interface MeshMaterialsApi {
@@ -967,6 +971,8 @@ object MeshNetworkClient {
     private const val BASE_GAMIFICATION = "https://school.mos.ru/api/gamification/v1/"
     private const val BASE_RATING = "https://school.mos.ru/api/ej/rating/v1/"
     private const val BASE_MEALS = "https://school.mos.ru/api/food/meals/v3/"
+
+    private object SkipUnauthNotifyTag
 
     var onUnauthorizedListener: (() -> Unit)? = null
 
@@ -1037,9 +1043,16 @@ object MeshNetworkClient {
             reqChanged = true
         }
 
+        if (request.header("X-Skip-Unauth-Notify") != null) {
+            reqBuilder.removeHeader("X-Skip-Unauth-Notify")
+            reqBuilder.tag(SkipUnauthNotifyTag::class.java, SkipUnauthNotifyTag)
+            reqChanged = true
+        }
+
+        val path = url.encodedPath
         if (region.mesSubsystem != "familymp") {
             val currentSubsystem = request.header("X-Mes-Subsystem") ?: request.header("x-mes-subsystem")
-            if (currentSubsystem == "familymp" || currentSubsystem == "familyweb") {
+            if (currentSubsystem == "familymp" || (currentSubsystem == "familyweb" && !path.startsWith("/api/family/web/"))) {
                 reqBuilder.removeHeader("X-Mes-Subsystem")
                 reqBuilder.removeHeader("x-mes-subsystem")
                 reqBuilder.addHeader("X-Mes-Subsystem", region.mesSubsystem)
@@ -1047,8 +1060,7 @@ object MeshNetworkClient {
             }
         }
 
-        val path = url.encodedPath
-        if (region.isCollege && !path.contains("/acl/") && request.header("X-Mes-RoleId") == null) {
+        if (region.isCollege && !path.contains("/acl/") && !path.startsWith("/api/family/web/") && request.header("X-Mes-RoleId") == null) {
             reqBuilder.addHeader("X-Mes-RoleId", collegeRoleId)
             reqChanged = true
         } else if (region.isMoscowRegion && !region.isCollege && path.startsWith("/api/family/mobile/") && request.header("X-Mes-RoleId") == null) {
@@ -1111,8 +1123,8 @@ object MeshNetworkClient {
                 "${request.method} ${request.url.encodedPath} -> ${response.code} $snippet"
             )
         }
-        if (response.code == 401) {
-            val auth = request.header("Authorization")
+        if (response.code == 401 && request.tag(SkipUnauthNotifyTag::class.java) == null) {
+            val auth = request.header("Authorization") ?: request.header("Auth-Token")
             val path = request.url.encodedPath
             val isCoreDiaryEndpoint = path.contains("/api/family/") ||
                 path.contains("/api/eventcalendar/") ||

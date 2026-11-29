@@ -247,8 +247,15 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                     }
                 }
 
+                val (normalizedTeacherFiles, normalizedTestMaterials) = remember(hw.teacherFiles, hw.testMaterials) {
+                    ru.mesh.expressive.data.repository.partitionTestAndFileMaterials(
+                        hw.teacherFiles,
+                        hw.testMaterials
+                    )
+                }
+
                 // Прикрепленные тесты (ЦДЗ) из деталей урока
-                if (hw.testMaterials.isNotEmpty()) {
+                if (normalizedTestMaterials.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(12.dp))
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
@@ -272,7 +279,7 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                                 )
                             }
                             Spacer(modifier = Modifier.height(8.dp))
-                            hw.testMaterials.forEach { testMat ->
+                            normalizedTestMaterials.forEach { testMat ->
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -386,7 +393,7 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                 }
 
                 // Файлы от учителя
-                val allTeacherFiles = (hw.teacherFiles + hw.attachments.map { att ->
+                val allTeacherFiles = (normalizedTeacherFiles + hw.attachments.map { att ->
                     val cleanTitle = att.name.ifBlank { "Файл задания" }
                     val ext = cleanTitle.substringAfterLast('.', "").lowercase()
                     val cleanTypeName = when (ext) {

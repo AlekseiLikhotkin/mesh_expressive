@@ -36,6 +36,63 @@ internal data class ParsedHomeworkMaterialsAmount(
     val totalCount: Int
 )
 
+internal fun isExplicitDigitalTest(
+    type: String?,
+    typeName: String?,
+    actionId: Int? = null
+): Boolean {
+    if (actionId == 1) return true
+    val normType = type.orEmpty().trim().lowercase()
+    val normTypeName = typeName.orEmpty().trim().lowercase()
+    return normType in DIGITAL_TEST_MATERIAL_TYPES ||
+        normType.contains("test") ||
+        normTypeName.contains("тест") ||
+        normTypeName.contains("кратковремен") ||
+        normTypeName.contains("цдз")
+}
+
+internal fun partitionTestAndFileMaterials(
+    files: List<LessonMaterialItem>,
+    tests: List<LessonMaterialItem>
+): Pair<List<LessonMaterialItem>, List<LessonMaterialItem>> {
+    val normalizedFiles = mutableListOf<LessonMaterialItem>()
+    val normalizedTests = tests.map { if (it.isFile) it.copy(isFile = false) else it }.toMutableList()
+    files.forEach { item ->
+        if (isExplicitDigitalTest(type = null, typeName = item.typeName)) {
+            normalizedTests.add(item.copy(isFile = false))
+        } else {
+            normalizedFiles.add(item)
+        }
+    }
+    return normalizedFiles.distinctBy { "${it.title}_${it.url}" } to
+        normalizedTests.distinctBy { "${it.title}_${it.url}" }
+}
+
+internal fun isDigitalTestMaterial(
+    isHomeworkMaterial: Boolean,
+    selectedMode: String?,
+    type: String,
+    typeName: String,
+    actionName: String,
+    title: String,
+    actionId: Int? = null
+): Boolean {
+    if (isExplicitDigitalTest(type, typeName, actionId)) return true
+
+    val mode = selectedMode.orEmpty().trim().lowercase()
+    if (mode == "homework_creation") return false
+    if (type in LESSON_SCENARIO_MATERIAL_TYPES) return false
+    if (actionName.contains("изучить")) return false
+
+    if (!isHomeworkMaterial) return false
+    if (mode == "learn") return false
+    if (mode == "execute") return true
+
+    return title.contains("тест") ||
+        actionName.contains("пройти") ||
+        actionName.contains("выполнить")
+}
+
 internal fun parseHomeworkMaterialsAmount(
     materialsAmount: com.google.gson.JsonElement?,
     homeworkEntryStudentId: Long?
@@ -628,10 +685,37 @@ class MeshRepository(val sessionManager: SessionManager) {
 
     fun loadCachedData() {
         sessionManager.cachedProfile?.let { _studentProfile.value = it }
-        sessionManager.cachedWeekSchedule?.let { _weekSchedule.value = it }
-        sessionManager.cachedScheduleToday?.let { _scheduleToday.value = it }
-        sessionManager.cachedScheduleTomorrow?.let { _scheduleTomorrow.value = it }
-        sessionManager.cachedHomeworkList?.let { _homeworkList.value = it }
+        sessionManager.cachedWeekSchedule?.let { cachedWeek ->
+            val normalizedWeek = cachedWeek.mapValues { (_, lessons) ->
+                lessons.map { l ->
+                    val (nFiles, nTests) = partitionTestAndFileMaterials(l.fileMaterials, l.testMaterials)
+                    l.copy(fileMaterials = nFiles, testMaterials = nTests)
+                }
+            }
+            _weekSchedule.value = normalizedWeek
+        }
+        sessionManager.cachedScheduleToday?.let { today ->
+            _scheduleToday.value = today.map { l ->
+                val (nFiles, nTests) = partitionTestAndFileMaterials(l.fileMaterials, l.testMaterials)
+                l.copy(fileMaterials = nFiles, testMaterials = nTests)
+            }
+        }
+        sessionManager.cachedScheduleTomorrow?.let { tomorrow ->
+            _scheduleTomorrow.value = tomorrow.map { l ->
+                val (nFiles, nTests) = partitionTestAndFileMaterials(l.fileMaterials, l.testMaterials)
+                l.copy(fileMaterials = nFiles, testMaterials = nTests)
+            }
+        }
+        sessionManager.cachedHomeworkList?.let { cachedHw ->
+            _homeworkList.value = cachedHw.map { hw ->
+                val (nFiles, nTests) = partitionTestAndFileMaterials(hw.teacherFiles, hw.testMaterials)
+                hw.copy(
+                    teacherFiles = nFiles,
+                    testMaterials = nTests,
+                    hasDigitalTest = hw.hasDigitalTest || nTests.isNotEmpty()
+                )
+            }
+        }
         sessionManager.cachedSubjectSummaries?.let { _subjectSummaries.value = it }
         sessionManager.cachedGamificationProfile?.let { cached ->
             if (cached.coinsCount != 999999999) {
@@ -773,6 +857,16 @@ class MeshRepository(val sessionManager: SessionManager) {
             notifyUnauthorized()
             return@withContext
         }
+        fun currentRawAndBearer(): Pair<String, String> {
+            val latest = sessionManager.authToken?.trim().orEmpty()
+            val cleaned = if (latest.startsWith("Bearer ", ignoreCase = true)) {
+                latest.substring(7).trim()
+            } else {
+                latest
+            }.ifBlank { cleanToken }
+            return cleaned to "Bearer $cleaned"
+        }
+
         val bearerToken = "Bearer $cleanToken"
 
         val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
@@ -798,73 +892,144 @@ class MeshRepository(val sessionManager: SessionManager) {
 
         // 1. Получение профиля (Mobile API / Profile Info)
         try {
-            fun selectPreferredProfile(items: List<ProfileInfoItemDTO>?): ProfileInfoItemDTO? {
-                if (items.isNullOrEmpty()) return null
-                return items.firstOrNull {
-                    it.type.equals("StudentProfile", ignoreCase = true) ||
-                        it.type.equals("ParentProfile", ignoreCase = true)
-                } ?: items.firstOrNull()
+            fun orderCandidates(items: List<ProfileInfoItemDTO>?): List<ProfileInfoItemDTO> {
+                if (items.isNullOrEmpty()) return emptyList()
+                return items.filter { it.id != 0L }
+                    .sortedBy { item ->
+                        when {
+                            item.type.equals("StudentProfile", ignoreCase = true) -> 0
+                            item.type.equals("ParentProfile", ignoreCase = true) -> 1
+                            else -> 2
+                        }
+                    }
+                    .distinctBy { "${it.id}_${it.type.orEmpty()}" }
             }
 
-            fun applyProfileRole(profile: ProfileInfoItemDTO?): Boolean {
-                val roleId = if (profile?.type.equals("ParentProfile", ignoreCase = true)) "2" else "32"
-                val changed = roleId != sessionManager.collegeRoleId
-                if (changed) {
-                    sessionManager.collegeRoleId = roleId
+            fun roleIdFor(profile: ProfileInfoItemDTO?, isCollege: Boolean): String {
+                return if (profile?.type.equals("ParentProfile", ignoreCase = true)) {
+                    "2"
+                } else if (isCollege) {
+                    "32"
                 } else {
-                    RegionRegistry.setCollegeRoleId(roleId)
+                    "1"
+                }
+            }
+
+            fun candidateRolesFor(profile: ProfileInfoItemDTO?, rawToken: String, isCollege: Boolean): List<String> {
+                val jwtRoles = ru.mesh.expressive.data.local.TokenUtils.extractRoleIds(rawToken)
+                val primary = roleIdFor(profile, isCollege)
+                val defaults = if (isCollege) listOf("32", "2", "1") else listOf("1", "2")
+                return (listOf(primary) + jwtRoles + defaults)
+                    .filter { it == "1" || it == "2" || it == "32" }
+                    .distinct()
+            }
+
+            fun applyRoleId(roleId: String): Boolean {
+                val normalized = if (roleId == "2" || roleId == "1") roleId else "32"
+                val changed = normalized != sessionManager.collegeRoleId
+                if (changed) {
+                    sessionManager.collegeRoleId = normalized
+                } else {
+                    RegionRegistry.setCollegeRoleId(normalized)
                 }
                 return changed
             }
 
+            fun hasUsableProfileBody(resp: retrofit2.Response<WebProfileResponse>): Boolean {
+                val body = resp.body() ?: return false
+                return !body.children.isNullOrEmpty() || body.profile != null
+            }
+
+            suspend fun probeProfileCandidates(
+                candidates: List<ProfileInfoItemDTO>,
+                fallbackProfileId: Long,
+                isCollege: Boolean
+            ): Pair<retrofit2.Response<WebProfileResponse>, Long>? {
+                val (latestRaw, latestBearer) = currentRawAndBearer()
+                val idsToTry = candidates.ifEmpty {
+                    listOfNotNull(fallbackProfileId.takeIf { it > 0L }?.let { ProfileInfoItemDTO(id = it, type = null) })
+                }
+                var lastNonEmptyFailure: Pair<retrofit2.Response<WebProfileResponse>, Long>? = null
+                for (cand in idsToTry) {
+                    for (roleId in candidateRolesFor(cand, latestRaw, isCollege)) {
+                        applyRoleId(roleId)
+                        val resp = MeshNetworkClient.familyMobileApi.getMobileProfile(
+                            token = latestBearer,
+                            profileId = cand.id,
+                            skipUnauthNotify = "1"
+                        )
+                        if (resp.isSuccessful && hasUsableProfileBody(resp)) {
+                            return resp to cand.id
+                        }
+                        lastNonEmptyFailure = resp to cand.id
+                        if (resp.code() != 401 && resp.code() != 403) break
+                    }
+                }
+                return lastNonEmptyFailure
+            }
+
+            val (initRaw, initBearer) = currentRawAndBearer()
+            var cachedCandidates: List<ProfileInfoItemDTO> = emptyList()
             if (dynamicProfileId == 0L) {
                 try {
                     val infoResp = if (RegionRegistry.currentRegion.isCollege) {
-                        MeshNetworkClient.profileInfoApi.getCollegeProfileInfo(bearerToken, cleanToken)
+                        MeshNetworkClient.profileInfoApi.getCollegeProfileInfo(initBearer, initRaw)
                     } else {
-                        MeshNetworkClient.profileInfoApi.getProfileInfo(bearerToken, cleanToken)
+                        MeshNetworkClient.profileInfoApi.getProfileInfo(initBearer, initRaw)
                     }
                     if (infoResp.isSuccessful && !infoResp.body().isNullOrEmpty()) {
-                        val firstProfile = selectPreferredProfile(infoResp.body())
-                        if (firstProfile != null && firstProfile.id != 0L) {
+                        cachedCandidates = orderCandidates(infoResp.body())
+                        val firstProfile = cachedCandidates.firstOrNull()
+                        if (firstProfile != null) {
                             dynamicProfileId = firstProfile.id
                             sessionManager.profileId = dynamicProfileId.toString()
-                            applyProfileRole(firstProfile)
+                            applyRoleId(roleIdFor(firstProfile, RegionRegistry.currentRegion.isCollege))
                         }
                     }
                 } catch (_: Exception) {}
                 if (dynamicProfileId == 0L && !RegionRegistry.currentRegion.isCollege) {
                     try {
-                        val fallbackInfoResp = MeshNetworkClient.profileInfoApi.getCollegeProfileInfo(bearerToken, cleanToken)
+                        val fallbackInfoResp = MeshNetworkClient.profileInfoApi.getCollegeProfileInfo(initBearer, initRaw)
                         if (fallbackInfoResp.isSuccessful && !fallbackInfoResp.body().isNullOrEmpty()) {
-                            val firstProfile = selectPreferredProfile(fallbackInfoResp.body())
-                            if (firstProfile != null && firstProfile.id != 0L) {
+                            val collegeCandidates = orderCandidates(fallbackInfoResp.body())
+                            val firstProfile = collegeCandidates.firstOrNull()
+                            if (firstProfile != null) {
+                                cachedCandidates = collegeCandidates
                                 dynamicProfileId = firstProfile.id
                                 sessionManager.profileId = dynamicProfileId.toString()
-                                applyProfileRole(firstProfile)
+                                applyRoleId(roleIdFor(firstProfile, isCollege = true))
                             }
                         }
                     } catch (_: Exception) {}
                 }
             }
 
-            var mobileProfileResp = MeshNetworkClient.familyMobileApi.getMobileProfile(bearerToken, dynamicProfileId)
-            if (!mobileProfileResp.isSuccessful || mobileProfileResp.body() == null) {
+            var mobileProfileResp = MeshNetworkClient.familyMobileApi.getMobileProfile(
+                token = currentRawAndBearer().second,
+                profileId = dynamicProfileId,
+                skipUnauthNotify = "1"
+            )
+            if (!mobileProfileResp.isSuccessful || !hasUsableProfileBody(mobileProfileResp)) {
                 try {
+                    val (curRaw, curBearer) = currentRawAndBearer()
                     val infoResp = if (RegionRegistry.currentRegion.isCollege) {
-                        MeshNetworkClient.profileInfoApi.getCollegeProfileInfo(bearerToken, cleanToken)
+                        MeshNetworkClient.profileInfoApi.getCollegeProfileInfo(curBearer, curRaw)
                     } else {
-                        MeshNetworkClient.profileInfoApi.getProfileInfo(bearerToken, cleanToken)
+                        MeshNetworkClient.profileInfoApi.getProfileInfo(curBearer, curRaw)
                     }
                     if (infoResp.isSuccessful && !infoResp.body().isNullOrEmpty()) {
-                        val firstProfile = selectPreferredProfile(infoResp.body())
-                        if (firstProfile != null && firstProfile.id != 0L) {
-                            val roleChanged = applyProfileRole(firstProfile)
-                            if (firstProfile.id != dynamicProfileId || roleChanged) {
-                                dynamicProfileId = firstProfile.id
-                                sessionManager.profileId = dynamicProfileId.toString()
-                                mobileProfileResp = MeshNetworkClient.familyMobileApi.getMobileProfile(bearerToken, dynamicProfileId)
+                        val candidates = orderCandidates(infoResp.body())
+                        val probed = probeProfileCandidates(candidates, dynamicProfileId, RegionRegistry.currentRegion.isCollege)
+                        if (probed != null && probed.first.isSuccessful && hasUsableProfileBody(probed.first)) {
+                            mobileProfileResp = probed.first
+                            if (probed.second != dynamicProfileId) {
+                                dynamicProfileId = probed.second
+                                sessionManager.profileId = probed.second.toString()
+                                dynamicStudentId = 0L
+                                dynamicPersonId = 0L
                             }
+                        } else if (probed != null) {
+                            mobileProfileResp = probed.first
                         }
                     }
                 } catch (_: Exception) {}
@@ -876,28 +1041,34 @@ class MeshRepository(val sessionManager: SessionManager) {
                 (!mobileProfileResp.isSuccessful || mobileProfileResp.body()?.children.isNullOrEmpty())
             ) {
                 val prevRoleId = sessionManager.collegeRoleId
+                val prevProfileId = dynamicProfileId
                 try {
                     RegionRegistry.setActiveRegion(RegionRegistry.REGION_MOSCOW_COLLEGE)
-                    var collegeProfileId = dynamicProfileId
-                    val collegeInfoResp = MeshNetworkClient.profileInfoApi.getCollegeProfileInfo(bearerToken, cleanToken)
-                    if (collegeInfoResp.isSuccessful && !collegeInfoResp.body().isNullOrEmpty()) {
-                        val firstCollegeProfile = selectPreferredProfile(collegeInfoResp.body())
-                        if (firstCollegeProfile != null && firstCollegeProfile.id != 0L) {
-                            collegeProfileId = firstCollegeProfile.id
-                            applyProfileRole(firstCollegeProfile)
-                        }
+                    val (curRaw, curBearer) = currentRawAndBearer()
+                    val collegeInfoResp = MeshNetworkClient.profileInfoApi.getCollegeProfileInfo(curBearer, curRaw)
+                    val collegeCandidates = if (collegeInfoResp.isSuccessful) {
+                        orderCandidates(collegeInfoResp.body())
+                    } else {
+                        emptyList()
                     }
-                    val collegeMobileResp = MeshNetworkClient.familyMobileApi.getMobileProfile(bearerToken, collegeProfileId)
-                    if (collegeMobileResp.isSuccessful && collegeMobileResp.body() != null &&
-                        (!collegeMobileResp.body()!!.children.isNullOrEmpty() || collegeMobileResp.body()!!.profile != null)
-                    ) {
-                        dynamicProfileId = collegeProfileId
-                        sessionManager.profileId = collegeProfileId.toString()
+                    val probedCollege = probeProfileCandidates(collegeCandidates, dynamicProfileId, isCollege = true)
+                    val collegeMobileResp = probedCollege?.first
+                    val resolvedCollegeId = probedCollege?.second ?: dynamicProfileId
+                    if (collegeMobileResp != null && collegeMobileResp.isSuccessful && hasUsableProfileBody(collegeMobileResp)) {
+                        if (resolvedCollegeId != prevProfileId && resolvedCollegeId > 0L) {
+                            dynamicStudentId = 0L
+                            dynamicPersonId = 0L
+                            sessionManager.clearSessionIdentity(clearProfileId = false)
+                            sessionManager.collegeRoleId = RegionRegistry.collegeRoleId
+                            _studentProfile.value = StudentProfile()
+                        }
+                        dynamicProfileId = resolvedCollegeId
+                        sessionManager.profileId = resolvedCollegeId.toString()
                         sessionManager.selectedRegionId = RegionRegistry.REGION_MOSCOW_COLLEGE
                         mobileProfileResp = collegeMobileResp
                         ru.mesh.expressive.util.RegionDiagnosticsLog.log(
                             "COLLEGE_AUTO",
-                            "Auto-switched region to MOSCOW_COLLEGE (profileId=$collegeProfileId)"
+                            "Auto-switched region to MOSCOW_COLLEGE (profileId=$resolvedCollegeId, role=${RegionRegistry.collegeRoleId}, ${ru.mesh.expressive.data.local.TokenUtils.describeJwtForDiagnostics(curRaw)})"
                         )
                     } else {
                         sessionManager.collegeRoleId = prevRoleId
@@ -911,12 +1082,21 @@ class MeshRepository(val sessionManager: SessionManager) {
 
             if (!mobileProfileResp.isSuccessful || mobileProfileResp.body() == null) {
                 try {
+                    val (curRaw, curBearer) = currentRawAndBearer()
                     val webProfileResp = MeshNetworkClient.familyWebApi.getProfile(
-                        token = cleanToken,
-                        profileId = dynamicProfileId
+                        token = curRaw,
+                        profileId = dynamicProfileId,
+                        bearerToken = curBearer,
+                        skipUnauthNotify = "1"
                     )
                     if (webProfileResp.isSuccessful && webProfileResp.body() != null) {
                         mobileProfileResp = webProfileResp
+                    } else if (mobileProfileResp.code() == 401 || webProfileResp.code() == 401) {
+                        ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                            "AUTH_PROBE",
+                            "Profile 401 (rgn=${RegionRegistry.currentRegion.rgn}, pid=$dynamicProfileId, role=${RegionRegistry.collegeRoleId}, ${ru.mesh.expressive.data.local.TokenUtils.describeJwtForDiagnostics(curRaw)})"
+                        )
+                        notifyUnauthorized()
                     }
                 } catch (_: Exception) {}
             }
@@ -965,7 +1145,11 @@ class MeshRepository(val sessionManager: SessionManager) {
                     sessionManager.cachedProfile = profileObj
                 } else if (prof != null) {
                     val fallbackId = prof.id ?: dynamicProfileId
-                    if (dynamicStudentId == 0L && fallbackId != 0L) {
+                    val shouldUpdateCollegeStudent = RegionRegistry.currentRegion.isCollege &&
+                        fallbackId != 0L &&
+                        dynamicProfileId == fallbackId &&
+                        dynamicStudentId != fallbackId
+                    if ((dynamicStudentId == 0L && fallbackId != 0L) || shouldUpdateCollegeStudent) {
                         dynamicStudentId = fallbackId
                         sessionManager.studentId = fallbackId
                         sessionManager.personId = fallbackId
@@ -992,7 +1176,7 @@ class MeshRepository(val sessionManager: SessionManager) {
         try {
             if (activeGuid.isNotBlank()) {
                 val evResp = MeshNetworkClient.eventCalendarApi.getEvents(
-                    token = bearerToken,
+                    token = currentRawAndBearer().second,
                     profileId = dynamicProfileId,
                     personIds = activeGuid,
                     beginDate = mondayStr,
@@ -1107,7 +1291,13 @@ class MeshRepository(val sessionManager: SessionManager) {
         try {
             if (dynamicStudentId > 0) {
                 val hwResp = MeshNetworkClient.familyMobileApi.getHomeworksShort(
-                    bearerToken, dynamicProfileId, "familymp", "diary-mobile", dynamicStudentId, weekAgoStr, twoWeeksAheadStr
+                    currentRawAndBearer().second,
+                    dynamicProfileId,
+                    RegionRegistry.currentRegion.mesSubsystem,
+                    "diary-mobile",
+                    dynamicStudentId,
+                    weekAgoStr,
+                    twoWeeksAheadStr
                 )
                 val primaryHwList = if (hwResp.isSuccessful && hwResp.body() != null) {
                     val payload = hwResp.body()!!.payload.orEmpty()
@@ -1240,7 +1430,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                 val rawMarksMap = mutableMapOf<String, MarkByDateItemDTO>()
                 try {
                     val rawMarksResp = MeshNetworkClient.familyMobileApi.getMarks(
-                        bearerToken, dynamicProfileId, "familymp", "diary-mobile", dynamicStudentId,
+                        currentRawAndBearer().second, dynamicProfileId, RegionRegistry.currentRegion.mesSubsystem, "diary-mobile", dynamicStudentId,
                         ru.mesh.expressive.util.DateUtils.getAcademicYearStart(),
                         "${ru.mesh.expressive.util.DateUtils.getAcademicStartYear() + 1}-08-31",
                         cacheControlHeader
@@ -1253,7 +1443,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                 } catch (_: Exception) {}
 
                 val marksResp = MeshNetworkClient.familyMobileApi.getSubjectMarksShort(
-                    bearerToken, dynamicProfileId, "familymp", "diary-mobile", dynamicStudentId, cacheControlHeader
+                    currentRawAndBearer().second, dynamicProfileId, RegionRegistry.currentRegion.mesSubsystem, "diary-mobile", dynamicStudentId, cacheControlHeader
                 )
                 if (marksResp.isSuccessful && marksResp.body()?.payload != null) {
                     val subjectsList = marksResp.body()!!.payload.orEmpty()
@@ -3103,7 +3293,7 @@ class MeshRepository(val sessionManager: SessionManager) {
             val resp = MeshNetworkClient.familyMobileApi.getLessonScheduleItemDetails(
                 token = bearerToken,
                 profileId = dynamicProfileId,
-                subsystem = "familymp",
+                subsystem = RegionRegistry.currentRegion.mesSubsystem,
                 clientType = "diary-mobile",
                 lessonId = lessonId,
                 studentId = studentId,
@@ -3180,14 +3370,22 @@ class MeshRepository(val sessionManager: SessionManager) {
                 }
 
                 rawMaterialEntries.forEach { (mat, isHw, hwIds) ->
-                    val type = mat.type.orEmpty().lowercase()
-                    val typeName = mat.typeName.orEmpty().lowercase()
-                    val actionName = mat.actionName.orEmpty().lowercase()
-                    val title = mat.title.orEmpty().lowercase()
+                    val detailed = mat.uuid?.let {
+                        if (isHw) hwDetailedMap[it] ?: lessonDetailedMap[it]
+                        else lessonDetailedMap[it] ?: hwDetailedMap[it]
+                    }
 
-                    val hasFileExtension = Regex("\\.(pdf|doc|docx|odt|xls|xlsx|ppt|pptx|png|jpg|jpeg|zip|rar|7z|txt)$", RegexOption.IGNORE_CASE).containsMatchIn(mat.title.orEmpty())
-                    val hasFileLink = mat.urls?.any { it.type == "file_link" || it.url?.contains("/attachments/files/") == true } == true
-                    val isExplicitTest = type in DIGITAL_TEST_MATERIAL_TYPES || type.contains("test") || typeName.contains("тест")
+                    val type = (detailed?.type?.takeIf { it.isNotBlank() } ?: mat.type).orEmpty().lowercase()
+                    val typeName = (detailed?.typeName?.takeIf { it.isNotBlank() } ?: mat.typeName).orEmpty().lowercase()
+                    val actionName = (detailed?.actionName?.takeIf { it.isNotBlank() } ?: mat.actionName).orEmpty().lowercase()
+                    val actionId = detailed?.actionId ?: mat.actionId
+                    val title = (detailed?.title?.takeIf { it.isNotBlank() } ?: mat.title).orEmpty().lowercase()
+
+                    val hasFileExtension = Regex("\\.(pdf|doc|docx|odt|xls|xlsx|ppt|pptx|png|jpg|jpeg|zip|rar|7z|txt)$", RegexOption.IGNORE_CASE)
+                        .containsMatchIn(detailed?.title ?: mat.title.orEmpty())
+                    val hasFileLink = mat.urls?.any { it.type == "file_link" || it.url?.contains("/attachments/files/") == true } == true ||
+                        detailed?.urls?.any { it.type == "file_link" || it.url?.contains("/attachments/files/") == true } == true
+                    val isExplicitTest = isExplicitDigitalTest(type, typeName, actionId)
                     val isExplicitFile = !isExplicitTest && (type == "attachments" || type == "attachment" || type == "file" || hasFileLink || hasFileExtension)
 
                     if (isExplicitFile) {
@@ -3225,13 +3423,9 @@ class MeshRepository(val sessionManager: SessionManager) {
                             type = type,
                             typeName = typeName,
                             actionName = actionName,
-                            title = title
+                            title = title,
+                            actionId = actionId
                         )
-
-                        val detailed = mat.uuid?.let {
-                            if (isHw) hwDetailedMap[it] ?: lessonDetailedMap[it]
-                            else lessonDetailedMap[it] ?: hwDetailedMap[it]
-                        }
 
                         if (isTest) {
                             val launchHwEntryId = hwIds.second ?: hwIds.first
@@ -3407,7 +3601,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                             val hasFileExtension = Regex("\\.(pdf|doc|docx|odt|xls|xlsx|ppt|pptx|png|jpg|jpeg|zip|rar|7z|txt)$", RegexOption.IGNORE_CASE)
                                 .containsMatchIn(dMat.title.orEmpty())
                             val hasFileLink = dMat.urls?.any { it.type == "file_link" || it.url?.contains("/attachments/files/") == true } == true
-                            val isExplicitTest = type in DIGITAL_TEST_MATERIAL_TYPES || type.contains("test") || typeName.contains("тест")
+                            val isExplicitTest = isExplicitDigitalTest(type, typeName, dMat.actionId)
                             val isExplicitFile = !isExplicitTest && (type == "attachments" || type == "attachment" || type == "file" || hasFileLink || hasFileExtension)
 
                             if (isExplicitFile) {
@@ -3430,7 +3624,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                                     type = type,
                                     typeName = typeName,
                                     actionName = actionName,
-                                    title = title
+                                    title = title,
+                                    actionId = dMat.actionId
                                 )
 
                                 if (isTest) {
@@ -3496,19 +3691,25 @@ class MeshRepository(val sessionManager: SessionManager) {
         lessonId: Long?,
         fileMaterials: List<LessonMaterialItem>,
         testMaterials: List<LessonMaterialItem>,
-        digitalTestUrl: String?
+        digitalTestUrl: String?,
+        replaceFiles: Boolean = false
     ) {
         val currentList = _homeworkList.value
         val updated = currentList.map { hw ->
             if (hw.id == homeworkId) {
-                val mergedFiles = fileMaterials.ifEmpty { hw.teacherFiles }
-                val mergedTests = testMaterials.ifEmpty { hw.testMaterials }
+                val baseFiles = if (replaceFiles) {
+                    fileMaterials
+                } else {
+                    fileMaterials.ifEmpty { hw.teacherFiles }
+                }
+                val baseTests = testMaterials.ifEmpty { hw.testMaterials }
+                val (mergedFiles, mergedTests) = partitionTestAndFileMaterials(baseFiles, baseTests)
                 hw.copy(
                     lessonId = hw.lessonId ?: lessonId,
                     teacherFiles = mergedFiles,
                     testMaterials = mergedTests,
                     hasDigitalTest = hw.hasDigitalTest || mergedTests.isNotEmpty(),
-                    digitalTestUrl = digitalTestUrl ?: hw.digitalTestUrl,
+                    digitalTestUrl = digitalTestUrl ?: mergedTests.firstOrNull { !it.url.isNullOrBlank() }?.url ?: hw.digitalTestUrl,
                     materialsCount = maxOf(hw.materialsCount, mergedFiles.size + mergedTests.size)
                 )
             } else hw
@@ -3576,37 +3777,6 @@ class MeshRepository(val sessionManager: SessionManager) {
         } catch (_: Exception) {
             null
         }
-    }
-
-    /**
-     * Distinguishes executable CDZ tests from lesson scenarios and study materials
-     * according to MESH `sortHomeworkMaterials` rules.
-     */
-    private fun isDigitalTestMaterial(
-        isHomeworkMaterial: Boolean,
-        selectedMode: String?,
-        type: String,
-        typeName: String,
-        actionName: String,
-        title: String
-    ): Boolean {
-        val mode = selectedMode.orEmpty().trim().lowercase()
-        if (mode == "homework_creation") return false
-        if (type in LESSON_SCENARIO_MATERIAL_TYPES) return false
-        if (actionName.contains("изучить")) return false
-
-        val isExplicitTestType = type in DIGITAL_TEST_MATERIAL_TYPES ||
-            type.contains("test") ||
-            typeName.contains("тест")
-        if (isExplicitTestType) return true
-
-        if (!isHomeworkMaterial) return false
-        if (mode == "learn") return false
-        if (mode == "execute") return true
-
-        return title.contains("тест") ||
-            actionName.contains("пройти") ||
-            actionName.contains("выполнить")
     }
 
     /**
@@ -5392,6 +5562,8 @@ private val LESSON_SCENARIO_MATERIAL_TYPES = setOf(
 private val DIGITAL_TEST_MATERIAL_TYPES = setOf(
     "kim_variant",
     "test_specification",
+    "test_spec",
+    "test",
     "final_test",
     "functional_grammar_test"
 )

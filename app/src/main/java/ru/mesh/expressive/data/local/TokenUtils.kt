@@ -4,21 +4,30 @@ import android.util.Base64
 import org.json.JSONObject
 
 object TokenUtils {
-    fun isJwtExpired(token: String): Boolean {
+    private fun decodeJwtPayloadJson(token: String?): JSONObject? {
+        if (token.isNullOrBlank()) return null
+        val raw = token.removePrefix("Bearer ").trim()
+        val parts = raw.split(".")
+        if (parts.size < 2) return null
         return try {
-            val parts = token.split(".")
-            if (parts.size < 2) return false
-            var payload = parts[1]
-            val padLength = (4 - (payload.length % 4)) % 4
-            if (padLength in 1..3) {
-                payload += "=".repeat(padLength)
+            val payload = parts[1]
+            val decodedBytes = try {
+                java.util.Base64.getUrlDecoder().decode(payload)
+            } catch (_: Throwable) {
+                var padded = payload
+                val padLength = (4 - (padded.length % 4)) % 4
+                if (padLength in 1..3) padded += "=".repeat(padLength)
+                Base64.decode(padded, Base64.URL_SAFE or Base64.NO_WRAP or Base64.DEFAULT)
             }
-            val decodedBytes = Base64.decode(
-                payload,
-                Base64.URL_SAFE or Base64.NO_WRAP or Base64.DEFAULT
-            )
-            val json = String(decodedBytes, Charsets.UTF_8)
-            val obj = JSONObject(json)
+            JSONObject(String(decodedBytes, Charsets.UTF_8))
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun isJwtExpired(token: String): Boolean {
+        val obj = decodeJwtPayloadJson(token) ?: return false
+        return try {
             if (obj.has("exp")) {
                 val expSeconds = obj.getLong("exp")
                 val expMillis = expSeconds * 1000L
@@ -29,6 +38,29 @@ object TokenUtils {
         } catch (_: Exception) {
             false
         }
+    }
+
+    /**
+     * Извлекает числовые идентификаторы ролей АУПД (1, 2, 32 и т.д.) из claim `rls` JWT-токена.
+     */
+    fun extractRoleIds(token: String?): List<String> {
+        val obj = decodeJwtPayloadJson(token) ?: return emptyList()
+        val rls = obj.optString("rls", "")
+        if (rls.isBlank()) return emptyList()
+        return rls.split("{")
+            .mapNotNull { entry ->
+                entry.substringBefore(":").trim().takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
+            }
+            .distinct()
+    }
+
+    fun describeJwtForDiagnostics(token: String?): String {
+        val obj = decodeJwtPayloadJson(token) ?: return "jwt=unparsed"
+        val roles = extractRoleIds(token).joinToString(",")
+        val aud = obj.opt("aud")?.toString()?.take(40).orEmpty()
+        val iss = obj.optString("iss", "").substringAfterLast("://").take(32)
+        val expSec = if (obj.has("exp")) obj.optLong("exp", 0L) - (System.currentTimeMillis() / 1000L) else null
+        return "roles=[$roles], iss=$iss, aud=$aud, ttlSec=${expSec ?: "?"}"
     }
 
     fun isTokenValidAndNotExpired(token: String?): Boolean {

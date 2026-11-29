@@ -6,6 +6,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import ru.mesh.expressive.data.model.HomeworkItem
+import ru.mesh.expressive.data.model.LessonMaterialItem
 
 class HomeworkMaterialsParserTest {
 
@@ -71,5 +72,74 @@ class HomeworkMaterialsParserTest {
         assertEquals(999L, merged[0].lessonId)
         assertEquals(555L, merged[0].homeworkEntryStudentId)
         assertEquals(2, merged[0].materialsCount)
+    }
+
+    @Test
+    fun `isDigitalTestMaterial classifies any test or kratkovremennyi test as cdz even with learn or izuchit`() {
+        assertTrue(
+            isDigitalTestMaterial(
+                isHomeworkMaterial = true,
+                selectedMode = "learn",
+                type = "lesson_template",
+                typeName = "Кратковременный тест",
+                actionName = "Изучить",
+                title = "Schools"
+            )
+        )
+        assertTrue(
+            isDigitalTestMaterial(
+                isHomeworkMaterial = false,
+                selectedMode = "homework_creation",
+                type = "test_specification",
+                typeName = "Тематический тест",
+                actionName = "Изучить",
+                title = "СПО. Расширенный"
+            )
+        )
+        assertTrue(
+            isDigitalTestMaterial(
+                isHomeworkMaterial = false,
+                selectedMode = "learn",
+                type = "composed_document",
+                typeName = "Материал",
+                actionName = "Изучить",
+                title = "Обычный материал",
+                actionId = 1
+            )
+        )
+        assertFalse(
+            isDigitalTestMaterial(
+                isHomeworkMaterial = false,
+                selectedMode = "learn",
+                type = "lesson_template",
+                typeName = "Сценарий темы",
+                actionName = "Изучить",
+                title = "А. А. Фет. Стихотворения"
+            )
+        )
+    }
+
+    @Test
+    fun `partitionTestAndFileMaterials promotes cached test items from teacherFiles to testMaterials`() {
+        val cachedFiles = listOf(
+            LessonMaterialItem(
+                title = "Schools",
+                typeName = "Кратковременный тест",
+                url = "https://uchebnik.mos.ru/cms/materials/abc/view",
+                isFile = true
+            ),
+            LessonMaterialItem(
+                title = "Памятка",
+                typeName = "PDF документ",
+                url = "https://school.mos.ru/attachments/files/1.pdf",
+                isFile = true
+            )
+        )
+        val (files, tests) = partitionTestAndFileMaterials(cachedFiles, emptyList())
+        assertEquals(1, files.size)
+        assertEquals("Памятка", files[0].title)
+        assertEquals(1, tests.size)
+        assertEquals("Schools", tests[0].title)
+        assertFalse(tests[0].isFile)
     }
 }

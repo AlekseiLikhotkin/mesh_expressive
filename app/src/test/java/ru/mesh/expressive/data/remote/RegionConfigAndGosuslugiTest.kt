@@ -243,5 +243,16 @@ class RegionConfigAndGosuslugiTest {
         assertEquals("authedu.mosreg.ru", moOut.url.host)
         assertNull(moOut.header("Auth-Token"))
         assertNull(moOut.header("X-Mes-RoleId"))
+
+        val webReq = Request.Builder()
+            .url("https://school.mos.ru/api/family/web/v1/profile")
+            .header("Auth-Token", "jwt-token")
+            .header("X-Mes-Subsystem", "familyweb")
+            .header("X-Skip-Unauth-Notify", "1")
+            .build()
+        val collegeWebOut = MeshNetworkClient.applyRegionAndAuthHeaders(webReq, college, "32")
+        assertEquals("familyweb", collegeWebOut.header("X-Mes-Subsystem"))
+        assertNull(collegeWebOut.header("X-Mes-RoleId"))
+        assertNull(collegeWebOut.header("X-Skip-Unauth-Notify"))
     }
 }

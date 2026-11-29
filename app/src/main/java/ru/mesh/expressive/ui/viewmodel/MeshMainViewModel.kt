@@ -372,11 +372,17 @@ class MeshMainViewModel(
     val selectedRegion: StateFlow<ru.mesh.expressive.data.remote.RegionConfig> = _selectedRegion.asStateFlow()
 
     fun selectRegion(rgn: Int, customUrl: String? = sessionManager.customRegionUrl) {
+        val prevRgn = sessionManager.selectedRegionId
         if (customUrl != null) {
             sessionManager.customRegionUrl = customUrl
         }
         sessionManager.selectedRegionId = rgn
         _selectedRegion.value = sessionManager.getActiveRegion()
+        if (prevRgn != rgn && sessionManager.isLoggedIn) {
+            sessionManager.clearSessionIdentity(clearProfileId = true)
+            sessionManager.clearCache()
+            repository.loadCachedData()
+        }
     }
 
     private val _isOAuthLoading = MutableStateFlow(false)
@@ -1101,23 +1107,41 @@ class MeshMainViewModel(
         homework: ru.mesh.expressive.data.model.HomeworkItem,
         forceRefresh: Boolean = false
     ) {
-        _selectedHomeworkForDetails.value = homework
-        val directLessonId = homework.lessonId?.takeIf { it > 0L }
-        val initialLessonId = directLessonId ?: findLessonIdInSchedule(homework)
-        val targetDate = homework.rawTargetDate.ifBlank { homework.rawDueDate }.substringBefore("T")
+        val (preFiles, preTests) = ru.mesh.expressive.data.repository.partitionTestAndFileMaterials(
+            homework.teacherFiles,
+            homework.testMaterials
+        )
+        val hasMisclassifiedTestInFiles = preFiles.size != homework.teacherFiles.size ||
+            preTests.size != homework.testMaterials.size
+        val normalizedHomework = if (hasMisclassifiedTestInFiles) {
+            homework.copy(
+                teacherFiles = preFiles,
+                testMaterials = preTests,
+                hasDigitalTest = homework.hasDigitalTest || preTests.isNotEmpty()
+            )
+        } else homework
 
-        val hasUnenrichedTestUrl = homework.testMaterials.any { item ->
+        _selectedHomeworkForDetails.value = normalizedHomework
+        val directLessonId = normalizedHomework.lessonId?.takeIf { it > 0L }
+        val initialLessonId = directLessonId ?: findLessonIdInSchedule(normalizedHomework)
+        val targetDate = normalizedHomework.rawTargetDate.ifBlank { normalizedHomework.rawDueDate }.substringBefore("T")
+
+        val hasUnenrichedTestUrl = normalizedHomework.testMaterials.any { item ->
             val u = item.url.orEmpty()
-            u.contains("/launcher/") && !u.contains("context=") && !u.contains("registration=")
+            u.isBlank() ||
+                (u.contains("/launcher/") && !u.contains("context=") && !u.contains("registration=")) ||
+                (!u.contains("/launcher/") && u.contains("uchebnik.mos.ru/cms/materials/"))
         }
         val needsMaterialsFetch = forceRefresh ||
-            homework.teacherFiles.isEmpty() ||
-            homework.testMaterials.isEmpty() ||
+            hasMisclassifiedTestInFiles ||
+            normalizedHomework.teacherFiles.isEmpty() ||
+            normalizedHomework.testMaterials.isEmpty() ||
             hasUnenrichedTestUrl ||
-            (homework.hasDigitalTest && homework.digitalTestUrl.isNullOrBlank())
-        val hasMaterialRefs = !homework.materialRefs.isNullOrEmpty() || homework.hasDigitalTest
-        val canLoadDateRange = initialLessonId == null && targetDate.length == 10 && homework.hasDigitalTest
-        if (needsMaterialsFetch && ((initialLessonId != null && initialLessonId > 0) || hasMaterialRefs || canLoadDateRange)) {
+            (normalizedHomework.hasDigitalTest && normalizedHomework.digitalTestUrl.isNullOrBlank())
+        val hasMaterialRefs = !normalizedHomework.materialRefs.isNullOrEmpty() || normalizedHomework.hasDigitalTest
+        val canLoadDateRange = initialLessonId == null && targetDate.length == 10 &&
+            (normalizedHomework.hasDigitalTest || normalizedHomework.materialsCount > 0 || !normalizedHomework.materialRefs.isNullOrEmpty() || hasMisclassifiedTestInFiles)
+        if (needsMaterialsFetch && ((initialLessonId != null && initialLessonId > 0) || hasMaterialRefs || canLoadDateRange || hasMisclassifiedTestInFiles)) {
             _isLoadingHomeworkMaterials.value = true
             viewModelScope.launch {
                 try {
@@ -1125,47 +1149,65 @@ class MeshMainViewModel(
                     if (lessonId == null && targetDate.length == 10) {
                         val loaded = repository.loadScheduleForDateRange(targetDate, targetDate)
                         if (loaded) {
-                            lessonId = findLessonIdInSchedule(homework)
+                            lessonId = findLessonIdInSchedule(normalizedHomework)
                         }
                     }
 
-                    var resolvedFiles = if (forceRefresh) emptyList() else homework.teacherFiles
-                    var resolvedTests = if (forceRefresh || hasUnenrichedTestUrl) emptyList() else homework.testMaterials
+                    var resolvedFiles = if (forceRefresh || hasMisclassifiedTestInFiles) emptyList() else normalizedHomework.teacherFiles
+                    var resolvedTests = if (forceRefresh || hasUnenrichedTestUrl) emptyList() else normalizedHomework.testMaterials
+                    var fetchedFromServer = false
 
                     if (lessonId != null && lessonId > 0) {
                         val detailed = repository.fetchLessonDetails(lessonId)
                         if (detailed != null) {
-                            if (detailed.fileMaterials.isNotEmpty()) resolvedFiles = detailed.fileMaterials
+                            fetchedFromServer = true
+                            resolvedFiles = detailed.fileMaterials
                             if (detailed.testMaterials.isNotEmpty()) resolvedTests = detailed.testMaterials
                         }
                     }
 
-                    if (resolvedTests.isEmpty() && !homework.materialRefs.isNullOrEmpty()) {
-                        val (hwFiles, hwTests) = repository.fetchHomeworkMaterials(homework)
-                        if (resolvedFiles.isEmpty() && hwFiles.isNotEmpty()) resolvedFiles = hwFiles
-                        if (hwTests.isNotEmpty()) resolvedTests = hwTests
+                    if (!normalizedHomework.materialRefs.isNullOrEmpty() &&
+                        (resolvedTests.isEmpty() || forceRefresh || hasMisclassifiedTestInFiles || hasUnenrichedTestUrl)
+                    ) {
+                        val (hwFiles, hwTests) = repository.fetchHomeworkMaterials(normalizedHomework)
+                        if (hwFiles.isNotEmpty() || hwTests.isNotEmpty()) {
+                            fetchedFromServer = true
+                        }
+                        if (hwFiles.isNotEmpty()) {
+                            resolvedFiles = (resolvedFiles + hwFiles).distinctBy { "${it.title}_${it.url}" }
+                        }
+                        if (hwTests.isNotEmpty()) {
+                            resolvedTests = (hwTests + resolvedTests).distinctBy { "${it.title}_${it.url}" }
+                        }
                     }
 
-                    if (resolvedFiles.isNotEmpty() || resolvedTests.isNotEmpty()) {
-                        val firstTestUrl = resolvedTests.firstOrNull { !it.url.isNullOrBlank() }?.url
+                    val (finalFiles, finalTests) = ru.mesh.expressive.data.repository.partitionTestAndFileMaterials(
+                        resolvedFiles,
+                        resolvedTests
+                    )
+
+                    if (fetchedFromServer || finalFiles.isNotEmpty() || finalTests.isNotEmpty() || hasMisclassifiedTestInFiles) {
+                        val firstTestUrl = finalTests.firstOrNull { !it.url.isNullOrBlank() }?.url
                         repository.updateHomeworkWithMaterials(
-                            homeworkId = homework.id,
+                            homeworkId = normalizedHomework.id,
                             lessonId = lessonId,
-                            fileMaterials = resolvedFiles,
-                            testMaterials = resolvedTests,
-                            digitalTestUrl = firstTestUrl
+                            fileMaterials = finalFiles,
+                            testMaterials = finalTests,
+                            digitalTestUrl = firstTestUrl,
+                            replaceFiles = fetchedFromServer || hasMisclassifiedTestInFiles
                         )
                         val current = _selectedHomeworkForDetails.value
-                        if (current?.id == homework.id) {
-                            val mergedTests = resolvedTests.ifEmpty { current.testMaterials }
-                            val mergedFiles = resolvedFiles.ifEmpty { current.teacherFiles }
+                        if (current?.id == normalizedHomework.id) {
+                            val mergedTests = finalTests.ifEmpty { current.testMaterials }
+                            val mergedFiles = if (fetchedFromServer || hasMisclassifiedTestInFiles) finalFiles else finalFiles.ifEmpty { current.teacherFiles }
+                            val (safeFiles, safeTests) = ru.mesh.expressive.data.repository.partitionTestAndFileMaterials(mergedFiles, mergedTests)
                             _selectedHomeworkForDetails.value = current.copy(
                                 lessonId = current.lessonId ?: lessonId,
-                                teacherFiles = mergedFiles,
-                                testMaterials = mergedTests,
-                                hasDigitalTest = current.hasDigitalTest || mergedTests.isNotEmpty(),
-                                digitalTestUrl = firstTestUrl ?: current.digitalTestUrl,
-                                materialsCount = maxOf(current.materialsCount, mergedFiles.size + mergedTests.size)
+                                teacherFiles = safeFiles,
+                                testMaterials = safeTests,
+                                hasDigitalTest = current.hasDigitalTest || safeTests.isNotEmpty(),
+                                digitalTestUrl = firstTestUrl ?: safeTests.firstOrNull { !it.url.isNullOrBlank() }?.url ?: current.digitalTestUrl,
+                                materialsCount = maxOf(current.materialsCount, safeFiles.size + safeTests.size)
                             )
                         }
                     }

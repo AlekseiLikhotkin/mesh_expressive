@@ -237,10 +237,14 @@ class SessionManager(context: Context) {
     var collegeRoleId: String
         get() = prefs.getString("college_role_id", "32") ?: "32"
         set(value) {
-            val normalized = if (value == "2") "2" else "32"
+            val normalized = if (value == "2" || value == "1") value else "32"
             prefs.edit().putString("college_role_id", normalized).apply()
             RegionRegistry.setCollegeRoleId(normalized)
         }
+
+    var oauthClientScopeIsCollege: Boolean
+        get() = prefs.getBoolean("oauth_client_is_college", getActiveRegion().isCollege)
+        set(value) = prefs.edit().putBoolean("oauth_client_is_college", value).apply()
 
     fun clearSessionIdentity(clearProfileId: Boolean = true) {
         prefs.edit().apply {
@@ -626,6 +630,7 @@ class SessionManager(context: Context) {
             .remove("mos_access_token")
             .remove("mos_refresh_token")
             .remove("mesh_refresh_token")
+            .remove("oauth_client_is_college")
             .remove("oauth_code_verifier")
             .remove("oauth_state")
             .remove("epgu_user_id")

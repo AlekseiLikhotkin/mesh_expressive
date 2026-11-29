@@ -101,6 +101,13 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 28.dp)
             ) {
+                val (normalizedLessonFiles, normalizedLessonTests) = remember(lesson.fileMaterials, lesson.testMaterials) {
+                    ru.mesh.expressive.data.repository.partitionTestAndFileMaterials(
+                        lesson.fileMaterials,
+                        lesson.testMaterials
+                    )
+                }
+
                 // Hero Header (M3 Expressive)
                 Surface(
                     shape = ExpressiveSheetCardShape,
@@ -359,8 +366,10 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                                                 description = lesson.homework,
                                                 date = lesson.date,
                                                 dueDate = lesson.date,
-                                                teacherFiles = lesson.fileMaterials,
-                                                materialsCount = lesson.fileMaterials.size
+                                                teacherFiles = normalizedLessonFiles,
+                                                testMaterials = normalizedLessonTests,
+                                                hasDigitalTest = normalizedLessonTests.isNotEmpty(),
+                                                materialsCount = normalizedLessonFiles.size + normalizedLessonTests.size
                                             )
                                         )
                                     }
@@ -429,10 +438,10 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                 Spacer(modifier = Modifier.height(12.dp))
 
                 // Teacher Files Card
-                if (lesson.fileMaterials.isNotEmpty()) {
+                if (normalizedLessonFiles.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(12.dp))
                     TeacherAttachmentsSection(
-                        files = lesson.fileMaterials,
+                        files = normalizedLessonFiles,
                         viewModel = viewModel
                     )
                 }
@@ -596,7 +605,7 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                 }
 
                 // Test Materials Card (Only Tests!)
-                if (lesson.testMaterials.isNotEmpty()) {
+                if (normalizedLessonTests.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(12.dp))
                     Card(
                         modifier = Modifier.fillMaxWidth(),
@@ -620,7 +629,7 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                                 )
                             }
                             Spacer(modifier = Modifier.height(8.dp))
-                            lesson.testMaterials.forEach { testMat ->
+                            normalizedLessonTests.forEach { testMat ->
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()

@@ -287,9 +287,9 @@ class OAuthManager(
             val codeVerifier = sessionManager.oauthCodeVerifier
                 ?: return@withContext Result.failure(IllegalStateException("Параметр code_verifier отсутствует в сессии"))
 
-            val isCollege = region.isCollege
+            val isCollege = uri.scheme == "diary-po" || region.isCollege
             val (clientId, clientSecret) = getOrRegisterClient(isCollege)
-            val effectiveRedirectUri = if (isCollege || uri.scheme == "diary-po") REDIRECT_URI_PO else REDIRECT_URI
+            val effectiveRedirectUri = if (uri.scheme == "diary-po" || region.isCollege) REDIRECT_URI_PO else REDIRECT_URI
 
             // 1. Обмен кода авторизации на токен mos.ru
             val basicCredentials = Base64.encodeToString("$clientId:$clientSecret".toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
@@ -342,6 +342,7 @@ class OAuthManager(
             }
 
             sessionManager.clearSessionIdentity(clearProfileId = true)
+            sessionManager.oauthClientScopeIsCollege = isCollege
             sessionManager.authToken = meshToken
             if (!meshRefreshToken.isNullOrBlank()) {
                 sessionManager.meshRefreshToken = meshRefreshToken
@@ -385,9 +386,15 @@ class OAuthManager(
                                 }
                                 return@withLock Result.success(parsedToken)
                             }
-                        } else if (response.code == 400 || response.code == 401 || response.code == 403) {
-                            // Не повторяем запросы с отозванным или протухшим refresh_token
-                            sessionManager.meshRefreshToken = null
+                        } else {
+                            ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                                "TOKEN_REFRESH",
+                                "v3/token/refresh -> HTTP ${response.code} ${body.take(160)}"
+                            )
+                            if (response.code == 400 || response.code == 401 || response.code == 403) {
+                                // Не повторяем запросы с отозванным или протухшим refresh_token
+                                sessionManager.meshRefreshToken = null
+                            }
                         }
                     }
                 }
@@ -395,67 +402,96 @@ class OAuthManager(
                 // Попытка 2: Рефреш токена mos.ru через refresh_token
                 val mosRefresh = sessionManager.mosRefreshToken
                 if (!mosRefresh.isNullOrBlank()) {
-                    val isCollege = region.isCollege
-                    val (clientId, clientSecret) = getOrRegisterClient(isCollege)
-                    val basicCredentials = Base64.encodeToString("$clientId:$clientSecret".toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-                    val tokenRequestBody = FormBody.Builder()
-                        .add("grant_type", "refresh_token")
-                        .add("refresh_token", mosRefresh)
-                        .build()
+                    val clientOrder = listOf(
+                        sessionManager.oauthClientScopeIsCollege,
+                        !sessionManager.oauthClientScopeIsCollege
+                    ).distinct()
+                    var clearedByAuthRejection = false
+                    for (clientIsCollege in clientOrder) {
+                        val (clientId, clientSecret) = getOrRegisterClient(clientIsCollege)
+                        val basicCredentials = Base64.encodeToString("$clientId:$clientSecret".toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+                        val tokenRequestBody = FormBody.Builder()
+                            .add("grant_type", "refresh_token")
+                            .add("refresh_token", mosRefresh)
+                            .build()
 
-                    val tokenRequest = Request.Builder()
-                        .url(TOKEN_ENDPOINT)
-                        .post(tokenRequestBody)
-                        .addHeader("Authorization", "Basic $basicCredentials")
-                        .addHeader("Content-Type", "application/x-www-form-urlencoded")
-                        .build()
+                        val tokenRequest = Request.Builder()
+                            .url(TOKEN_ENDPOINT)
+                            .post(tokenRequestBody)
+                            .addHeader("Authorization", "Basic $basicCredentials")
+                            .addHeader("Content-Type", "application/x-www-form-urlencoded")
+                            .build()
 
-                    okHttpClient.newCall(tokenRequest).execute().use { tokenResponse ->
-                        val mosTokenJson = tokenResponse.body?.string() ?: ""
-                        if (tokenResponse.isSuccessful) {
-                            val mosTokens = gson.fromJson(mosTokenJson, MosTokenResponse::class.java)
-                            sessionManager.mosAccessToken = mosTokens.accessToken
-                            if (!mosTokens.refreshToken.isNullOrBlank()) {
-                                sessionManager.mosRefreshToken = mosTokens.refreshToken
-                            }
+                        var shouldTryOtherClient = false
+                        okHttpClient.newCall(tokenRequest).execute().use { tokenResponse ->
+                            val mosTokenJson = tokenResponse.body?.string() ?: ""
+                            if (tokenResponse.isSuccessful) {
+                                val mosTokens = gson.fromJson(mosTokenJson, MosTokenResponse::class.java)
+                                sessionManager.oauthClientScopeIsCollege = clientIsCollege
+                                sessionManager.mosAccessToken = mosTokens.accessToken
+                                if (!mosTokens.refreshToken.isNullOrBlank()) {
+                                    sessionManager.mosRefreshToken = mosTokens.refreshToken
+                                }
 
-                            // Обмен обновленного токена mos.ru на токен МЭШ
-                            val meshRequestBody = MeshAuthRequest(
-                                payload = MeshAuthPayload(mosAccessToken = mosTokens.accessToken)
-                            )
-                            val meshJsonBody = gson.toJson(meshRequestBody).toRequestBody("application/json".toMediaType())
-                            val meshRequest = Request.Builder()
-                                .url(MESH_AUTH_ENDPOINT)
-                                .post(meshJsonBody)
-                                .addHeader("Content-Type", "application/json")
-                                .build()
+                                // Обмен обновленного токена mos.ru на токен МЭШ
+                                val meshRequestBody = MeshAuthRequest(
+                                    payload = MeshAuthPayload(mosAccessToken = mosTokens.accessToken)
+                                )
+                                val meshJsonBody = gson.toJson(meshRequestBody).toRequestBody("application/json".toMediaType())
+                                val meshRequest = Request.Builder()
+                                    .url(MESH_AUTH_ENDPOINT)
+                                    .post(meshJsonBody)
+                                    .addHeader("Content-Type", "application/json")
+                                    .build()
 
-                            okHttpClient.newCall(meshRequest).execute().use { meshResponse ->
-                                if (meshResponse.isSuccessful) {
+                                okHttpClient.newCall(meshRequest).execute().use { meshResponse ->
                                     val meshRespJson = meshResponse.body?.string() ?: ""
-                                    val (meshToken, meshRefreshToken, _) = parseMeshAuthJson(meshRespJson)
-                                    if (!meshToken.isNullOrBlank()) {
-                                        sessionManager.authToken = meshToken
-                                        if (!meshRefreshToken.isNullOrBlank()) {
-                                            sessionManager.meshRefreshToken = meshRefreshToken
+                                    if (meshResponse.isSuccessful) {
+                                        val (meshToken, meshRefreshToken, _) = parseMeshAuthJson(meshRespJson)
+                                        if (!meshToken.isNullOrBlank()) {
+                                            sessionManager.authToken = meshToken
+                                            if (!meshRefreshToken.isNullOrBlank()) {
+                                                sessionManager.meshRefreshToken = meshRefreshToken
+                                            }
+                                            return@withLock Result.success(meshToken)
                                         }
-                                        return@withLock Result.success(meshToken)
+                                    } else {
+                                        ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                                            "TOKEN_REFRESH",
+                                            "v3/auth/sudir/auth -> HTTP ${meshResponse.code} ${meshRespJson.take(160)}"
+                                        )
                                     }
                                 }
-                            }
-                        } else if (tokenResponse.code == 400 || tokenResponse.code == 401 || tokenResponse.code == 403) {
-                            // Сбрасываем невалидный mosRefreshToken, чтобы не провоцировать антифрод СУДИР повторными вызовами
-                            sessionManager.mosRefreshToken = null
-                            if (mosTokenJson.contains("invalid_client", ignoreCase = true)) {
-                                if (isCollege) {
-                                    sessionManager.oauthClientIdPo = null
-                                    sessionManager.oauthClientSecretPo = null
-                                } else {
-                                    sessionManager.oauthClientId = null
-                                    sessionManager.oauthClientSecret = null
+                            } else {
+                                ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                                    "TOKEN_REFRESH",
+                                    "oauth/te (po=$clientIsCollege) -> HTTP ${tokenResponse.code} ${mosTokenJson.take(160)}"
+                                )
+                                if (mosTokenJson.contains("invalid_client", ignoreCase = true) ||
+                                    mosTokenJson.contains("unauthorized_client", ignoreCase = true)
+                                ) {
+                                    if (clientIsCollege) {
+                                        sessionManager.oauthClientIdPo = null
+                                        sessionManager.oauthClientSecretPo = null
+                                    } else {
+                                        sessionManager.oauthClientId = null
+                                        sessionManager.oauthClientSecret = null
+                                    }
+                                    shouldTryOtherClient = true
+                                } else if (tokenResponse.code == 400 && mosTokenJson.contains("invalid_grant", ignoreCase = true)) {
+                                    shouldTryOtherClient = true
+                                    clearedByAuthRejection = true
+                                } else if (tokenResponse.code == 400 || tokenResponse.code == 401 || tokenResponse.code == 403) {
+                                    sessionManager.mosRefreshToken = null
+                                    clearedByAuthRejection = true
                                 }
                             }
                         }
+                        if (!shouldTryOtherClient) break
+                    }
+                    if (clearedByAuthRejection) {
+                        // Не спамим СУДИР повторно невалидным grant
+                        sessionManager.mosRefreshToken = null
                     }
                 }
 
