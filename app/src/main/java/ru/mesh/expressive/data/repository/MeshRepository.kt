@@ -733,6 +733,9 @@ class MeshRepository(val sessionManager: SessionManager) {
     private val _epguRegions = MutableStateFlow<List<ru.mesh.expressive.data.remote.EpguRegionModelDto>>(emptyList())
     val epguRegions: StateFlow<List<ru.mesh.expressive.data.remote.EpguRegionModelDto>> = _epguRegions.asStateFlow()
 
+    private val _softSkillsState = MutableStateFlow(SoftSkillsUiState())
+    val softSkillsState: StateFlow<SoftSkillsUiState> = _softSkillsState.asStateFlow()
+
     private val _unauthorizedEvent = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val unauthorizedEvent: kotlinx.coroutines.flow.SharedFlow<Unit> = _unauthorizedEvent.asSharedFlow()
 
@@ -2903,6 +2906,7 @@ class MeshRepository(val sessionManager: SessionManager) {
         _mealsBalance.value = DemoMockDataProvider.mealsBalance
         _ratingInfo.value = DemoMockDataProvider.ratingInfo
         _attendance.value = DemoMockDataProvider.attendance
+        _softSkillsState.value = SoftSkillsDataMapper.buildDemoState()
     }
 
     suspend fun claimDailyGift(): String = withContext(Dispatchers.IO) {
@@ -6366,6 +6370,363 @@ class MeshRepository(val sessionManager: SessionManager) {
                 gosuslugiApi.sendFeedback(ru.mesh.expressive.data.remote.EpguFeedbackRequest(text = text))
             }.isSuccessful
         }.getOrDefault(false)
+    }
+
+    fun selectSoftSkillsTeacher(staffId: Long?) {
+        _softSkillsState.value = _softSkillsState.value.copy(selectedStaffId = staffId)
+    }
+
+    fun clearSoftSkillsActionMessage() {
+        _softSkillsState.value = _softSkillsState.value.copy(actionMessage = null)
+    }
+
+    suspend fun fetchSoftSkills(
+        requestedAcademicYearId: Long? = null,
+        requestedPeriodId: Long? = null
+    ) = withContext(Dispatchers.IO) {
+        if (!sessionManager.isLoggedIn) {
+            _softSkillsState.value = SoftSkillsDataMapper.buildDemoState()
+            return@withContext
+        }
+        val rawToken = sessionManager.authToken?.trim().orEmpty()
+        if (rawToken.isBlank()) return@withContext
+        val cleanToken = if (rawToken.startsWith("Bearer ", ignoreCase = true)) {
+            rawToken.substring(7).trim()
+        } else rawToken
+        val bearer = "Bearer $cleanToken"
+        val profileId = sessionManager.profileId.toLongOrNull() ?: _studentProfile.value.profileId
+
+        val cachedProf = sessionManager.cachedProfile
+        val personGuid = _studentProfile.value.contingentGuid.ifBlank { cachedProf?.contingentGuid.orEmpty() }.trim()
+        var orgId = _studentProfile.value.globalSchoolId.takeIf { it > 0L }
+            ?: cachedProf?.globalSchoolId?.takeIf { it > 0L }
+            ?: 0L
+        val classLevel = _studentProfile.value.classLevelId.takeIf { it > 0 }
+            ?: cachedProf?.classLevelId?.takeIf { it > 0 }
+            ?: Regex("^\\d+").find(_studentProfile.value.className.ifBlank { cachedProf?.className.orEmpty() }.trim())
+                ?.value?.toIntOrNull()
+
+        if (personGuid.isBlank()) {
+            _softSkillsState.value = _softSkillsState.value.copy(
+                isLoading = false,
+                error = "Идентификатор ученика (contingentGuid) ещё не загружен"
+            )
+            return@withContext
+        }
+
+        val prev = _softSkillsState.value
+        _softSkillsState.value = prev.copy(
+            isLoading = true,
+            error = null,
+            studentPersonId = personGuid,
+            organizationId = orgId,
+            parallel = classLevel
+        )
+
+        try {
+            // 1. Учебные годы (для заголовка aid и переключателя годов)
+            var academicYears = prev.academicYears
+            if (academicYears.isEmpty() || requestedAcademicYearId == null) {
+                val ayResp = runCatching {
+                    MeshExtendedNetworkClient.ejCoreExtendedApi.getAcademicYears(
+                        token = bearer,
+                        profileId = profileId
+                    )
+                }.getOrNull()
+                if (ayResp != null && ayResp.isSuccessful) {
+                    val parsed = SoftSkillsDataMapper.parseAcademicYears(ayResp.body())
+                    if (parsed.isNotEmpty()) academicYears = parsed
+                }
+            }
+
+            var selectedAyId = requestedAcademicYearId
+                ?: prev.selectedAcademicYearId?.takeIf { id -> academicYears.any { it.id == id } }
+                ?: academicYears.firstOrNull { it.isCurrent }?.id
+                ?: academicYears.firstOrNull()?.id
+
+            // 2. Периоды SoftSkills
+            val periodsResp = runCatching {
+                MeshNetworkClient.softSkillsApi.getPeriods(
+                    token = bearer,
+                    profileId = profileId,
+                    aid = selectedAyId,
+                    studentPersonId = personGuid
+                )
+            }.getOrNull()
+
+            if (periodsResp == null || !periodsResp.isSuccessful) {
+                val code = periodsResp?.code()
+                if (code == 401) notifyUnauthorized()
+                val errBody = runCatching { periodsResp?.errorBody()?.string()?.take(180) }.getOrNull()
+                _softSkillsState.value = _softSkillsState.value.copy(
+                    isLoading = false,
+                    academicYears = academicYears,
+                    selectedAcademicYearId = selectedAyId,
+                    error = "Не удалось загрузить периоды SoftSkills (HTTP ${code ?: "network"}${if (!errBody.isNullOrBlank()) ": $errBody" else ""})"
+                )
+                return@withContext
+            }
+
+            val periodsDto = periodsResp.body()
+            val resolvedAyId = periodsDto?.academicYearId ?: selectedAyId
+            val resolvedAyName = periodsDto?.academicYearName
+                ?: academicYears.firstOrNull { it.id == resolvedAyId }?.name
+                ?: ""
+
+            val periods = periodsDto?.periods.orEmpty().map { p ->
+                SoftSkillsPeriod(
+                    periodId = p.periodId,
+                    periodName = p.periodName?.takeIf { it.isNotBlank() } ?: "Период #${p.periodId}",
+                    existTeacherAnswer = p.existTeacherAnswer,
+                    existStudentAnswer = p.existStudentAnswer,
+                    isCurrent = p.isCurrent,
+                    beginDate = p.beginDate.orEmpty(),
+                    endDate = p.endDate.orEmpty()
+                )
+            }
+
+            val targetPeriodId = requestedPeriodId?.takeIf { id -> periods.any { it.periodId == id } }
+                ?: prev.selectedPeriodId?.takeIf { id -> periods.any { it.periodId == id } }
+                ?: periods.firstOrNull { it.isCurrent }?.periodId
+                ?: periods.lastOrNull { it.existTeacherAnswer || it.existStudentAnswer }?.periodId
+                ?: periods.lastOrNull()?.periodId
+
+            // 3. Параллельно: учителя + шаблон вопросов + анкета ученика
+            coroutineScope {
+                val teachersDeferred = async {
+                    if (targetPeriodId == null) null
+                    else runCatching {
+                        MeshNetworkClient.softSkillsApi.getTeacherSubjectsForStudent(
+                            token = bearer,
+                            profileId = profileId,
+                            aid = resolvedAyId,
+                            studentPersonId = personGuid,
+                            periodId = targetPeriodId
+                        )
+                    }.getOrNull()
+                }
+                val qaDeferred = async {
+                    runCatching {
+                        MeshNetworkClient.softSkillsApi.getQuestionsAnswers(
+                            token = bearer,
+                            profileId = profileId,
+                            aid = resolvedAyId,
+                            parallel = classLevel
+                        )
+                    }.getOrNull()
+                }
+                val studentDeferred = async {
+                    if (targetPeriodId == null || orgId <= 0L) null
+                    else runCatching {
+                        MeshNetworkClient.softSkillsApi.getStudentSurvey(
+                            token = bearer,
+                            profileId = profileId,
+                            aid = resolvedAyId,
+                            studentPersonId = personGuid,
+                            organizationId = orgId,
+                            periodId = targetPeriodId
+                        )
+                    }.getOrNull()
+                }
+
+                val teachersDto = teachersDeferred.await()?.takeIf { it.isSuccessful }?.body()
+                val qaDto = qaDeferred.await()?.takeIf { it.isSuccessful }?.body()
+                var studentDto = studentDeferred.await()?.takeIf { it.isSuccessful }?.body()
+
+                val rawTeachers = teachersDto?.teachers.orEmpty()
+                if (orgId <= 0L) {
+                    orgId = rawTeachers.firstOrNull { it.organizationId > 0L }?.organizationId ?: 0L
+                    if (orgId > 0L && targetPeriodId != null && studentDto == null) {
+                        studentDto = runCatching {
+                            MeshNetworkClient.softSkillsApi.getStudentSurvey(
+                                token = bearer,
+                                profileId = profileId,
+                                aid = resolvedAyId,
+                                studentPersonId = personGuid,
+                                organizationId = orgId,
+                                periodId = targetPeriodId
+                            )
+                        }.getOrNull()?.takeIf { it.isSuccessful }?.body()
+                    }
+                }
+
+                // 4. Загружаем анкету КАЖДОГО учителя параллельно
+                val teacherInfos = if (targetPeriodId != null && rawTeachers.isNotEmpty()) {
+                    rawTeachers.map { t ->
+                        async {
+                            val effectiveOrgId = t.organizationId.takeIf { it > 0L } ?: orgId
+                            val surveyResp = if (effectiveOrgId > 0L) {
+                                runCatching {
+                                    MeshNetworkClient.softSkillsApi.getTeacherSurvey(
+                                        token = bearer,
+                                        profileId = profileId,
+                                        aid = resolvedAyId,
+                                        studentPersonId = personGuid,
+                                        staffId = t.staffId,
+                                        organizationId = effectiveOrgId,
+                                        periodId = targetPeriodId
+                                    )
+                                }.getOrNull()
+                            } else null
+
+                            val body = surveyResp?.takeIf { it.isSuccessful }?.body()
+                            val results = body?.teacherResults.orEmpty()
+                            val allQ = results.flatMap { it.questions.orEmpty() }
+                            val avgWeight = if (allQ.isNotEmpty()) allQ.map { it.answerWeight }.average() else 0.0
+                            val err = if (surveyResp != null && !surveyResp.isSuccessful) {
+                                "HTTP ${surveyResp.code()}"
+                            } else null
+
+                            SoftSkillsTeacherInfo(
+                                staffId = t.staffId,
+                                organizationId = effectiveOrgId,
+                                teacherFio = t.teacherFio?.takeIf { it.isNotBlank() } ?: "Учитель #${t.staffId}",
+                                subjects = t.subjects.orEmpty().map { s ->
+                                    SoftSkillsSubject(
+                                        subjectId = s.subjectId,
+                                        subjectName = s.subjectName.orEmpty()
+                                    )
+                                },
+                                surveyId = body?.surveyId,
+                                results = results,
+                                averageWeight = avgWeight,
+                                answeredCount = allQ.size,
+                                error = err
+                            )
+                        }
+                    }.awaitAll()
+                } else emptyList()
+
+                val selectedStaff = prev.selectedStaffId?.takeIf { id -> teacherInfos.any { it.staffId == id } }
+                val mergedGroups = SoftSkillsDataMapper.buildGroups(
+                    template = qaDto,
+                    studentSurvey = studentDto,
+                    teachers = teacherInfos
+                )
+
+                _softSkillsState.value = _softSkillsState.value.copy(
+                    isLoading = false,
+                    error = null,
+                    studentPersonId = periodsDto?.studentPersonId ?: personGuid,
+                    organizationId = studentDto?.organizationId ?: orgId,
+                    parallel = classLevel,
+                    academicYears = academicYears,
+                    selectedAcademicYearId = resolvedAyId,
+                    academicYearName = resolvedAyName,
+                    periods = periods,
+                    selectedPeriodId = targetPeriodId,
+                    teachers = teacherInfos,
+                    selectedStaffId = selectedStaff,
+                    studentSurveyId = studentDto?.surveyId,
+                    studentSurveyOrgId = studentDto?.organizationId,
+                    groups = mergedGroups,
+                    questionTemplateGroups = qaDto?.questionGroups.orEmpty(),
+                    answerOptions = qaDto?.answers.orEmpty(),
+                    totalQuestionsCount = qaDto?.totalQuestionsCount ?: mergedGroups.sumOf { it.questions.size }
+                )
+            }
+        } catch (e: Exception) {
+            _softSkillsState.value = _softSkillsState.value.copy(
+                isLoading = false,
+                error = e.localizedMessage ?: e.javaClass.simpleName
+            )
+        }
+    }
+
+    suspend fun saveSoftSkillsSurvey(answers: Map<Long, Long>): Boolean = withContext(Dispatchers.IO) {
+        val state = _softSkillsState.value
+        val periodId = state.selectedPeriodId ?: return@withContext false
+        if (!sessionManager.isLoggedIn) {
+            _softSkillsState.value = state.copy(actionMessage = "Демо-режим: отправка анкеты недоступна")
+            return@withContext false
+        }
+        val rawToken = sessionManager.authToken?.trim().orEmpty()
+        if (rawToken.isBlank()) return@withContext false
+        val cleanToken = if (rawToken.startsWith("Bearer ", ignoreCase = true)) rawToken.substring(7).trim() else rawToken
+        val bearer = "Bearer $cleanToken"
+        val profileId = sessionManager.profileId.toLongOrNull() ?: _studentProfile.value.profileId
+
+        _softSkillsState.value = state.copy(isSaving = true, actionMessage = null)
+        return@withContext try {
+            val payload = SoftSkillsSaveSurveyRequestDTO(
+                studentPersonId = state.studentPersonId,
+                periodId = periodId,
+                answers = answers.entries.map { (qId, aId) ->
+                    SoftSkillsAnswerInputDTO(questionId = qId, answerId = aId)
+                }
+            )
+            val resp = MeshNetworkClient.softSkillsApi.saveSurvey(
+                token = bearer,
+                profileId = profileId,
+                aid = state.selectedAcademicYearId,
+                body = payload
+            )
+            if (resp.isSuccessful) {
+                fetchSoftSkills(state.selectedAcademicYearId, periodId)
+                _softSkillsState.value = _softSkillsState.value.copy(
+                    isSaving = false,
+                    actionMessage = "Самооценка сохранена (survey_id=${resp.body()?.surveyId ?: "ok"})"
+                )
+                true
+            } else {
+                val err = runCatching { resp.errorBody()?.string()?.take(180) }.getOrNull()
+                _softSkillsState.value = _softSkillsState.value.copy(
+                    isSaving = false,
+                    actionMessage = "Ошибка сохранения (HTTP ${resp.code()}${if (!err.isNullOrBlank()) ": $err" else ""})"
+                )
+                false
+            }
+        } catch (e: Exception) {
+            _softSkillsState.value = _softSkillsState.value.copy(
+                isSaving = false,
+                actionMessage = "Ошибка: ${e.localizedMessage ?: e.javaClass.simpleName}"
+            )
+            false
+        }
+    }
+
+    suspend fun deleteSoftSkillsSurvey(): Boolean = withContext(Dispatchers.IO) {
+        val state = _softSkillsState.value
+        val surveyId = state.studentSurveyId ?: return@withContext false
+        if (!sessionManager.isLoggedIn) {
+            _softSkillsState.value = state.copy(actionMessage = "Демо-режим: удаление недоступно")
+            return@withContext false
+        }
+        val rawToken = sessionManager.authToken?.trim().orEmpty()
+        if (rawToken.isBlank()) return@withContext false
+        val cleanToken = if (rawToken.startsWith("Bearer ", ignoreCase = true)) rawToken.substring(7).trim() else rawToken
+        val bearer = "Bearer $cleanToken"
+        val profileId = sessionManager.profileId.toLongOrNull() ?: _studentProfile.value.profileId
+
+        _softSkillsState.value = state.copy(isSaving = true, actionMessage = null)
+        return@withContext try {
+            val resp = MeshNetworkClient.softSkillsApi.deleteSurvey(
+                token = bearer,
+                profileId = profileId,
+                aid = state.selectedAcademicYearId,
+                surveyId = surveyId
+            )
+            if (resp.isSuccessful) {
+                fetchSoftSkills(state.selectedAcademicYearId, state.selectedPeriodId)
+                _softSkillsState.value = _softSkillsState.value.copy(
+                    isSaving = false,
+                    actionMessage = "Самооценка удалена"
+                )
+                true
+            } else {
+                _softSkillsState.value = _softSkillsState.value.copy(
+                    isSaving = false,
+                    actionMessage = "Ошибка удаления (HTTP ${resp.code()})"
+                )
+                false
+            }
+        } catch (e: Exception) {
+            _softSkillsState.value = _softSkillsState.value.copy(
+                isSaving = false,
+                actionMessage = "Ошибка: ${e.localizedMessage ?: e.javaClass.simpleName}"
+            )
+            false
+        }
     }
 }
 

@@ -20,7 +20,7 @@ import ru.mesh.expressive.data.repository.AutoCompleteResult
 import ru.mesh.expressive.data.repository.MeshRepository
 
 enum class MainTab {
-    DASHBOARD, SCHEDULE, HOMEWORK, MARKS, EXAMS, GIFTS, RATING, CLASSMATES, ATTENDANCE, MEALS, PORTFOLIO, SETTINGS, AUTH
+    DASHBOARD, SCHEDULE, HOMEWORK, MARKS, EXAMS, GIFTS, RATING, CLASSMATES, SOFT_SKILLS, ATTENDANCE, MEALS, PORTFOLIO, SETTINGS, AUTH
 }
 
 enum class DashboardDay {
@@ -302,6 +302,7 @@ class MeshMainViewModel(
     val portfolioDiagnostics: StateFlow<List<PortfolioDiagnosticItem>> = repository.portfolioDiagnostics
     val govExams: StateFlow<List<GovExamItem>> = repository.govExams
     val egeOgeExams: StateFlow<List<EgeOgeExamDTO>> = repository.egeOgeExams
+    val softSkillsState: StateFlow<SoftSkillsUiState> = repository.softSkillsState
     val isOffline: StateFlow<Boolean> = repository.isOffline
 
     val activeGpa: StateFlow<Double> = combine(
@@ -764,7 +765,60 @@ class MeshMainViewModel(
             }
             _currentTab.value = tab
             updateCanNavigateBack()
+            if (tab == MainTab.SOFT_SKILLS && softSkillsState.value.periods.isEmpty() && !softSkillsState.value.isLoading) {
+                loadSoftSkills()
+            }
         }
+    }
+
+    fun loadSoftSkills(academicYearId: Long? = null, periodId: Long? = null) {
+        viewModelScope.launch {
+            repository.fetchSoftSkills(
+                requestedAcademicYearId = academicYearId,
+                requestedPeriodId = periodId
+            )
+        }
+    }
+
+    fun selectSoftSkillsAcademicYear(academicYearId: Long) {
+        viewModelScope.launch {
+            repository.fetchSoftSkills(
+                requestedAcademicYearId = academicYearId,
+                requestedPeriodId = null
+            )
+        }
+    }
+
+    fun selectSoftSkillsPeriod(periodId: Long) {
+        val currentAyId = softSkillsState.value.selectedAcademicYearId
+        viewModelScope.launch {
+            repository.fetchSoftSkills(
+                requestedAcademicYearId = currentAyId,
+                requestedPeriodId = periodId
+            )
+        }
+    }
+
+    fun selectSoftSkillsTeacher(staffId: Long?) {
+        repository.selectSoftSkillsTeacher(staffId)
+    }
+
+    fun saveSoftSkillsSurvey(answers: Map<Long, Long>, onDone: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            val ok = repository.saveSoftSkillsSurvey(answers)
+            onDone(ok)
+        }
+    }
+
+    fun deleteSoftSkillsSurvey(onDone: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            val ok = repository.deleteSoftSkillsSurvey()
+            onDone(ok)
+        }
+    }
+
+    fun clearSoftSkillsActionMessage() {
+        repository.clearSoftSkillsActionMessage()
     }
 
     fun navigateBack(): Boolean {
@@ -1119,6 +1173,7 @@ class MeshMainViewModel(
             Triple(MainTab.GIFTS, "Награды и подарки", "Звезды, квесты, магазин"),
             Triple(MainTab.RATING, "Рейтинг", "Класс, топ, лидеры"),
             Triple(MainTab.CLASSMATES, "Одноклассники", "Класс, ученики, дни рождения"),
+            Triple(MainTab.SOFT_SKILLS, "Учебные навыки", "SoftSkills, самооценка, учитель, дисциплина, деанон"),
             Triple(MainTab.ATTENDANCE, "Посещаемость", "Пропуски, вход, школа"),
             Triple(MainTab.MEALS, "Питание", "Столовая, баланс, буфет"),
             Triple(MainTab.PORTFOLIO, "Портфолио", "Достижения, грамоты, олимпиады"),
@@ -1260,6 +1315,11 @@ class MeshMainViewModel(
             .filter { it != MainTab.AUTH }
             .toMutableSet()
         if (parsed.isEmpty()) return DEFAULT_DRAWER_TABS
+        if (!sessionManager.migratedSoftSkillsDrawerV1) {
+            parsed.add(MainTab.SOFT_SKILLS)
+            sessionManager.migratedSoftSkillsDrawerV1 = true
+            sessionManager.drawerVisibleTabs = parsed.joinToString(",") { it.name }
+        }
         parsed.add(MainTab.SETTINGS)
         return parsed
     }
@@ -1275,6 +1335,7 @@ class MeshMainViewModel(
             MainTab.MEALS,
             MainTab.ATTENDANCE,
             MainTab.CLASSMATES,
+            MainTab.SOFT_SKILLS,
             MainTab.PORTFOLIO,
             MainTab.GIFTS,
             MainTab.RATING,
@@ -1381,6 +1442,12 @@ class MeshMainViewModel(
             _isRefreshing.value = true
             try {
                 repository.fetchRemoteData(forceRefresh = force)
+                if (_currentTab.value == MainTab.SOFT_SKILLS || softSkillsState.value.periods.isNotEmpty()) {
+                    repository.fetchSoftSkills(
+                        requestedAcademicYearId = softSkillsState.value.selectedAcademicYearId,
+                        requestedPeriodId = softSkillsState.value.selectedPeriodId
+                    )
+                }
             } catch (_: Exception) {
             } finally {
                 _isRefreshing.value = false
