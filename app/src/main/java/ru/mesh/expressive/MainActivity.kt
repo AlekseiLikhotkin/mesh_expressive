@@ -227,6 +227,7 @@ fun MeshMainApp(
     val dockRightAction by viewModel.dockRightAction.collectAsState()
     val searchPlacement by viewModel.searchPlacement.collectAsState()
     val drawerVisibleTabs by viewModel.drawerVisibleTabs.collectAsState()
+    val isCollegeRegion by viewModel.isCollegeRegion.collectAsState()
     var isSearchOpen by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
 
@@ -354,6 +355,13 @@ fun MeshMainApp(
         )
     }
 
+    val collegeServices = remember {
+        listOf(
+            DrawerEntry(MainTab.STUDENT_CARD, "Студенческий билет", Icons.Rounded.Badge),
+            DrawerEntry(MainTab.GRADEBOOK, "Зачетная книжка", Icons.Rounded.MenuBook)
+        )
+    }
+
     val achievementServices = remember {
         listOf(
             DrawerEntry(MainTab.PORTFOLIO, "Портфолио и Экзамены", Icons.Rounded.MilitaryTech),
@@ -371,6 +379,9 @@ fun MeshMainApp(
 
     val isGosuslugiProvider = ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.isGosuslugiProvider
 
+    val filteredCollegeServices = remember(collegeServices, drawerVisibleTabs, isCollegeRegion) {
+        if (isCollegeRegion) collegeServices.filter { it.tab in drawerVisibleTabs } else emptyList()
+    }
     val filteredSchoolServices = remember(schoolServices, drawerVisibleTabs, isGosuslugiProvider) {
         schoolServices.filter {
             it.tab in drawerVisibleTabs && !(it.tab == MainTab.SOFT_SKILLS && isGosuslugiProvider)
@@ -383,8 +394,8 @@ fun MeshMainApp(
         systemServices.filter { it.tab == MainTab.AUTH || it.tab == MainTab.SETTINGS || it.tab in drawerVisibleTabs }
     }
 
-    val allScrubEntries = remember(filteredSchoolServices, filteredAchievementServices, filteredSystemServices) {
-        filteredSchoolServices + filteredAchievementServices + filteredSystemServices
+    val allScrubEntries = remember(filteredCollegeServices, filteredSchoolServices, filteredAchievementServices, filteredSystemServices) {
+        filteredCollegeServices + filteredSchoolServices + filteredAchievementServices + filteredSystemServices
     }
 
     var isScrubbing by remember { mutableStateOf(false) }
@@ -684,6 +695,32 @@ fun MeshMainApp(
 
                             Spacer(modifier = Modifier.height(10.dp))
 
+                            if (filteredCollegeServices.isNotEmpty()) {
+                                Text(
+                                    text = "КОЛЛЕДЖ",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(start = 24.dp, top = 8.dp, bottom = 4.dp)
+                                )
+                                filteredCollegeServices.forEach { entry ->
+                                    DrawerMenuItem(
+                                        icon = entry.icon,
+                                        label = entry.label,
+                                        isSelected = currentTab == entry.tab,
+                                        modifier = Modifier.onGloballyPositioned { coords ->
+                                            itemYMap[entry.tab] = coords.boundsInRoot().top + coords.size.height / 2f
+                                        },
+                                        onClick = {
+                                            viewModel.selectTab(entry.tab)
+                                            coroutineScope.launch { drawerState.close() }
+                                        }
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.height(8.dp))
+                            }
+
                             if (filteredSchoolServices.isNotEmpty()) {
                                 // Category: Школьные сервисы
                                 Text(
@@ -855,6 +892,8 @@ fun MeshMainApp(
                                         MainTab.RATING -> "Рейтинг"
                                         MainTab.ATTENDANCE -> "Посещаемость"
                                         MainTab.MEALS -> "Москвёнок"
+                                        MainTab.GRADEBOOK -> "Зачетная книжка"
+                                        MainTab.STUDENT_CARD -> "Студенческий билет"
                                         MainTab.SETTINGS -> "Настройки"
                                         MainTab.AUTH -> "Авторизация"
                                     },
@@ -1009,6 +1048,8 @@ fun MeshMainApp(
                             MainTab.RATING -> RatingScreen(viewModel = viewModel)
                             MainTab.ATTENDANCE -> AttendanceScreen(viewModel = viewModel)
                             MainTab.MEALS -> MealsScreen(viewModel = viewModel)
+                            MainTab.GRADEBOOK -> GradebookScreen(viewModel = viewModel)
+                            MainTab.STUDENT_CARD -> StudentCardScreen(viewModel = viewModel)
                             MainTab.SETTINGS -> SettingsScreen(
                                 viewModel = viewModel,
                                 isMonetEnabled = isMonetEnabled,
@@ -1040,6 +1081,8 @@ fun MeshMainApp(
                             MainTab.RATING -> RatingScreen(viewModel = viewModel)
                             MainTab.ATTENDANCE -> AttendanceScreen(viewModel = viewModel)
                             MainTab.MEALS -> MealsScreen(viewModel = viewModel)
+                            MainTab.GRADEBOOK -> GradebookScreen(viewModel = viewModel)
+                            MainTab.STUDENT_CARD -> StudentCardScreen(viewModel = viewModel)
                             MainTab.AUTH -> AuthScreen(
                                 viewModel = viewModel,
                                 onAuthSuccess = { viewModel.selectTab(MainTab.DASHBOARD) }
@@ -1319,6 +1362,8 @@ private fun tabTitle(tab: MainTab): String = when (tab) {
     MainTab.RATING -> "Рейтинг класса"
     MainTab.ATTENDANCE -> "Посещаемость и справки"
     MainTab.MEALS -> "Москвёнок и буфет"
+    MainTab.GRADEBOOK -> "Зачетная книжка"
+    MainTab.STUDENT_CARD -> "Студенческий билет"
     MainTab.SETTINGS -> "Настройки"
     MainTab.AUTH -> "Авторизация"
 }
@@ -1346,6 +1391,8 @@ private fun TabScreenContent(
         MainTab.RATING -> RatingScreen(viewModel = viewModel)
         MainTab.ATTENDANCE -> AttendanceScreen(viewModel = viewModel)
         MainTab.MEALS -> MealsScreen(viewModel = viewModel)
+        MainTab.GRADEBOOK -> GradebookScreen(viewModel = viewModel)
+        MainTab.STUDENT_CARD -> StudentCardScreen(viewModel = viewModel)
         MainTab.AUTH -> AuthScreen(
             viewModel = viewModel,
             onAuthSuccess = { viewModel.selectTab(MainTab.DASHBOARD) }

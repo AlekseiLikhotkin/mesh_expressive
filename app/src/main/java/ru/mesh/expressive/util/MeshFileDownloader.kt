@@ -188,25 +188,47 @@ object MeshFileDownloader {
             }
 
             val mimeType = getMimeType(resolvedName)
-
-            // 1. Сохраняем в локальную директорию приложения
-            val localFile = getAttachmentFile(context, resolvedName)
-            responseBody.byteStream().use { input ->
-                FileOutputStream(localFile).use { output ->
-                    input.copyTo(output)
-                }
-            }
-
-            // 2. Также дублируем в системные Загрузки (MediaStore / Public Downloads)
-            try {
-                copyToPublicDownloads(context, localFile, resolvedName, mimeType)
-            } catch (_: Exception) {}
-
-            val savedUri = getFileUri(context, localFile)
-            DownloadResult.Success(savedUri, resolvedName, mimeType)
+            saveStreamInternal(context, responseBody.byteStream(), resolvedName, mimeType)
         } catch (e: Exception) {
             DownloadResult.Error(e.localizedMessage ?: "Ошибка скачивания файла")
         }
+    }
+
+    suspend fun saveResponseBody(
+        context: Context,
+        responseBody: okhttp3.ResponseBody,
+        suggestedFileName: String
+    ): DownloadResult = withContext(Dispatchers.IO) {
+        try {
+            val resolvedName = suggestedFileName.trim().ifBlank { "mesh_file_${System.currentTimeMillis()}.pdf" }
+            val mimeType = getMimeType(resolvedName)
+            saveStreamInternal(context, responseBody.byteStream(), resolvedName, mimeType)
+        } catch (e: Exception) {
+            DownloadResult.Error(e.localizedMessage ?: "Ошибка сохранения файла")
+        }
+    }
+
+    private fun saveStreamInternal(
+        context: Context,
+        inputStream: java.io.InputStream,
+        resolvedName: String,
+        mimeType: String
+    ): DownloadResult {
+        // 1. Сохраняем в локальную директорию приложения
+        val localFile = getAttachmentFile(context, resolvedName)
+        inputStream.use { input ->
+            FileOutputStream(localFile).use { output ->
+                input.copyTo(output)
+            }
+        }
+
+        // 2. Также дублируем в системные Загрузки (MediaStore / Public Downloads)
+        try {
+            copyToPublicDownloads(context, localFile, resolvedName, mimeType)
+        } catch (_: Exception) {}
+
+        val savedUri = getFileUri(context, localFile)
+        return DownloadResult.Success(savedUri, resolvedName, mimeType)
     }
 
     private fun copyToPublicDownloads(

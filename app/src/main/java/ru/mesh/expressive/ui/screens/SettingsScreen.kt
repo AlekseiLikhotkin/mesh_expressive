@@ -112,6 +112,7 @@ fun SettingsScreen(
     val cardOpacity by viewModel.cardOpacity.collectAsState()
     val dockTabs by viewModel.dockTabs.collectAsState()
     val drawerVisibleTabs by viewModel.drawerVisibleTabs.collectAsState()
+    val isCollegeRegion by viewModel.isCollegeRegion.collectAsState()
 
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -1168,8 +1169,12 @@ fun SettingsScreen(
 
     if (showDockTabsDialog) {
         val isGosuslugiProvider = ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.isGosuslugiProvider
-        val allAvailableTabs = remember(isGosuslugiProvider) {
-            MainTab.entries.filter { it != MainTab.AUTH && !(it == MainTab.SOFT_SKILLS && isGosuslugiProvider) }
+        val allAvailableTabs = remember(isGosuslugiProvider, isCollegeRegion) {
+            MainTab.entries.filter {
+                it != MainTab.AUTH &&
+                    !(it == MainTab.SOFT_SKILLS && isGosuslugiProvider) &&
+                    (isCollegeRegion || (it != MainTab.GRADEBOOK && it != MainTab.STUDENT_CARD))
+            }
         }
         DockTabsEditorDialog(
             currentTabs = dockTabs,
@@ -1190,17 +1195,21 @@ fun SettingsScreen(
 
     if (showDrawerVisibilityDialog) {
         val isGosuslugiProvider = ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.isGosuslugiProvider
-        val allDrawerTabs = remember(isGosuslugiProvider) {
-            listOf(
-                MainTab.MEALS,
-                MainTab.ATTENDANCE,
-                MainTab.CLASSMATES,
-                MainTab.SOFT_SKILLS,
-                MainTab.PORTFOLIO,
-                MainTab.GIFTS,
-                MainTab.RATING,
-                MainTab.SETTINGS
-            ).filter { !(it == MainTab.SOFT_SKILLS && isGosuslugiProvider) }
+        val allDrawerTabs = remember(isGosuslugiProvider, isCollegeRegion) {
+            buildList {
+                if (isCollegeRegion) {
+                    add(MainTab.STUDENT_CARD)
+                    add(MainTab.GRADEBOOK)
+                }
+                add(MainTab.MEALS)
+                add(MainTab.ATTENDANCE)
+                add(MainTab.CLASSMATES)
+                if (!isGosuslugiProvider) add(MainTab.SOFT_SKILLS)
+                add(MainTab.PORTFOLIO)
+                add(MainTab.GIFTS)
+                add(MainTab.RATING)
+                add(MainTab.SETTINGS)
+            }
         }
         DrawerVisibilityDialog(
             visibleTabs = drawerVisibleTabs,

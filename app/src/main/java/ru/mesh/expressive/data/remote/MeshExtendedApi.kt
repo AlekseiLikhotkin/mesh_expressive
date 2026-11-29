@@ -39,6 +39,79 @@ data class StudentCardQrDTO(
     @SerializedName("ttl_seconds") val ttlSeconds: Int? = null
 )
 
+data class AttestationMarkDTO(
+    @SerializedName("final_mark_id") val finalMarkId: Long? = null,
+    @SerializedName("value") val value: Int? = null,
+    @SerializedName("attested") val attested: Boolean? = null,
+    @SerializedName("grade_system_type") val gradeSystemType: String? = null,
+    @SerializedName("description") val description: String? = null,
+    @SerializedName("academic_debt") val academicDebt: Boolean? = null,
+    @SerializedName("academic_debt_final_mark_id") val academicDebtFinalMarkId: Long? = null,
+    @SerializedName("is_good_reason") val isGoodReason: Boolean? = null
+)
+
+data class AttestationSubjectDTO(
+    @SerializedName("subject_id") val subjectId: Long? = null,
+    @SerializedName("subject_name") val subjectName: String? = null,
+    @SerializedName("hours") val hours: Int? = null,
+    @SerializedName("mark") val mark: AttestationMarkDTO? = null,
+    @SerializedName("date") val date: String? = null,
+    @SerializedName("teachers") val teachers: List<String>? = null,
+    @SerializedName("theme") val theme: String? = null
+)
+
+data class AttestationFormDTO(
+    @SerializedName("attestation_form_name") val attestationFormName: String? = null,
+    @SerializedName("subjects") val subjects: List<AttestationSubjectDTO>? = null
+)
+
+data class AttestationSemesterDTO(
+    @SerializedName("academic_year_id") val academicYearId: Int? = null,
+    @SerializedName("attestation_periods_id") val attestationPeriodsId: Long? = null,
+    @SerializedName("name") val name: String? = null,
+    @SerializedName("attestation_forms") val attestationForms: List<AttestationFormDTO>? = null
+)
+
+data class AttestationYearDTO(
+    @SerializedName("academic_year_name") val academicYearName: String? = null,
+    @SerializedName("class_level_name") val classLevelName: String? = null,
+    @SerializedName("class_level_id") val classLevelId: Int? = null,
+    @SerializedName("academic_year_id") val academicYearId: Int? = null,
+    @SerializedName("is_current_year") val isCurrentYear: Boolean? = null
+)
+
+data class AttestationGiaFormDTO(
+    @SerializedName("subject_id") val subjectId: Long? = null,
+    @SerializedName("subject_name") val subjectName: String? = null,
+    @SerializedName("mark") val mark: AttestationMarkDTO? = null,
+    @SerializedName("exam_commission_chairman_name") val examCommissionChairmanName: String? = null,
+    @SerializedName("supervisor_name") val supervisorName: String? = null,
+    @SerializedName("theme") val theme: String? = null,
+    @SerializedName("defense_date") val defenseDate: String? = null,
+    @SerializedName("exam_date") val examDate: String? = null,
+    @SerializedName("order_date") val orderDate: String? = null,
+    @SerializedName("exam_protocol_id") val examProtocolId: Long? = null
+)
+
+data class AttestationDiplomaDTO(
+    @SerializedName("commission_decision_date") val commissionDecisionDate: String? = null,
+    @SerializedName("issue_date") val issueDate: String? = null,
+    @SerializedName("qualification_name") val qualificationName: String? = null,
+    @SerializedName("registration_number") val registrationNumber: String? = null
+)
+
+data class AttestationGiaDTO(
+    @SerializedName("academic_year_id") val academicYearId: Int? = null,
+    @SerializedName("gia_forms") val giaForms: List<AttestationGiaFormDTO>? = null,
+    @SerializedName("diploma") val diploma: AttestationDiplomaDTO? = null
+)
+
+data class AttestationResponseDTO(
+    @SerializedName("semesters") val semesters: List<AttestationSemesterDTO>? = null,
+    @SerializedName("years") val years: List<AttestationYearDTO>? = null,
+    @SerializedName("gia") val gia: AttestationGiaDTO? = null
+)
+
 data class CompilationMaterialDTO(
     @SerializedName("id") val id: Long? = null,
     @SerializedName("uuid") val uuid: String? = null,

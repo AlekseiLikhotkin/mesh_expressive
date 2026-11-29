@@ -14,6 +14,7 @@ data class StudentProfile(
     val classUid: String = "",
     val classUnitId: Long = 0L,
     val classLevelId: Int = 0,
+    val schoolId: Long = 0L,
     val globalSchoolId: Long = 0L,
     val firstName: String = "",
     val lastName: String = "",
@@ -22,7 +23,11 @@ data class StudentProfile(
     val schoolName: String = "",
     val gpa: Double = 0.0,
     val avatarUrl: String? = null,
-    val avatarId: Long = 0L
+    val avatarId: Long = 0L,
+    val gradeBookNumber: String = "",
+    val gradeBookDate: String = "",
+    val professionSpecialtyName: String = "",
+    val professionSpecialtyCode: String = ""
 )
 
 /**

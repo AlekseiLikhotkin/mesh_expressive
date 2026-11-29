@@ -316,6 +316,9 @@ object RegionRegistry {
     var currentRegion: RegionConfig = MOSCOW
         private set
 
+    private val _activeRegionFlow = kotlinx.coroutines.flow.MutableStateFlow(MOSCOW)
+    val activeRegionFlow: kotlinx.coroutines.flow.StateFlow<RegionConfig> = _activeRegionFlow
+
     @Volatile
     var collegeRoleId: String = "32"
         private set
@@ -351,6 +354,7 @@ object RegionRegistry {
     fun setActiveRegion(rgn: Int, customUrl: String? = null): RegionConfig {
         val resolved = findById(rgn, customUrl)
         currentRegion = resolved
+        _activeRegionFlow.value = resolved
         return resolved
     }
 
