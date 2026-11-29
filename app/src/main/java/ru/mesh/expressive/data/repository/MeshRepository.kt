@@ -624,10 +624,15 @@ class MeshRepository(val sessionManager: SessionManager) {
     private val _unauthorizedEvent = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val unauthorizedEvent: kotlinx.coroutines.flow.SharedFlow<Unit> = _unauthorizedEvent.asSharedFlow()
 
+    @Volatile
+    private var lastUnauthorizedNotifyMs: Long = 0L
+
     fun notifyUnauthorized() {
-        if (sessionManager.isLoggedIn) {
-            _unauthorizedEvent.tryEmit(Unit)
-        }
+        if (!sessionManager.isLoggedIn) return
+        val now = System.currentTimeMillis()
+        if (now - lastUnauthorizedNotifyMs < 30_000L) return
+        lastUnauthorizedNotifyMs = now
+        _unauthorizedEvent.tryEmit(Unit)
     }
 
     init {
@@ -1098,38 +1103,38 @@ class MeshRepository(val sessionManager: SessionManager) {
 
             if (!mobileProfileResp.isSuccessful || mobileProfileResp.body() == null) {
                 val (curRaw, curBearer) = currentRawAndBearer()
-                if (RegionRegistry.currentRegion.isCollege) {
-                    if (mobileProfileResp.code() == 401) {
+                try {
+                    val webProfileResp = MeshNetworkClient.familyWebApi.getProfile(
+                        token = curRaw,
+                        profileId = dynamicProfileId,
+                        bearerToken = curBearer,
+                        skipUnauthNotify = "1"
+                    )
+                    if (webProfileResp.isSuccessful && webProfileResp.body() != null) {
+                        if (mobileProfileResp.code() == 401) {
+                            ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                                "AUTH_PROBE",
+                                "mobile 401 while web 200 (rgn=${RegionRegistry.currentRegion.rgn}, college=${RegionRegistry.currentRegion.isCollege}, pid=$dynamicProfileId, role=${RegionRegistry.collegeRoleId}, ${ru.mesh.expressive.data.local.TokenUtils.describeJwtForDiagnostics(curRaw)})"
+                            )
+                        }
+                        mobileProfileResp = webProfileResp
+                    } else if (mobileProfileResp.code() == 401 || webProfileResp.code() == 401) {
+                        val prefix = if (RegionRegistry.currentRegion.isCollege) "College profile 401" else "Profile 401"
                         ru.mesh.expressive.util.RegionDiagnosticsLog.log(
                             "AUTH_PROBE",
-                            "College profile 401 (rgn=${RegionRegistry.currentRegion.rgn}, pid=$dynamicProfileId, role=${RegionRegistry.collegeRoleId}, ${ru.mesh.expressive.data.local.TokenUtils.describeJwtForDiagnostics(curRaw)})"
+                            "$prefix (rgn=${RegionRegistry.currentRegion.rgn}, pid=$dynamicProfileId, role=${RegionRegistry.collegeRoleId}, ${ru.mesh.expressive.data.local.TokenUtils.describeJwtForDiagnostics(curRaw)})"
                         )
                         notifyUnauthorized()
                     }
-                } else {
-                    try {
-                        val webProfileResp = MeshNetworkClient.familyWebApi.getProfile(
-                            token = curRaw,
-                            profileId = dynamicProfileId,
-                            bearerToken = curBearer,
-                            skipUnauthNotify = "1"
+                } catch (_: Exception) {
+                    if (mobileProfileResp.code() == 401) {
+                        val prefix = if (RegionRegistry.currentRegion.isCollege) "College profile 401" else "Profile 401"
+                        ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                            "AUTH_PROBE",
+                            "$prefix (rgn=${RegionRegistry.currentRegion.rgn}, pid=$dynamicProfileId, role=${RegionRegistry.collegeRoleId}, ${ru.mesh.expressive.data.local.TokenUtils.describeJwtForDiagnostics(curRaw)})"
                         )
-                        if (webProfileResp.isSuccessful && webProfileResp.body() != null) {
-                            if (mobileProfileResp.code() == 401) {
-                                ru.mesh.expressive.util.RegionDiagnosticsLog.log(
-                                    "AUTH_PROBE",
-                                    "mobile 401 while web 200 (rgn=${RegionRegistry.currentRegion.rgn}, pid=$dynamicProfileId, role=${RegionRegistry.collegeRoleId}, ${ru.mesh.expressive.data.local.TokenUtils.describeJwtForDiagnostics(curRaw)})"
-                                )
-                            }
-                            mobileProfileResp = webProfileResp
-                        } else if (mobileProfileResp.code() == 401 || webProfileResp.code() == 401) {
-                            ru.mesh.expressive.util.RegionDiagnosticsLog.log(
-                                "AUTH_PROBE",
-                                "Profile 401 (rgn=${RegionRegistry.currentRegion.rgn}, pid=$dynamicProfileId, role=${RegionRegistry.collegeRoleId}, ${ru.mesh.expressive.data.local.TokenUtils.describeJwtForDiagnostics(curRaw)})"
-                            )
-                            notifyUnauthorized()
-                        }
-                    } catch (_: Exception) {}
+                        notifyUnauthorized()
+                    }
                 }
             }
 
@@ -1140,7 +1145,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                 val child = body.children.firstOrNull()
                 val prof = body.profile
 
-                if (prof?.id != null) {
+                if (prof?.id != null && (!RegionRegistry.currentRegion.isCollege || dynamicProfileId == 0L)) {
                     dynamicProfileId = prof.id
                     sessionManager.profileId = prof.id.toString()
                 }
@@ -2040,13 +2045,13 @@ class MeshRepository(val sessionManager: SessionManager) {
         } catch (_: Exception) {}
 
         try {
-            // 7. Рейтинг успеваемости (GET /rank/class — доступен только в школьной Москве, напр. на authedu.mosreg.ru его нет)
+            // 7. Рейтинг успеваемости (GET /api/ej/rating/v1/rank/class — Москва и региональные ФГИС)
             val effectiveGuid = if (activeGuid.isNotBlank()) activeGuid else sessionManager.cachedProfile?.contingentGuid.orEmpty()
             val effectiveClassUnitId = if (_studentProfile.value.classUnitId > 0) _studentProfile.value.classUnitId else sessionManager.classUnitId
-            if (RegionRegistry.currentRegion.supportsMoscowExclusiveFeatures && effectiveGuid.isNotBlank() && effectiveClassUnitId > 0) {
+            if (!RegionRegistry.currentRegion.isGosuslugiProvider && !RegionRegistry.currentRegion.isCollege && effectiveGuid.isNotBlank() && effectiveClassUnitId > 0) {
                 val ratingResp = MeshNetworkClient.ratingApi.getClassRank(
                     token = bearerToken,
-                    subsystem = "familymp",
+                    subsystem = RegionRegistry.currentRegion.mesSubsystem,
                     clientType = "diary-mobile",
                     personId = effectiveGuid,
                     classUnitId = effectiveClassUnitId,
@@ -3174,7 +3179,7 @@ class MeshRepository(val sessionManager: SessionManager) {
         subjectName: String? = null,
         targetDate: String? = null
     ): List<AcademicClassRankItem> = withContext(Dispatchers.IO) {
-        if (!RegionRegistry.currentRegion.supportsMoscowExclusiveFeatures) {
+        if (RegionRegistry.currentRegion.isGosuslugiProvider || RegionRegistry.currentRegion.isCollege) {
             return@withContext emptyList()
         }
         val token = sessionManager.authToken ?: return@withContext emptyList()
@@ -3192,7 +3197,7 @@ class MeshRepository(val sessionManager: SessionManager) {
         try {
             val ratingResp = MeshNetworkClient.ratingApi.getClassRank(
                 token = bearerToken,
-                subsystem = "familymp",
+                subsystem = RegionRegistry.currentRegion.mesSubsystem,
                 clientType = "diary-mobile",
                 personId = effectiveGuid,
                 classUnitId = effectiveClassUnitId,
