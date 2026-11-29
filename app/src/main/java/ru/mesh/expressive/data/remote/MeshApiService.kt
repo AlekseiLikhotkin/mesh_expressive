@@ -1057,6 +1057,7 @@ object MeshNetworkClient {
     private const val BASE_GAMIFICATION = "https://school.mos.ru/api/gamification/v1/"
     private const val BASE_RATING = "https://school.mos.ru/api/ej/rating/v1/"
     private const val BASE_MEALS = "https://school.mos.ru/api/food/meals/v3/"
+    private const val BASE_SOFT_SKILLS = "https://school.mos.ru/api/soft_skills/v1/"
 
     private object SkipUnauthNotifyTag
 
@@ -1434,6 +1435,15 @@ object MeshNetworkClient {
             .create(MeshUchebnikExamsApi::class.java)
     }
 
+    val softSkillsApi: MeshSoftSkillsApi by lazy {
+        Retrofit.Builder()
+            .baseUrl(BASE_SOFT_SKILLS)
+            .client(okHttpClient)
+            .addConverterFactory(GsonConverterFactory.create(gson))
+            .build()
+            .create(MeshSoftSkillsApi::class.java)
+    }
+
     fun <T> createSchoolService(serviceClass: Class<T>): T =
         Retrofit.Builder()
             .baseUrl("https://school.mos.ru/")
@@ -1528,4 +1538,75 @@ interface MeshUchebnikExamsApi {
         @Path("examId") examId: Long,
         @Path("taskId") taskId: Long
     ): Response<EgeOgeTaskMaterialsDTO>
+}
+
+interface MeshSoftSkillsApi {
+    @GET("periods")
+    suspend fun getPeriods(
+        @Header("Authorization") token: String,
+        @Header("profile-id") profileId: Long,
+        @Header("X-Mes-Subsystem") subsystem: String = "familymp",
+        @Header("aid") aid: Long? = null,
+        @Query("student_person_id") studentPersonId: String
+    ): Response<SoftSkillsPeriodsResponseDTO>
+
+    @GET("teacherSubjects/forStudent")
+    suspend fun getTeacherSubjectsForStudent(
+        @Header("Authorization") token: String,
+        @Header("profile-id") profileId: Long,
+        @Header("X-Mes-Subsystem") subsystem: String = "familymp",
+        @Header("aid") aid: Long? = null,
+        @Query("student_person_id") studentPersonId: String,
+        @Query("period_id") periodId: Long
+    ): Response<SoftSkillsTeacherSubjectsResponseDTO>
+
+    @GET("survey/teacherSurvey")
+    suspend fun getTeacherSurvey(
+        @Header("Authorization") token: String,
+        @Header("profile-id") profileId: Long,
+        @Header("X-Mes-Subsystem") subsystem: String = "familymp",
+        @Header("aid") aid: Long? = null,
+        @Query("student_person_id") studentPersonId: String,
+        @Query("staff_id") staffId: Long,
+        @Query("organization_id") organizationId: Long,
+        @Query("period_id") periodId: Long
+    ): Response<SoftSkillsTeacherSurveyResponseDTO>
+
+    @GET("survey/studentSurvey")
+    suspend fun getStudentSurvey(
+        @Header("Authorization") token: String,
+        @Header("profile-id") profileId: Long,
+        @Header("X-Mes-Subsystem") subsystem: String = "familymp",
+        @Header("aid") aid: Long? = null,
+        @Query("student_person_id") studentPersonId: String,
+        @Query("organization_id") organizationId: Long,
+        @Query("period_id") periodId: Long
+    ): Response<SoftSkillsStudentSurveyResponseDTO>
+
+    @GET("survey/questionsAnswers")
+    suspend fun getQuestionsAnswers(
+        @Header("Authorization") token: String,
+        @Header("profile-id") profileId: Long,
+        @Header("X-Mes-Subsystem") subsystem: String = "familymp",
+        @Header("aid") aid: Long? = null,
+        @Query("parallel") parallel: Int? = null
+    ): Response<SoftSkillsQuestionsAnswersResponseDTO>
+
+    @POST("survey")
+    suspend fun saveSurvey(
+        @Header("Authorization") token: String,
+        @Header("profile-id") profileId: Long,
+        @Header("X-Mes-Subsystem") subsystem: String = "familymp",
+        @Header("aid") aid: Long? = null,
+        @Body body: SoftSkillsSaveSurveyRequestDTO
+    ): Response<SoftSkillsSaveSurveyResponseDTO>
+
+    @DELETE("survey/{id}")
+    suspend fun deleteSurvey(
+        @Header("Authorization") token: String,
+        @Header("profile-id") profileId: Long,
+        @Header("X-Mes-Subsystem") subsystem: String = "familymp",
+        @Header("aid") aid: Long? = null,
+        @Path("id") surveyId: Long
+    ): Response<Unit>
 }
