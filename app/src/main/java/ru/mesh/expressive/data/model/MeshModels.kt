@@ -14,6 +14,7 @@ data class StudentProfile(
     val classUid: String = "",
     val classUnitId: Long = 0L,
     val classLevelId: Int = 0,
+    val globalSchoolId: Long = 0L,
     val firstName: String = "",
     val lastName: String = "",
     val middleName: String = "",
@@ -686,6 +687,32 @@ data class ClassUidFilter(
     @SerializedName("endedAt")
     val endedAt: String? = null
 )
+
+data class ClassesSearchRequestBody(
+    @SerializedName("filters")
+    val filters: ClassesSearchFilters
+)
+
+data class ClassesSearchFilters(
+    @SerializedName("organizationId")
+    val organizationId: Long
+)
+
+data class SchoolClassSearchItem(
+    @SerializedName("uid")
+    val uid: String = "",
+    @SerializedName("parallelId")
+    val parallelId: Int? = null,
+    @SerializedName("letter")
+    val letter: String? = null,
+    @SerializedName("name")
+    val name: String? = null
+) {
+    val displayName: String
+        get() = name?.takeIf { it.isNotBlank() }
+            ?: listOfNotNull(parallelId?.toString(), letter?.takeIf { it.isNotBlank() }).joinToString("-")
+                .ifBlank { uid }
+}
 
 data class ClassRankPersonItem(
     @SerializedName("personId")

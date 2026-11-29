@@ -51,6 +51,12 @@ data class RecipientOption(
     val isBirthday: Boolean = false
 )
 
+enum class RecipientSelectionMode {
+    CLASSMATES,
+    SCHOOL,
+    MANUAL
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun GiftSendScreen(
@@ -66,6 +72,10 @@ fun GiftSendScreen(
     val starLeaders by viewModel.starLeaders.collectAsState()
     val classmates by viewModel.classmates.collectAsState()
     val studentProfile by viewModel.studentProfile.collectAsState()
+    val schoolClasses by viewModel.schoolClasses.collectAsState()
+    val selectedSchoolClassUid by viewModel.selectedSchoolClassUid.collectAsState()
+    val schoolClassStudents by viewModel.schoolClassStudents.collectAsState()
+    val isSchoolStudentsLoading by viewModel.isSchoolStudentsLoading.collectAsState()
 
     val myGamifId = gamification.gamificationId ?: studentProfile.contingentGuid.ifEmpty { "SELF" }
 
@@ -85,7 +95,13 @@ fun GiftSendScreen(
     }
     var selectedRecipientName by remember { mutableStateOf("") }
     var manualRecipientId by remember { mutableStateOf("") }
-    var isManualInputMode by remember { mutableStateOf(false) }
+    var recipientMode by remember { mutableStateOf(RecipientSelectionMode.CLASSMATES) }
+
+    LaunchedEffect(recipientMode) {
+        if (recipientMode == RecipientSelectionMode.SCHOOL) {
+            viewModel.loadSchoolClassesIfNeeded()
+        }
+    }
 
     var customWish by remember { mutableStateOf("") }
     var isAnonymous by remember { mutableStateOf(false) }
@@ -137,18 +153,35 @@ fun GiftSendScreen(
         } else combined
     }
 
-    val filteredRecipients = remember(allRecipients, recipientSearchQuery) {
+    val schoolRecipients = remember(schoolClassStudents, selectedSchoolClassUid, schoolClasses) {
+        val clsName = schoolClasses.firstOrNull { it.uid == selectedSchoolClassUid }?.displayName.orEmpty()
+        schoolClassStudents.filter { !it.isCurrentUser }.map {
+            RecipientOption(
+                id = it.gamificationId,
+                name = "${it.firstName} ${it.lastName}".trim(),
+                subtitle = listOfNotNull(
+                    clsName.takeIf { c -> c.isNotBlank() },
+                    it.gamificationId.takeIf { id -> id.isNotBlank() }?.let { id -> "ID: $id" }
+                ).joinToString(" • "),
+                isBirthday = it.isBirthdayToday
+            )
+        }
+    }
+
+    val activeSourceRecipients = if (recipientMode == RecipientSelectionMode.SCHOOL) schoolRecipients else allRecipients
+
+    val filteredRecipients = remember(activeSourceRecipients, recipientSearchQuery) {
         if (recipientSearchQuery.isBlank()) {
-            allRecipients
+            activeSourceRecipients
         } else {
-            allRecipients.filter {
+            activeSourceRecipients.filter {
                 it.name.contains(recipientSearchQuery, ignoreCase = true) ||
                 it.id.contains(recipientSearchQuery, ignoreCase = true)
             }
         }
     }
 
-    val activeRecipientId = if (isManualInputMode) manualRecipientId.trim().uppercase() else selectedRecipientId
+    val activeRecipientId = if (recipientMode == RecipientSelectionMode.MANUAL) manualRecipientId.trim().uppercase() else selectedRecipientId
     val userCoins = gamification.coinsCount
     val isInfinite = gamification.infiniteStarsOverride
     val canAfford = userCoins >= giftCost
@@ -524,28 +557,72 @@ fun GiftSendScreen(
 
                         Spacer(modifier = Modifier.height(12.dp))
 
-                        // Mode Selector: Classmates vs Manual ID
-                        Row(modifier = Modifier.fillMaxWidth()) {
-                            FilterChip(
-                                selected = !isManualInputMode,
-                                onClick = { isManualInputMode = false },
-                                label = { Text("Одноклассники (${allRecipients.size})") },
-                                shape = PillShape,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            FilterChip(
-                                selected = isManualInputMode,
-                                onClick = { isManualInputMode = true },
-                                label = { Text("Ввести ID") },
-                                shape = PillShape,
-                                modifier = Modifier.weight(1f)
-                            )
+                        // Mode Selector: Classmates vs School vs Manual ID
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            item {
+                                FilterChip(
+                                    selected = recipientMode == RecipientSelectionMode.CLASSMATES,
+                                    onClick = { recipientMode = RecipientSelectionMode.CLASSMATES },
+                                    label = { Text("Одноклассники (${allRecipients.size})") },
+                                    shape = PillShape
+                                )
+                            }
+                            item {
+                                FilterChip(
+                                    selected = recipientMode == RecipientSelectionMode.SCHOOL,
+                                    onClick = { recipientMode = RecipientSelectionMode.SCHOOL },
+                                    label = { Text("Вся школа") },
+                                    shape = PillShape
+                                )
+                            }
+                            item {
+                                FilterChip(
+                                    selected = recipientMode == RecipientSelectionMode.MANUAL,
+                                    onClick = { recipientMode = RecipientSelectionMode.MANUAL },
+                                    label = { Text("Ввести ID") },
+                                    shape = PillShape
+                                )
+                            }
                         }
 
                         Spacer(modifier = Modifier.height(12.dp))
 
-                        if (!isManualInputMode) {
+                        if (recipientMode == RecipientSelectionMode.SCHOOL) {
+                            if (schoolClasses.isNotEmpty()) {
+                                Text(
+                                    text = "Выберите класс:",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    items(schoolClasses) { cls ->
+                                        FilterChip(
+                                            selected = cls.uid == selectedSchoolClassUid,
+                                            onClick = { viewModel.selectSchoolClass(cls.uid) },
+                                            label = { Text(cls.displayName) },
+                                            shape = PillShape
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(10.dp))
+                            }
+                            if (isSchoolStudentsLoading) {
+                                LinearProgressIndicator(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = 10.dp)
+                                )
+                            }
+                        }
+
+                        if (recipientMode != RecipientSelectionMode.MANUAL) {
                             OutlinedTextField(
                                 value = recipientSearchQuery,
                                 onValueChange = { recipientSearchQuery = it },

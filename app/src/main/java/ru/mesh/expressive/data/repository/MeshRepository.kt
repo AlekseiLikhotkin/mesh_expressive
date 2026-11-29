@@ -1145,6 +1145,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                         classUid = cUid,
                         classUnitId = cUnitId,
                         classLevelId = child.classLevelId ?: 0,
+                        globalSchoolId = child.school?.globalSchoolId ?: child.school?.id ?: _studentProfile.value.globalSchoolId,
                         firstName = child.firstName ?: "",
                         lastName = child.lastName ?: "",
                         middleName = child.middleName ?: "",
@@ -2793,6 +2794,66 @@ class MeshRepository(val sessionManager: SessionManager) {
                 if (it.id == id) it.copy(isUnlocked = true) else it
             }
         }
+    }
+
+    suspend fun fetchSchoolClasses(): List<SchoolClassSearchItem> = withContext(Dispatchers.IO) {
+        if (RegionRegistry.currentRegion.isGosuslugiProvider) return@withContext emptyList()
+        val token = sessionManager.authToken ?: return@withContext emptyList()
+        val bearerToken = if (token.startsWith("Bearer ")) token else "Bearer $token"
+        val profileId = sessionManager.profileId.toLongOrNull() ?: 0L
+        var orgId = _studentProfile.value.globalSchoolId
+        if (orgId <= 0L) {
+            runCatching {
+                val profResp = MeshNetworkClient.familyWebApi.getProfile(bearerToken)
+                val child = profResp.body()?.children?.firstOrNull()
+                orgId = child?.school?.globalSchoolId ?: child?.school?.id ?: 0L
+                if (orgId > 0L) {
+                    _studentProfile.value = _studentProfile.value.copy(globalSchoolId = orgId)
+                }
+            }
+        }
+        if (orgId <= 0L) return@withContext emptyList()
+        runCatching {
+            val resp = MeshNetworkClient.gamificationApi.searchClasses(
+                token = bearerToken,
+                profileId = profileId,
+                request = ClassesSearchRequestBody(filters = ClassesSearchFilters(organizationId = orgId))
+            )
+            if (resp.isSuccessful) {
+                resp.body().orEmpty()
+                    .filter { it.uid.isNotBlank() }
+                    .sortedWith(compareBy<SchoolClassSearchItem>({ it.parallelId ?: 99 }, { it.letter ?: "" }, { it.displayName }))
+            } else emptyList()
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun fetchClassStudents(classUid: String): List<ClassmateItem> = withContext(Dispatchers.IO) {
+        if (classUid.isBlank() || RegionRegistry.currentRegion.isGosuslugiProvider) return@withContext emptyList()
+        val token = sessionManager.authToken ?: return@withContext emptyList()
+        val bearerToken = if (token.startsWith("Bearer ")) token else "Bearer $token"
+        val profileId = sessionManager.profileId.toLongOrNull() ?: 0L
+        val myGamifId = _gamificationProfile.value.gamificationId.orEmpty()
+        runCatching {
+            val resp = MeshNetworkClient.gamificationApi.getPersonsSearch(
+                token = bearerToken,
+                profileId = profileId,
+                request = PersonsSearchFilterBody(filters = ClassUidFilter(classUid = classUid))
+            )
+            if (resp.isSuccessful) {
+                resp.body().orEmpty().mapIndexed { idx, p ->
+                    val fullName = "${p.firstName} ${p.lastName}".trim()
+                    val isMe = myGamifId.isNotBlank() && p.gamificationId.equals(myGamifId, ignoreCase = true)
+                    ClassmateItem(
+                        profileId = idx.toLong(),
+                        gamificationId = p.gamificationId,
+                        firstName = p.firstName,
+                        lastName = p.lastName,
+                        isBirthdayToday = p.isBirthdayToday,
+                        isCurrentUser = isMe
+                    )
+                }
+            } else emptyList()
+        }.getOrDefault(emptyList())
     }
 
     suspend fun sendGift(

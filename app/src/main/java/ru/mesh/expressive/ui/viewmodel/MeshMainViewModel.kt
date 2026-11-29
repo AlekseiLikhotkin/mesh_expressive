@@ -936,6 +936,49 @@ class MeshMainViewModel(
     private val _targetRecipientGamifId = MutableStateFlow<String?>(null)
     val targetRecipientGamifId: StateFlow<String?> = _targetRecipientGamifId.asStateFlow()
 
+    private val _schoolClasses = MutableStateFlow<List<SchoolClassSearchItem>>(emptyList())
+    val schoolClasses: StateFlow<List<SchoolClassSearchItem>> = _schoolClasses.asStateFlow()
+
+    private val _selectedSchoolClassUid = MutableStateFlow<String?>(null)
+    val selectedSchoolClassUid: StateFlow<String?> = _selectedSchoolClassUid.asStateFlow()
+
+    private val _schoolClassStudents = MutableStateFlow<List<ClassmateItem>>(emptyList())
+    val schoolClassStudents: StateFlow<List<ClassmateItem>> = _schoolClassStudents.asStateFlow()
+
+    private val _isSchoolStudentsLoading = MutableStateFlow(false)
+    val isSchoolStudentsLoading: StateFlow<Boolean> = _isSchoolStudentsLoading.asStateFlow()
+
+    fun loadSchoolClassesIfNeeded() {
+        if (_schoolClasses.value.isNotEmpty()) return
+        viewModelScope.launch {
+            _isSchoolStudentsLoading.value = true
+            try {
+                val classes = repository.fetchSchoolClasses()
+                _schoolClasses.value = classes
+                val defaultClassUid = _selectedSchoolClassUid.value
+                    ?: classes.firstOrNull { it.uid != studentProfile.value.classUid }?.uid
+                    ?: classes.firstOrNull()?.uid
+                if (!defaultClassUid.isNullOrBlank()) {
+                    selectSchoolClass(defaultClassUid)
+                }
+            } finally {
+                _isSchoolStudentsLoading.value = false
+            }
+        }
+    }
+
+    fun selectSchoolClass(classUid: String) {
+        _selectedSchoolClassUid.value = classUid
+        viewModelScope.launch {
+            _isSchoolStudentsLoading.value = true
+            try {
+                _schoolClassStudents.value = repository.fetchClassStudents(classUid)
+            } finally {
+                _isSchoolStudentsLoading.value = false
+            }
+        }
+    }
+
     fun openGiftSend(gift: RewardItem? = null, recipientGamifId: String? = null) {
         _selectedGiftForSend.value = gift
         _targetRecipientGamifId.value = recipientGamifId

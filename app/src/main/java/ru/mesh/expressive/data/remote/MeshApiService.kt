@@ -122,6 +122,10 @@ data class WebChildData(
 )
 
 data class WebSchoolData(
+    @SerializedName("id")
+    val id: Long? = null,
+    @SerializedName("global_school_id")
+    val globalSchoolId: Long? = null,
     @SerializedName("name")
     val name: String? = null,
     @SerializedName("short_name")
@@ -277,8 +281,55 @@ interface MeshFamilyWebApi {
         @Header("X-Mes-Subsystem") subsystem: String = "familyweb",
         @Query("student_id") studentId: Long,
         @Query("from") from: String,
-        @Query("to") to: String
+        @Query("to") to: String,
+        @Header("Authorization") bearerToken: String? = null
     ): Response<AttendanceResponseDTO>
+
+    @GET("homeworks/short")
+    suspend fun getHomeworksShort(
+        @Header("Auth-Token") token: String,
+        @Header("Profile-Id") profileId: Long,
+        @Header("X-Mes-Subsystem") subsystem: String = "familyweb",
+        @Query("student_id") studentId: Long,
+        @Query("from") from: String,
+        @Query("to") to: String,
+        @Query("sort_column") sortColumn: String = "date",
+        @Query("sort_direction") sortDirection: String = "asc",
+        @Header("Authorization") bearerToken: String? = null
+    ): Response<HomeworksShortResponseDTO>
+
+    @GET("marks")
+    suspend fun getMarks(
+        @Header("Auth-Token") token: String,
+        @Header("Profile-Id") profileId: Long,
+        @Header("X-Mes-Subsystem") subsystem: String = "familyweb",
+        @Query("student_id") studentId: Long,
+        @Query("from") from: String,
+        @Query("to") to: String,
+        @Header("Cache-Control") cacheControl: String? = null,
+        @Header("Authorization") bearerToken: String? = null
+    ): Response<MarksResponseDTO>
+
+    @GET("subject_marks/short")
+    suspend fun getSubjectMarksShort(
+        @Header("Auth-Token") token: String,
+        @Header("Profile-Id") profileId: Long,
+        @Header("X-Mes-Subsystem") subsystem: String = "familyweb",
+        @Query("student_id") studentId: Long,
+        @Header("Cache-Control") cacheControl: String? = null,
+        @Header("Authorization") bearerToken: String? = null
+    ): Response<SubjectMarksShortResponseDTO>
+
+    @GET("periods_schedules")
+    suspend fun getPeriodsSchedules(
+        @Header("Auth-Token") token: String,
+        @Header("Profile-Id") profileId: Long,
+        @Header("X-Mes-Subsystem") subsystem: String = "familyweb",
+        @Query("student_id") studentId: Long,
+        @Query("from") from: String,
+        @Query("to") to: String,
+        @Header("Authorization") bearerToken: String? = null
+    ): Response<List<PeriodScheduleItemDTO>>
 }
 
 data class ProfileInfoItemDTO(
@@ -810,6 +861,15 @@ interface MeshGamificationApi {
         @Body request: PersonsSearchFilterBody
     ): Response<List<PersonSearchItem>>
 
+    @POST("classes/search")
+    suspend fun searchClasses(
+        @Header("Authorization") token: String,
+        @Header("Profile-id") profileId: Long,
+        @Header("X-Mes-Subsystem") subsystem: String = "familymp",
+        @Header("client-type") clientType: String = "diary-mobile",
+        @Body request: ClassesSearchRequestBody
+    ): Response<List<SchoolClassSearchItem>>
+
     @GET("persons")
     suspend fun getPersonByGamificationId(
         @Header("Authorization") token: String,
@@ -1073,6 +1133,10 @@ object MeshNetworkClient {
                 reqBuilder.addHeader("Accept", "application/json")
                 reqChanged = true
             }
+            if (request.header("Accept-Language") != "ru") {
+                reqBuilder.header("Accept-Language", "ru")
+                reqChanged = true
+            }
             if (request.header("x-row-limit") == null) {
                 val pid = request.header("Profile-Id")?.toLongOrNull() ?: 0L
                 val sid = url.queryParameter("student_id")?.toLongOrNull() ?: 0L
@@ -1089,12 +1153,13 @@ object MeshNetworkClient {
         }
 
         val authHeader = request.header("Authorization")
+        // В официальных бандлах (dnevnik / college_mesh) для /api/family/mobile/ флаг isOldAuthNeed=false:
+        // передаётся только Authorization: Bearer без Auth-Token.
         val needsAuthToken = path.contains("/acl/") ||
             path.startsWith("/api/family/web/") ||
-            (path.startsWith("/api/family/mobile/") && (region.isMoscowRegion || region.isCollege)) ||
             path.startsWith("/api/family/materials/") ||
-            path.startsWith("/api/ej/rating/") ||
-            path.startsWith("/api/profeducation/rating/") ||
+            path.startsWith("/api/ej/") ||
+            path.startsWith("/api/profeducation/") ||
             path.startsWith("/api/avatarmanagement/")
         if (needsAuthToken &&
             authHeader != null &&
