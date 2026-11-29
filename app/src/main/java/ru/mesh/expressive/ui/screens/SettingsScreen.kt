@@ -1148,7 +1148,8 @@ fun SettingsScreen(
                 TextButton(onClick = { showClassInfoDialog = false }) {
                     Text("Закрыть")
                 }
-            }
+            },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f)
         )
     }
 
@@ -1265,7 +1266,8 @@ fun SettingsScreen(
                 TextButton(onClick = { showTokenDialog = false }) {
                     Text("Закрыть")
                 }
-            }
+            },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f)
         )
     }
 
@@ -1291,7 +1293,8 @@ fun SettingsScreen(
                 TextButton(onClick = { showResetConfirmDialog = false }) {
                     Text("Отмена")
                 }
-            }
+            },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f)
         )
     }
 
@@ -1435,7 +1438,8 @@ fun SettingsScreen(
                 ) {
                     Text("Закрыть")
                 }
-            }
+            },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f)
         )
     }
 }
@@ -2215,7 +2219,8 @@ private fun GpaTargetScoreDialog(
             ) {
                 Text("Отмена")
             }
-        }
+        },
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f)
     )
 }
 

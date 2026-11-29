@@ -75,6 +75,7 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
             }
             Scaffold(
                 modifier = Modifier.fillMaxSize(),
+                containerColor = MaterialTheme.colorScheme.background.copy(alpha = 1f),
                 topBar = {
                     TopAppBar(
                         title = {

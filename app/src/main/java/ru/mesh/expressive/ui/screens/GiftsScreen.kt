@@ -1116,7 +1116,8 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
                 Button(onClick = { autoResultDialogText = null }, shape = PillShape) {
                     Text("Готово")
                 }
-            }
+            },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f)
         )
     }
 
@@ -1130,7 +1131,8 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
                 Button(onClick = { claimResultDialogText = null }, shape = PillShape) {
                     Text("Понятно")
                 }
-            }
+            },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f)
         )
     }
 }

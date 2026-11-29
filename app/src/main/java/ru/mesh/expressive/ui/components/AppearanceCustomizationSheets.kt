@@ -504,7 +504,7 @@ private fun CustomColorPickerDialog(
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp),
             shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f),
             tonalElevation = 6.dp
         ) {
             Column(
@@ -1100,7 +1100,7 @@ fun DockTabsEditorDialog(
                 .padding(horizontal = 18.dp)
                 .heightIn(max = 620.dp),
             shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f),
             tonalElevation = 6.dp
         ) {
             Column(
@@ -1331,7 +1331,7 @@ fun DrawerVisibilityDialog(
                 .padding(horizontal = 18.dp)
                 .heightIn(max = 600.dp),
             shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f),
             tonalElevation = 6.dp
         ) {
             Column(

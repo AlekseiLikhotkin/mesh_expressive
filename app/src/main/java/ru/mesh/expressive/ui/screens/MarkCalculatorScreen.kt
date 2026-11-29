@@ -887,7 +887,8 @@ private fun ExistingMarkEditDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) { Text("Закрыть") }
-        }
+        },
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f)
     )
 }
 
@@ -927,7 +928,8 @@ private fun RoundingLimitsDialog(
             ) {
                 Text("Применить")
             }
-        }
+        },
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f)
     )
 }
 

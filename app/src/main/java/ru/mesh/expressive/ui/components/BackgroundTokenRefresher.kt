@@ -143,6 +143,7 @@ fun ReAuthDialog(
             ) {
                 Text("Позже (кэш)")
             }
-        }
+        },
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f)
     )
 }

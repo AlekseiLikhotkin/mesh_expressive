@@ -321,7 +321,8 @@ fun AuthScreen(
                 ) {
                     Text("Понятно")
                 }
-            }
+            },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f)
         )
     }
 
@@ -751,7 +752,7 @@ private fun RegionPickerModalSheet(
         sheetState = sheetState,
         windowInsets = WindowInsets(0, 0, 0, 0),
         shape = ExpressiveBottomSheetShape,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 1f),
         dragHandle = {
             BottomSheetDefaults.DragHandle(
                 width = 32.dp,

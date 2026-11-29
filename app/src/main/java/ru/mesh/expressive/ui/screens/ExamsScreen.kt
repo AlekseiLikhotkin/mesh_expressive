@@ -672,7 +672,7 @@ private fun GovExamDetailBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         windowInsets = WindowInsets(0, 0, 0, 0),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 1f),
         shape = ExpressiveBottomSheetShape,
         dragHandle = {
             BottomSheetDefaults.DragHandle(
@@ -1043,7 +1043,7 @@ private fun PrepExamBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         windowInsets = WindowInsets(0, 0, 0, 0),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 1f),
         shape = ExpressiveBottomSheetShape,
         dragHandle = {
             BottomSheetDefaults.DragHandle(

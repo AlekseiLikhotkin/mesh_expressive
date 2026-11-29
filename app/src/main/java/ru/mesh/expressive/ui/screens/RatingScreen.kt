@@ -642,7 +642,8 @@ fun RatingScreen(viewModel: MeshMainViewModel) {
                     Text("Понятно")
                 }
             },
-            shape = ExpressiveCardShape
+            shape = ExpressiveCardShape,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f)
         )
     }
 }

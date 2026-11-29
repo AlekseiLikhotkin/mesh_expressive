@@ -185,7 +185,7 @@ fun UpdateAvailableDialog(
     AlertDialog(
         onDismissRequest = { if (!isDownloading) onDismiss() },
         shape = ExpressiveCardShape,
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 1f),
         icon = {
             Surface(
                 shape = CircleShape,

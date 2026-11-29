@@ -341,7 +341,7 @@ fun ClassmateDetailBottomSheet(
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         windowInsets = WindowInsets(0, 0, 0, 0),
         shape = ExpressiveBottomSheetShape,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 1f),
         dragHandle = {
             BottomSheetDefaults.DragHandle(
                 width = 32.dp,

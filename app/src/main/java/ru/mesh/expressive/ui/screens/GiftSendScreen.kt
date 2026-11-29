@@ -1033,7 +1033,8 @@ fun GiftSendScreen(
                 ) {
                     Text("Отлично")
                 }
-            }
+            },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f)
         )
     }
 }

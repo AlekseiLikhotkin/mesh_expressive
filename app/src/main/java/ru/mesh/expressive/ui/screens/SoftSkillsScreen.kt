@@ -368,7 +368,8 @@ fun SoftSkillsScreenContent(
                 TextButton(onClick = { showDeleteConfirm = false }) {
                     Text("Отмена")
                 }
-            }
+            },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f)
         )
     }
 }
@@ -1138,8 +1139,7 @@ private fun SelfEvaluationModalSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         shape = ExpressiveBottomSheetShape,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-    ) {
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f)) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
