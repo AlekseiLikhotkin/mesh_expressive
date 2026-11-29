@@ -29,8 +29,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ru.mesh.expressive.data.model.*
 import ru.mesh.expressive.ui.components.ExpressiveChipSegmentedToggle
+import ru.mesh.expressive.ui.components.ExpressiveHomeworkSegmentCard
 import ru.mesh.expressive.ui.components.ExpressivePullToRefreshBox
+import ru.mesh.expressive.ui.components.computeNextSchoolDayInfo
 import ru.mesh.expressive.ui.components.expressiveBounceClick
+import ru.mesh.expressive.ui.components.formatRussianTasksRemaining
+import ru.mesh.expressive.ui.components.matchesNextSchoolDay
 import ru.mesh.expressive.ui.theme.*
 import ru.mesh.expressive.ui.viewmodel.DashboardDay
 import ru.mesh.expressive.ui.viewmodel.MainTab
@@ -105,55 +109,26 @@ fun DashboardContent(
     onToggleHomework: (String) -> Unit,
     vacationsCard: @Composable () -> Unit = {}
 ) {
-    val nextSchoolDayInfo = remember {
-        val cal = java.util.Calendar.getInstance()
-        val dow = cal.get(java.util.Calendar.DAY_OF_WEEK)
-        val daysToAdd = when (dow) {
-            java.util.Calendar.FRIDAY -> 3
-            java.util.Calendar.SATURDAY -> 2
-            java.util.Calendar.SUNDAY -> 1
-            else -> 1
-        }
-        val targetCal = (cal.clone() as java.util.Calendar).apply {
-            add(java.util.Calendar.DAY_OF_MONTH, daysToAdd)
-        }
-        val sdfIso = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
-        val sdfReadable = java.text.SimpleDateFormat("d MMMM", java.util.Locale("ru"))
-        val sdfTomorrow = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault()).format(
-            java.util.Date(System.currentTimeMillis() + 86400000L)
-        )
-        val isWeekendJump = dow == java.util.Calendar.FRIDAY || dow == java.util.Calendar.SATURDAY || dow == java.util.Calendar.SUNDAY
-        val dayTitle = if (isWeekendJump) "на понедельник" else "на завтра"
-        val tomorrowFormatted = java.text.SimpleDateFormat("d MMMM", java.util.Locale("ru")).format(
-            java.util.Date(System.currentTimeMillis() + 86400000L)
-        )
-        Triple(
-            Triple(sdfIso.format(targetCal.time), sdfReadable.format(targetCal.time), sdfTomorrow),
-            tomorrowFormatted,
-            dayTitle
-        )
+    val nextSchoolDayInfo = remember { computeNextSchoolDayInfo() }
+    val dayTitle = nextSchoolDayInfo.dayTitle
+
+    val tomorrowAllHw = remember(homeworkList, nextSchoolDayInfo) {
+        homeworkList.filter { it.matchesNextSchoolDay(nextSchoolDayInfo) }
+    }
+    val tomorrowPendingHw = remember(tomorrowAllHw) {
+        tomorrowAllHw.filter { !it.isDone }
+    }
+    val allPendingHw = remember(homeworkList) {
+        homeworkList.filter { !it.isDone }
     }
 
-    val (dateTriples, tomorrowFormatted, dayTitle) = nextSchoolDayInfo
-    val (targetIso, targetReadable, tomorrowIso) = dateTriples
-
-    val tomorrowHw = remember(homeworkList, targetIso, tomorrowIso, targetReadable, tomorrowFormatted) {
-        homeworkList.filter { hw ->
-            !hw.isDone && (
-                // 1. Задано к уроку на целевой день (на завтра / понедельник)
-                (hw.rawTargetDate.isNotBlank() && (hw.rawTargetDate == targetIso || hw.rawTargetDate == tomorrowIso)) ||
-                hw.targetDate == "Завтра" || hw.targetDate.equals(targetReadable, ignoreCase = true) ||
-                // 2. Либо дедлайн сдачи истекает на целевой день
-                (hw.rawDueDate.isNotBlank() && (hw.rawDueDate == targetIso || hw.rawDueDate == tomorrowIso)) ||
-                hw.dueDate == "Завтра" || hw.dueDate.equals(targetReadable, ignoreCase = true) ||
-                hw.dueDate.equals(tomorrowFormatted, ignoreCase = true)
-            )
-        }
+    val hasTomorrowSection = tomorrowAllHw.isNotEmpty()
+    val sectionTitle = if (hasTomorrowSection) "Домашка $dayTitle" else "Ближайшие задания"
+    val displayedHw = remember(hasTomorrowSection, tomorrowPendingHw, allPendingHw) {
+        if (hasTomorrowSection) tomorrowPendingHw.take(3) else allPendingHw.take(3)
     }
-
-    val hasTomorrowHw = tomorrowHw.isNotEmpty()
-    val sectionTitle = if (hasTomorrowHw) "Домашка $dayTitle" else "Ближайшие задания"
-    val displayedHw = if (hasTomorrowHw) tomorrowHw.take(3) else homeworkList.filter { !it.isDone }.take(3)
+    val totalInSectionPool = if (hasTomorrowSection) tomorrowPendingHw.size else allPendingHw.size
+    val remainingCount = (totalInSectionPool - displayedHw.size).coerceAtLeast(0)
 
     ExpressivePullToRefreshBox(
         isRefreshing = isRefreshing,
@@ -509,46 +484,22 @@ fun DashboardContent(
         }
 
 
-        item(key = "homework_header") {
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = sectionTitle,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                if (homeworkList.isNotEmpty()) {
-                    TextButton(onClick = { onNavigate(MainTab.HOMEWORK) }) {
-                        Text("Все (${homeworkList.size})")
-                    }
-                }
-            }
-        }
-
-        if (displayedHw.isEmpty()) {
-            item(key = "homework_empty") {
-                ru.mesh.expressive.ui.components.ExpressiveEmptyState(
-                    title = "Здесь ничего нет",
-                    subtitle = if (homeworkList.isEmpty()) "Домашних заданий не найдено" else "Все задания выполнены",
-                    icon = Icons.Rounded.CheckCircleOutline
-                )
-            }
-        } else {
-            itemsIndexed(
-                items = displayedHw,
-                key = { index, it -> "${index}_${it.id}" },
-                contentType = { _, _ -> "homework" }
-            ) { _, hw ->
-                HomeworkCard(
-                    homework = hw,
-                    onClick = { onOpenHomeworkDetails(hw) },
-                    onToggle = { onToggleHomework(hw.id) }
-                )
-            }
+        item(key = "homework_section") {
+            Spacer(modifier = Modifier.height(6.dp))
+            DashboardHomeworkSection(
+                sectionTitle = sectionTitle,
+                dayTitle = dayTitle,
+                hasTomorrowSection = hasTomorrowSection,
+                tomorrowAllHw = tomorrowAllHw,
+                tomorrowPendingHw = tomorrowPendingHw,
+                allPendingHw = allPendingHw,
+                displayedHw = displayedHw,
+                remainingCount = remainingCount,
+                totalHomeworkCount = homeworkList.size,
+                onNavigateToHomework = { onNavigate(MainTab.HOMEWORK) },
+                onOpenHomeworkDetails = onOpenHomeworkDetails,
+                onToggleHomework = onToggleHomework
+            )
         }
 
         // Каникулы и учебные периоды внизу экрана
@@ -988,102 +939,207 @@ fun LessonCard(
 }
 
 @Composable
-fun HomeworkCard(
-    homework: HomeworkItem,
-    onClick: () -> Unit = {},
-    onToggle: () -> Unit
+private fun DashboardHomeworkSection(
+    sectionTitle: String,
+    dayTitle: String,
+    hasTomorrowSection: Boolean,
+    tomorrowAllHw: List<HomeworkItem>,
+    tomorrowPendingHw: List<HomeworkItem>,
+    allPendingHw: List<HomeworkItem>,
+    displayedHw: List<HomeworkItem>,
+    remainingCount: Int,
+    totalHomeworkCount: Int,
+    onNavigateToHomework: () -> Unit,
+    onOpenHomeworkDetails: (HomeworkItem) -> Unit,
+    onToggleHomework: (String) -> Unit
 ) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .expressiveBounceClick(onClick = onClick),
-        shape = ExpressiveCardShape,
-        colors = CardDefaults.cardColors(
-            containerColor = if (homework.isDone)
-                MaterialTheme.colorScheme.surfaceContainerLowest
-            else
-                MaterialTheme.colorScheme.surfaceContainerLow
-        )
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Checkbox(
-                checked = homework.isDone,
-                onCheckedChange = { onToggle() },
-                colors = CheckboxDefaults.colors(
-                    checkedColor = MaterialTheme.colorScheme.primary
-                )
-            )
-
-            Spacer(modifier = Modifier.width(8.dp))
-
             Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = homework.subject,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    val hasDifferentDates = homework.rawTargetDate.isNotBlank() && homework.rawDueDate.isNotBlank() && homework.rawTargetDate != homework.rawDueDate
-                    val dateBadgeText = if (hasDifferentDates) {
-                        "На ${homework.targetDate} • До ${homework.dueDate}"
-                    } else {
-                        val displayDate = if (homework.targetDate.isNotBlank()) homework.targetDate else homework.dueDate
-                        if (displayDate.isNotBlank()) displayDate else ""
-                    }
-                    if (dateBadgeText.isNotBlank()) {
-                        val isUrgent = homework.dueDate == "Завтра" || homework.targetDate == "Завтра" || homework.dueDate == "Сегодня"
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Surface(
-                            shape = PillShape,
-                            color = if (isUrgent) ScoreOrangeContainer else MaterialTheme.colorScheme.surfaceVariant
-                        ) {
-                            Text(
-                                text = dateBadgeText,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (isUrgent) ScoreOrange else MaterialTheme.colorScheme.onSurfaceVariant,
-                                softWrap = false,
-                                maxLines = 1
-                            )
+                Text(
+                    text = sectionTitle,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                val subtitle = when {
+                    hasTomorrowSection -> {
+                        val doneCount = tomorrowAllHw.size - tomorrowPendingHw.size
+                        if (tomorrowPendingHw.isEmpty()) {
+                            "Все ${tomorrowAllHw.size} выполнены"
+                        } else {
+                            "Выполнено $doneCount из ${tomorrowAllHw.size}"
                         }
                     }
+                    allPendingHw.isNotEmpty() -> "${formatRussianTasksRemaining(allPendingHw.size)} активно"
+                    totalHomeworkCount > 0 -> "Все задания выполнены"
+                    else -> ""
                 }
-                ru.mesh.expressive.ui.components.LinkifiedText(
-                    text = homework.description,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (homework.isDone) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f) else MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (homework.hasDigitalTest) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Surface(
-                        shape = PillShape,
-                        color = MaterialTheme.colorScheme.secondaryContainer
+                if (subtitle.isNotEmpty()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            if (totalHomeworkCount > 0) {
+                Surface(
+                    onClick = onNavigateToHomework,
+                    shape = PillShape,
+                    color = MaterialTheme.colorScheme.secondaryContainer
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Text(
-                            text = "Цифровой тест ЦДЗ",
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            style = MaterialTheme.typography.labelSmall,
+                            text = "Все · $totalHomeworkCount",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(14.dp)
                         )
                     }
                 }
             }
         }
+
+        if (hasTomorrowSection && tomorrowPendingHw.isEmpty()) {
+            Surface(
+                onClick = onNavigateToHomework,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.primaryContainer
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.DoneAll,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Всё $dayTitle сделано",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        Text(
+                            text = "Готово ${tomorrowAllHw.size} из ${tomorrowAllHw.size} — открыть меню домашки",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        } else if (displayedHw.isEmpty()) {
+            ru.mesh.expressive.ui.components.ExpressiveEmptyState(
+                title = "Здесь ничего нет",
+                subtitle = if (totalHomeworkCount == 0) "Домашних заданий не найдено" else "Все задания выполнены",
+                icon = Icons.Rounded.CheckCircleOutline
+            )
+        } else {
+            val showMoreFooter = remainingCount > 0
+            val totalSegments = displayedHw.size + (if (showMoreFooter) 1 else 0)
+            var segCursor = 0
+
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                displayedHw.forEach { hw ->
+                    val shape = expressiveSheetSegmentShape(segCursor++, totalSegments)
+                    ExpressiveHomeworkSegmentCard(
+                        homework = hw,
+                        shape = shape,
+                        onClick = { onOpenHomeworkDetails(hw) },
+                        onToggle = { onToggleHomework(hw.id) },
+                        maxDescriptionLines = 2,
+                        showDateBadge = !hasTomorrowSection
+                    )
+                }
+
+                if (showMoreFooter) {
+                    Surface(
+                        onClick = onNavigateToHomework,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = expressiveSheetSegmentShape(segCursor, totalSegments),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Ещё ${formatRussianTasksRemaining(remainingCount)} — открыть все",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
+}
+
+@Composable
+fun HomeworkCard(
+    homework: HomeworkItem,
+    onClick: () -> Unit = {},
+    onToggle: () -> Unit
+) {
+    ExpressiveHomeworkSegmentCard(
+        homework = homework,
+        shape = ExpressiveCardShape,
+        onClick = onClick,
+        onToggle = onToggle,
+        maxDescriptionLines = 2
+    )
 }
 
 @Preview(showBackground = true, device = "id:pixel_8")
@@ -1132,16 +1188,28 @@ fun DashboardScreenPreview() {
                 HomeworkItem(
                     id = "101",
                     subject = "Алгебра",
-                    description = "Параграф 14, № 14.1 - 14.8 решить в тетради",
+                    description = "Параграф 14, № 14.1 – 14.8 решить в тетради",
+                    targetDate = "Завтра",
                     dueDate = "Завтра",
-                    isDone = false
+                    isDone = false,
+                    hasDigitalTest = true
                 ),
                 HomeworkItem(
                     id = "102",
                     subject = "Физика",
-                    description = "Подготовиться к лабораторной работе №3",
+                    description = "Подготовиться к лабораторной работе №3 и повторить формулы",
+                    targetDate = "Завтра",
                     dueDate = "Завтра",
-                    isDone = false
+                    isDone = false,
+                    attachments = listOf(HomeworkAttachmentItem(name = "lab_3.pdf", url = "https://example.com"))
+                ),
+                HomeworkItem(
+                    id = "103",
+                    subject = "Литература",
+                    description = "Прочитать главы 4–6 романа «Преступление и наказание»",
+                    targetDate = "Завтра",
+                    dueDate = "Завтра",
+                    isDone = true
                 )
             ),
             meals = MealsBalance(
@@ -1160,5 +1228,110 @@ fun DashboardScreenPreview() {
             onToggleHomework = {},
             vacationsCard = {}
         )
+    }
+}
+
+@Preview(showBackground = true, widthDp = 412, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_NO)
+@Composable
+fun DashboardHomeworkSectionPreviewLight() {
+    val allTomorrow = listOf(
+        HomeworkItem(
+            id = "101",
+            subject = "Алгебра и начала анализа",
+            description = "Параграф 14, № 14.1 – 14.8 решить в тетради",
+            targetDate = "Завтра",
+            dueDate = "Завтра",
+            isDone = false,
+            hasDigitalTest = true
+        ),
+        HomeworkItem(
+            id = "102",
+            subject = "Физика",
+            description = "Подготовиться к лабораторной работе №3 и повторить формулы",
+            targetDate = "Завтра",
+            dueDate = "Завтра",
+            isDone = false,
+            attachments = listOf(HomeworkAttachmentItem(name = "lab_3.pdf", url = "https://example.com"))
+        ),
+        HomeworkItem(
+            id = "103",
+            subject = "Английский язык",
+            description = "Выучить слова из Unit 4 и сделать упр. 5 на стр. 48",
+            targetDate = "Завтра",
+            dueDate = "Завтра",
+            isDone = false
+        ),
+        HomeworkItem(
+            id = "104",
+            subject = "Литература",
+            description = "Прочитать главы 4–6",
+            targetDate = "Завтра",
+            dueDate = "Завтра",
+            isDone = true
+        )
+    )
+    MeshExpressiveTheme(darkTheme = false, dynamicColor = false) {
+        Surface(color = MaterialTheme.colorScheme.surface) {
+            Box(modifier = Modifier.padding(16.dp)) {
+                DashboardHomeworkSection(
+                    sectionTitle = "Домашка на завтра",
+                    dayTitle = "на завтра",
+                    hasTomorrowSection = true,
+                    tomorrowAllHw = allTomorrow,
+                    tomorrowPendingHw = allTomorrow.filter { !it.isDone },
+                    allPendingHw = allTomorrow.filter { !it.isDone },
+                    displayedHw = allTomorrow.filter { !it.isDone }.take(2),
+                    remainingCount = 1,
+                    totalHomeworkCount = 6,
+                    onNavigateToHomework = {},
+                    onOpenHomeworkDetails = {},
+                    onToggleHomework = {}
+                )
+            }
+        }
+    }
+}
+
+@Preview(showBackground = true, widthDp = 412, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
+@Composable
+fun DashboardHomeworkSectionPreviewDark() {
+    val allTomorrow = listOf(
+        HomeworkItem(
+            id = "101",
+            subject = "Алгебра",
+            description = "Цифровой тест ЦДЗ",
+            targetDate = "Завтра",
+            dueDate = "Завтра",
+            isDone = true,
+            hasDigitalTest = true
+        ),
+        HomeworkItem(
+            id = "102",
+            subject = "Физика",
+            description = "Закон сохранения импульса",
+            targetDate = "Завтра",
+            dueDate = "Завтра",
+            isDone = true
+        )
+    )
+    MeshExpressiveTheme(darkTheme = true, dynamicColor = false) {
+        Surface(color = MaterialTheme.colorScheme.surface) {
+            Box(modifier = Modifier.padding(16.dp)) {
+                DashboardHomeworkSection(
+                    sectionTitle = "Домашка на завтра",
+                    dayTitle = "на завтра",
+                    hasTomorrowSection = true,
+                    tomorrowAllHw = allTomorrow,
+                    tomorrowPendingHw = emptyList(),
+                    allPendingHw = emptyList(),
+                    displayedHw = emptyList(),
+                    remainingCount = 0,
+                    totalHomeworkCount = 2,
+                    onNavigateToHomework = {},
+                    onOpenHomeworkDetails = {},
+                    onToggleHomework = {}
+                )
+            }
+        }
     }
 }
