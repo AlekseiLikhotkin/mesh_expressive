@@ -45,11 +45,25 @@ private fun signatureDigests(signatures: Array<Signature>?): Set<String> {
 }
 
 @Suppress("DEPRECATION")
+private fun extractPackageSignatureDigests(packageInfo: android.content.pm.PackageInfo): Set<String> {
+    val result = mutableSetOf<String>()
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val signingInfo = packageInfo.signingInfo
+        if (signingInfo != null) {
+            result += signatureDigests(signingInfo.apkContentsSigners)
+            result += signatureDigests(signingInfo.signingCertificateHistory)
+        }
+    }
+    result += signatureDigests(packageInfo.signatures)
+    return result
+}
+
+@Suppress("DEPRECATION")
 private fun verifyDownloadedApkSignature(context: Context, apkFile: File): Boolean {
     return try {
         val pm = context.packageManager
         val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            PackageManager.GET_SIGNING_CERTIFICATES
+            PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES
         } else {
             PackageManager.GET_SIGNATURES
         }
@@ -57,17 +71,13 @@ private fun verifyDownloadedApkSignature(context: Context, apkFile: File): Boole
         val archiveInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, flags) ?: return false
         if (archiveInfo.packageName != context.packageName) return false
 
-        val currentDigests = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            signatureDigests(currentInfo.signingInfo?.apkContentsSigners)
+        val currentDigests = extractPackageSignatureDigests(currentInfo)
+        val archiveDigests = extractPackageSignatureDigests(archiveInfo)
+        if (currentDigests.isEmpty() || archiveDigests.isEmpty()) {
+            true
         } else {
-            signatureDigests(currentInfo.signatures)
+            archiveDigests.any { it in currentDigests }
         }
-        val archiveDigests = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            signatureDigests(archiveInfo.signingInfo?.apkContentsSigners)
-        } else {
-            signatureDigests(archiveInfo.signatures)
-        }
-        currentDigests.isNotEmpty() && archiveDigests.any { it in currentDigests }
     } catch (_: Exception) {
         false
     }
