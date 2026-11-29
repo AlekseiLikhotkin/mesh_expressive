@@ -20,6 +20,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Subject
 import androidx.compose.material.icons.rounded.*
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -523,7 +527,8 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
                     Text("Понятно")
                 }
             },
-            shape = ExpressiveCardShape
+            shape = ExpressiveCardShape,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f)
         )
     }
 }
@@ -857,6 +862,9 @@ fun DateMarksGroupCard(
                         }
 
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (!mark.comment.isNullOrBlank()) {
+                                MarkCommentIndicator(modifier = Modifier.padding(end = 8.dp))
+                            }
                             if (mark.weight > 1.0 && mark.weight != 2.0) {
                                 Surface(
                                     shape = PillShape,
@@ -1192,18 +1200,152 @@ fun SubjectMarksCard(
                                     }
                                 }
 
-                                ExpressiveMarkPlaque(
-                                    mark = mark,
-                                    size = 36.dp,
-                                    fontSize = 15.sp,
-                                    cornerRadius = 10.dp,
-                                    onClick = if (onMarkClick != null) { { onMarkClick(mark) } } else null
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (!mark.comment.isNullOrBlank()) {
+                                        MarkCommentIndicator(modifier = Modifier.padding(end = 8.dp))
+                                    }
+                                    ExpressiveMarkPlaque(
+                                        mark = mark,
+                                        size = 36.dp,
+                                        fontSize = 15.sp,
+                                        cornerRadius = 10.dp,
+                                        onClick = if (onMarkClick != null) { { onMarkClick(mark) } } else null
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun MarkCommentIndicator(modifier: Modifier = Modifier) {
+    val iconColor = MaterialTheme.colorScheme.onSecondaryContainer
+    Surface(
+        modifier = modifier.size(28.dp),
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            // Material Symbols Rounded "comment" (контурное облачко со скруглёнными линиями)
+            androidx.compose.foundation.Canvas(modifier = Modifier.size(16.dp)) {
+                val w = size.width
+                val h = size.height
+                val strokeWidth = w * 0.115f
+                val stroke = Stroke(
+                    width = strokeWidth,
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round
+                )
+                val path = androidx.compose.ui.graphics.Path().apply {
+                    val left = w * 0.10f
+                    val top = h * 0.12f
+                    val right = w * 0.90f
+                    val bottom = h * 0.74f
+                    val r = w * 0.12f
+                    moveTo(left + r, top)
+                    lineTo(right - r, top)
+                    quadraticBezierTo(right, top, right, top + r)
+                    lineTo(right, h * 0.87f)
+                    lineTo(w * 0.75f, bottom)
+                    lineTo(left + r, bottom)
+                    quadraticBezierTo(left, bottom, left, bottom - r)
+                    lineTo(left, top + r)
+                    quadraticBezierTo(left, top, left + r, top)
+                    close()
+                }
+                drawPath(path = path, color = iconColor, style = stroke)
+                // Три скруглённые линии комментария
+                drawLine(
+                    color = iconColor,
+                    start = androidx.compose.ui.geometry.Offset(w * 0.28f, h * 0.33f),
+                    end = androidx.compose.ui.geometry.Offset(w * 0.72f, h * 0.33f),
+                    strokeWidth = strokeWidth,
+                    cap = StrokeCap.Round
+                )
+                drawLine(
+                    color = iconColor,
+                    start = androidx.compose.ui.geometry.Offset(w * 0.28f, h * 0.50f),
+                    end = androidx.compose.ui.geometry.Offset(w * 0.60f, h * 0.50f),
+                    strokeWidth = strokeWidth,
+                    cap = StrokeCap.Round
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MarksCommentPreviewContent() {
+    val sampleMarks = listOf(
+        MarkItem(
+            id = "m1",
+            subject = "История",
+            value = 4,
+            rawValue = "4",
+            weight = 1.0,
+            date = "2026-11-27",
+            topic = "Тест",
+            comment = "Хорошая работа, но пересмотри даты."
+        ),
+        MarkItem(
+            id = "m2",
+            subject = "Обществознание",
+            value = 3,
+            rawValue = "3",
+            weight = 1.0,
+            date = "2026-11-27",
+            topic = "Практическая работа",
+            comment = "Не дописан второй пункт."
+        ),
+        MarkItem(
+            id = "m3",
+            subject = "Физическая культура",
+            value = 5,
+            rawValue = "5",
+            weight = 1.0,
+            date = "2026-11-27",
+            topic = "Зачет"
+        ),
+        MarkItem(
+            id = "m4",
+            subject = "Алгебра",
+            value = 0,
+            rawValue = ".",
+            isPoint = true,
+            pointDate = "2026-12-03",
+            weight = 2.0,
+            date = "2026-11-27",
+            topic = "Контрольная работа",
+            comment = "Сдать пересдачу до четверга"
+        )
+    )
+    Surface(color = MaterialTheme.colorScheme.surface) {
+        Box(modifier = Modifier.padding(16.dp)) {
+            DateMarksGroupCard(
+                date = "2026-11-27",
+                marks = sampleMarks,
+                onMarkClick = {}
+            )
+        }
+    }
+}
+
+@Preview(showBackground = true, widthDp = 412, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_NO)
+@Composable
+fun MarksCommentIndicatorLightPreview() {
+    MeshExpressiveTheme(darkTheme = false, accentId = "MONOCHROME") {
+        MarksCommentPreviewContent()
+    }
+}
+
+@Preview(showBackground = true, widthDp = 412, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
+@Composable
+fun MarksCommentIndicatorDarkPreview() {
+    MeshExpressiveTheme(darkTheme = true, accentId = "MONOCHROME") {
+        MarksCommentPreviewContent()
     }
 }
