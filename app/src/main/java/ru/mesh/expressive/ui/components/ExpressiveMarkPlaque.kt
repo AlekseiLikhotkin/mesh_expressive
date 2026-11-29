@@ -62,9 +62,115 @@ fun formatWeightSuperscript(weight: Double): String {
 }
 
 /**
+ * Форматирует значение оценки для компактной квадратной/фигурной плашки (до 3 символов),
+ * чтобы длинные текстовые отметки вроде "Незачёт" или "Освобождён" не переносились и не обрезались.
+ */
+fun formatMarkBadgeText(
+    rawValue: String?,
+    numericValue: Int?,
+    isPoint: Boolean = false,
+    isExpired: Boolean = false,
+    effectiveValue: Int = 0
+): String {
+    if (isPoint && isExpired) {
+        return if (effectiveValue > 0) "$effectiveValue" else "2"
+    }
+    if (isPoint) {
+        return if (numericValue != null && numericValue > 0) "$numericValue" else "•"
+    }
+    val norm = rawValue?.trim()?.lowercase()?.replace('ё', 'е').orEmpty()
+    return when {
+        norm in listOf("см", "смотрел", "смотрела", "просм", "просмотрено") -> "См"
+        norm in listOf("з", "зачет", "зачтено", "зач", "зач.") -> "З"
+        norm in listOf("н/з", "нз", "незачет", "не зачет", "не зачтено", "незач", "незач.") -> "Н/З"
+        norm in listOf("а", "атт", "атт.", "аттестован", "аттестована") -> "А"
+        norm in listOf("н/а", "на", "неаттестован", "не аттестован", "не аттестована") -> "Н/А"
+        norm in listOf("осв", "осв.", "освобожден", "освобождена") -> "ОСВ"
+        numericValue != null && numericValue in 1..5 -> "$numericValue"
+        !rawValue.isNullOrBlank() && rawValue.trim() != "0" -> rawValue.trim()
+        else -> "•"
+    }
+}
+
+/**
+ * Возвращает (bgColor, textColor, borderColor) для плашки оценки с учётом текстовых отметок и точек.
+ */
+fun getMarkPlaqueColors(
+    rawValue: String?,
+    numericValue: Int?,
+    isPoint: Boolean,
+    isExpired: Boolean,
+    isDark: Boolean
+): Triple<Color, Color, Color?> {
+    val norm = rawValue?.trim()?.lowercase()?.replace('ё', 'е').orEmpty()
+    val isViewed = norm in listOf("см", "смотрел", "смотрела", "просм", "просмотрено")
+    val isPassed = norm in listOf("з", "зачет", "зачтено", "зач", "зач.", "а", "атт", "атт.", "аттестован", "аттестована")
+    val isFailedText = norm in listOf("н/з", "нз", "незачет", "не зачет", "не зачтено", "незач", "незач.", "н/а", "неаттестован", "не аттестован", "не аттестована")
+    val isExempt = norm in listOf("осв", "осв.", "освобожден", "освобождена")
+
+    return when {
+        isPoint && isExpired -> Triple(
+            if (isDark) ScoreRedContainerDark else ScoreRedContainerLight,
+            if (isDark) ScoreRedDark else ScoreRedLight,
+            if (isDark) Color(0xFFFF5252).copy(alpha = 0.6f) else Color(0xFFD32F2F).copy(alpha = 0.5f)
+        )
+        isPoint -> Triple(
+            if (isDark) Color(0xFF2C2218) else Color(0xFFFFF3E0),
+            if (isDark) Color(0xFFFFB74D) else Color(0xFFE65100),
+            if (isDark) Color(0xFFFB843D).copy(alpha = 0.45f) else Color(0xFFFFCC80)
+        )
+        isViewed -> Triple(
+            if (isDark) Color(0xFF1E2836) else Color(0xFFE8F0FE),
+            if (isDark) Color(0xFF8AB4F8) else Color(0xFF1A73E8),
+            null
+        )
+        isPassed -> Triple(
+            if (isDark) ScoreGreenContainerDark else ScoreGreenContainerLight,
+            if (isDark) ScoreGreenDark else ScoreGreenLight,
+            null
+        )
+        isFailedText -> Triple(
+            if (isDark) ScoreRedContainerDark else ScoreRedContainerLight,
+            if (isDark) ScoreRedDark else ScoreRedLight,
+            null
+        )
+        isExempt -> Triple(
+            if (isDark) Color(0xFF33383F) else Color(0xFFE0E3E8),
+            if (isDark) Color(0xFFB0B8C4) else Color(0xFF5A606A),
+            null
+        )
+        (numericValue ?: 0) >= 5 -> Triple(
+            if (isDark) ScoreGreenContainerDark else ScoreGreenContainerLight,
+            if (isDark) ScoreGreenDark else ScoreGreenLight,
+            null
+        )
+        numericValue == 4 -> Triple(
+            if (isDark) ScoreBlueContainerDark else ScoreBlueContainerLight,
+            if (isDark) ScoreBlueDark else ScoreBlueLight,
+            null
+        )
+        numericValue == 3 -> Triple(
+            if (isDark) ScoreOrangeContainerDark else ScoreOrangeContainerLight,
+            if (isDark) ScoreOrangeDark else ScoreOrangeLight,
+            null
+        )
+        numericValue != null && numericValue in 1..2 -> Triple(
+            if (isDark) ScoreRedContainerDark else ScoreRedContainerLight,
+            if (isDark) ScoreRedDark else ScoreRedLight,
+            null
+        )
+        else -> Triple(
+            if (isDark) Color(0xFF242424) else Color(0xFFEEEEEE),
+            if (isDark) Color(0xFFCCCCCC) else Color(0xFF555555),
+            null
+        )
+    }
+}
+
+/**
  * Миниплашка оценки по спецификации Material 3 Expressive:
  * - Размер 40x40 dp (или кастомный) с формой RoundedCornerShape(12.dp)
- * - Tonal Containers для оценок 5, 4, 3, 2
+ * - Tonal Containers для оценок 5, 4, 3, 2 и текстовых отметок (Зачёт, Незачёт, ОСВ, См)
  * - Корректный статус активной точки (янтарный контейнер) и просроченной точки (красный контейнер с 2)
  * - Суперскрипт веса (5², 4³, 3²) без разрыва строки и захламления верстки
  * - Пружинный тактильный отклик при нажатии
@@ -87,77 +193,28 @@ fun ExpressiveMarkPlaque(
     val isExpired = mark.isPointExpired
     val effVal = mark.effectiveValue
 
-    val isViewed = mark.rawValue.equals("См", ignoreCase = true) || mark.rawValue.equals("Смотрел", ignoreCase = true)
-    val isPassed = mark.rawValue.equals("З", ignoreCase = true) || mark.rawValue.equals("А", ignoreCase = true)
+    val (bgColor, textColor, borderColor) = getMarkPlaqueColors(
+        rawValue = mark.rawValue,
+        numericValue = mark.value,
+        isPoint = isPt,
+        isExpired = isExpired,
+        isDark = isDark
+    )
 
-    // Цветовая схема M3 Expressive Tonal Container
-    val (bgColor, textColor, borderColor) = when {
-        // Просроченная точка: учитывается как 2 в красном контейнере с акцентным бордером
-        isPt && isExpired -> Triple(
-            if (isDark) ScoreRedContainerDark else ScoreRedContainerLight,
-            if (isDark) ScoreRedDark else ScoreRedLight,
-            if (isDark) Color(0xFFFF5252).copy(alpha = 0.6f) else Color(0xFFD32F2F).copy(alpha = 0.5f)
-        )
-        // Активная точка: теплый янтарный контейнер
-        isPt -> Triple(
-            if (isDark) Color(0xFF2C2218) else Color(0xFFFFF3E0),
-            if (isDark) Color(0xFFFFB74D) else Color(0xFFE65100),
-            if (isDark) Color(0xFFFB843D).copy(alpha = 0.45f) else Color(0xFFFFCC80)
-        )
-        // "См" (Смотрел / проверено учителем в ЦДЗ)
-        isViewed -> Triple(
-            if (isDark) Color(0xFF1E2836) else Color(0xFFE8F0FE),
-            if (isDark) Color(0xFF8AB4F8) else Color(0xFF1A73E8),
-            null
-        )
-        // Зачет / Аттестован
-        isPassed -> Triple(
-            if (isDark) ScoreGreenContainerDark else ScoreGreenContainerLight,
-            if (isDark) ScoreGreenDark else ScoreGreenLight,
-            null
-        )
-        // Обычные оценки
-        mark.value >= 5 -> Triple(
-            if (isDark) ScoreGreenContainerDark else ScoreGreenContainerLight,
-            if (isDark) ScoreGreenDark else ScoreGreenLight,
-            null
-        )
-        mark.value == 4 -> Triple(
-            if (isDark) ScoreBlueContainerDark else ScoreBlueContainerLight,
-            if (isDark) ScoreBlueDark else ScoreBlueLight,
-            null
-        )
-        mark.value == 3 -> Triple(
-            if (isDark) ScoreOrangeContainerDark else ScoreOrangeContainerLight,
-            if (isDark) ScoreOrangeDark else ScoreOrangeLight,
-            null
-        )
-        mark.value in 1..2 -> Triple(
-            if (isDark) ScoreRedContainerDark else ScoreRedContainerLight,
-            if (isDark) ScoreRedDark else ScoreRedLight,
-            null
-        )
-        else -> Triple(
-            if (isDark) Color(0xFF242424) else Color(0xFFEEEEEE),
-            if (isDark) Color(0xFFCCCCCC) else Color(0xFF555555),
-            null
-        )
+    val displayVal = formatMarkBadgeText(
+        rawValue = mark.rawValue,
+        numericValue = mark.value,
+        isPoint = isPt,
+        isExpired = isExpired,
+        effectiveValue = effVal
+    )
+
+    val actualFontSize = when {
+        displayVal.length >= 4 -> (fontSize.value * 0.56f).sp
+        displayVal.length == 3 -> (fontSize.value * 0.65f).sp
+        displayVal.length == 2 -> (fontSize.value * 0.82f).sp
+        else -> fontSize
     }
-
-    // Отображаемое значение
-    val displayVal = when {
-        isPt && isExpired -> if (effVal > 0) "$effVal" else "2"
-        isPt -> if (mark.value > 0) "${mark.value}" else "•"
-        isViewed -> "См"
-        isPassed -> mark.rawValue.take(1).uppercase()
-        mark.value in 1..5 -> "${mark.value}"
-        mark.rawValue.isNotBlank() && mark.rawValue != "0" -> mark.rawValue
-        else -> "•"
-    }
-
-    val actualFontSize = if (displayVal.length > 2) (fontSize.value * 0.7f).sp
-    else if (displayVal.length > 1) (fontSize.value * 0.85f).sp
-    else fontSize
 
     val weightSuper = if (mark.weight > 1.0) formatWeightSuperscript(mark.weight) else ""
 
@@ -214,7 +271,9 @@ fun ExpressiveMarkPlaque(
                         fontWeight = FontWeight.Bold,
                         fontSize = actualFontSize,
                         color = textColor,
-                        letterSpacing = (-0.5).sp
+                        letterSpacing = (-0.5).sp,
+                        maxLines = 1,
+                        softWrap = false
                     )
                     if (isCorrected && !isPt) {
                         Text(
@@ -302,6 +361,23 @@ fun ExpressiveMarkWithPointLightPreview() {
                     isPoint = true
                 )
             )
+            // Зачёт и Незачёт
+            ExpressiveMarkPlaque(
+                mark = MarkItem(
+                    id = "5",
+                    value = 0,
+                    rawValue = "Зачёт",
+                    isPoint = false
+                )
+            )
+            ExpressiveMarkPlaque(
+                mark = MarkItem(
+                    id = "6",
+                    value = 0,
+                    rawValue = "Незачёт",
+                    isPoint = false
+                )
+            )
         }
     }
 }
@@ -351,6 +427,23 @@ fun ExpressiveMarkWithPointDarkPreview() {
                     value = 0,
                     rawValue = ".",
                     isPoint = true
+                )
+            )
+            // Зачёт и Незачёт
+            ExpressiveMarkPlaque(
+                mark = MarkItem(
+                    id = "5",
+                    value = 0,
+                    rawValue = "Зачёт",
+                    isPoint = false
+                )
+            )
+            ExpressiveMarkPlaque(
+                mark = MarkItem(
+                    id = "6",
+                    value = 0,
+                    rawValue = "Незачёт",
+                    isPoint = false
                 )
             )
         }

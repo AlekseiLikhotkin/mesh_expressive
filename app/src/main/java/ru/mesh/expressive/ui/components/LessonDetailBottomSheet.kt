@@ -145,16 +145,25 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                             val hasMarkOrPoint = lesson.mark != null || lesson.isPoint || !lesson.rawMark.isNullOrBlank()
                             if (hasMarkOrPoint) {
                                 val isPoint = lesson.isPoint || lesson.rawMark?.endsWith(".") == true || lesson.rawMark == "."
-                                val markText = when {
-                                    !lesson.rawMark.isNullOrBlank() -> lesson.rawMark!!
-                                    lesson.isPoint -> if (lesson.mark != null) "${lesson.mark}." else "•"
-                                    lesson.mark != null -> "${lesson.mark}"
-                                    else -> "•"
-                                }
-                                val (markBg, markFg) = when {
-                                    isPoint -> ScoreOrangeContainer to ScoreOrange
-                                    (lesson.mark ?: 0) >= 4 -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
-                                    else -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
+                                val markText = formatMarkBadgeText(
+                                    rawValue = lesson.rawMark,
+                                    numericValue = lesson.mark,
+                                    isPoint = isPoint,
+                                    isExpired = lesson.isPointExpired,
+                                    effectiveValue = lesson.mark ?: 0
+                                )
+                                val (markBg, markFg, _) = getMarkPlaqueColors(
+                                    rawValue = lesson.rawMark,
+                                    numericValue = lesson.mark,
+                                    isPoint = isPoint,
+                                    isExpired = lesson.isPointExpired,
+                                    isDark = isSystemInDarkTheme()
+                                )
+                                val badgeFontSize = when {
+                                    markText.length >= 4 -> 13.sp
+                                    markText.length == 3 -> 15.sp
+                                    markText.length == 2 -> 18.sp
+                                    else -> 22.sp
                                 }
 
                                 Surface(
@@ -170,9 +179,11 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Text(
                                             text = markText,
-                                            style = MaterialTheme.typography.titleLarge,
+                                            fontSize = badgeFontSize,
                                             fontWeight = FontWeight.Bold,
-                                            color = markFg
+                                            color = markFg,
+                                            maxLines = 1,
+                                            softWrap = false
                                         )
                                     }
                                 }
@@ -782,21 +793,28 @@ fun MarkDetailBottomSheet(viewModel: MeshMainViewModel) {
             lesson.mark != null -> "${lesson.mark}"
             else -> "—"
         }
-        val displayValFormatted = if (isPointCorrected && !isPoint && !displayVal.contains("*")) "$displayVal*" else displayVal
 
         val myMarkNumeric = when {
             isPoint && isExpired -> if (lesson.mark != null && lesson.mark in 2..5) lesson.mark else 2
             else -> lesson.mark ?: displayVal.removeSuffix(".").toIntOrNull()
         }
 
-        val (markBadgeBg, markBadgeFg) = when {
-            isPoint && isExpired -> (if (isDark) ScoreRedContainerDark else ScoreRedContainerLight) to (if (isDark) ScoreRedDark else ScoreRedLight)
-            isPoint -> (if (isDark) Color(0xFF2C2218) else Color(0xFFFFF3E0)) to (if (isDark) Color(0xFFFFB74D) else Color(0xFFE65100))
-            (myMarkNumeric ?: 0) >= 5 -> (if (isDark) ScoreGreenContainerDark else ScoreGreenContainerLight) to (if (isDark) ScoreGreenDark else ScoreGreenLight)
-            (myMarkNumeric ?: 0) == 4 -> (if (isDark) ScoreBlueContainerDark else ScoreBlueContainerLight) to (if (isDark) ScoreBlueDark else ScoreBlueLight)
-            (myMarkNumeric ?: 0) == 3 -> (if (isDark) ScoreOrangeContainerDark else ScoreOrangeContainerLight) to (if (isDark) ScoreOrangeDark else ScoreOrangeLight)
-            else -> (if (isDark) ScoreRedContainerDark else ScoreRedContainerLight) to (if (isDark) ScoreRedDark else ScoreRedLight)
-        }
+        val badgeVal = formatMarkBadgeText(
+            rawValue = rawVal,
+            numericValue = myMarkNumeric,
+            isPoint = isPoint,
+            isExpired = isExpired,
+            effectiveValue = myMarkNumeric ?: 0
+        )
+        val badgeValFormatted = if (isPointCorrected && !isPoint && !badgeVal.contains("*")) "$badgeVal*" else badgeVal
+
+        val (markBadgeBg, markBadgeFg, _) = getMarkPlaqueColors(
+            rawValue = rawVal,
+            numericValue = myMarkNumeric,
+            isPoint = isPoint,
+            isExpired = isExpired,
+            isDark = isDark
+        )
 
         ModalBottomSheet(
             onDismissRequest = { viewModel.closeMarkDetails() },
@@ -832,11 +850,20 @@ fun MarkDetailBottomSheet(viewModel: MeshMainViewModel) {
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             val weightSuper = if (weightVal > 1.0) formatWeightSuperscript(weightVal) else ""
+                            val badgeText = "$badgeValFormatted$weightSuper"
+                            val badgeFontSize = when {
+                                badgeText.length >= 4 -> 14.sp
+                                badgeText.length == 3 -> 17.sp
+                                badgeText.length == 2 -> 22.sp
+                                else -> 28.sp
+                            }
                             Text(
-                                text = "$displayValFormatted$weightSuper",
-                                style = MaterialTheme.typography.headlineMedium,
+                                text = badgeText,
+                                fontSize = badgeFontSize,
                                 fontWeight = FontWeight.Bold,
-                                color = markBadgeFg
+                                color = markBadgeFg,
+                                maxLines = 1,
+                                softWrap = false
                             )
                             if (isPoint) {
                                 val dotColor = if (isExpired) {
@@ -911,6 +938,14 @@ fun MarkDetailBottomSheet(viewModel: MeshMainViewModel) {
                             }
                         }
                         val form = detailedMark?.controlFormName ?: lesson.markControlForm ?: "Ответ на уроке"
+                        if (!isPoint && displayVal != badgeVal && displayVal != "—") {
+                            Text(
+                                text = "Оценка: $displayVal",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = markBadgeFg
+                            )
+                        }
                         Text(
                             text = "Форма контроля: $form",
                             style = MaterialTheme.typography.bodyMedium,

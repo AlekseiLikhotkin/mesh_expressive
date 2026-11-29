@@ -854,16 +854,16 @@ fun DateMarksGroupCard(
 }
 
 fun getAttestationColors(value: String?, isDark: Boolean): Pair<Color, Color> {
-    val clean = value?.trim()?.uppercase() ?: return (Color.Transparent to Color.Unspecified)
+    val clean = value?.trim()?.uppercase()?.replace('Ё', 'Е') ?: return (Color.Transparent to Color.Unspecified)
     val num = clean.toIntOrNull()
     return when {
-        clean in listOf("5", "А", "З", "ЗАЧЕТ", "ЗАЧТЕНО", "АТТЕСТОВАН", "АТТ") || (num != null && num >= 5) ->
+        clean in listOf("5", "А", "З", "ЗАЧ", "ЗАЧ.", "ЗАЧЕТ", "ЗАЧТЕНО", "АТТЕСТОВАН", "АТТЕСТОВАНА", "АТТ", "АТТ.") || (num != null && num >= 5) ->
             (if (isDark) ScoreGreenContainerDark else ScoreGreenContainerLight) to (if (isDark) ScoreGreenDark else ScoreGreenLight)
         clean == "4" || (num == 4) ->
             (if (isDark) ScoreBlueContainerDark else ScoreBlueContainerLight) to (if (isDark) ScoreBlueDark else ScoreBlueLight)
         clean == "3" || (num == 3) ->
             (if (isDark) ScoreOrangeContainerDark else ScoreOrangeContainerLight) to (if (isDark) ScoreOrangeDark else ScoreOrangeLight)
-        clean in listOf("2", "1", "Н/А", "Н/З", "НЕАТТЕСТОВАН", "НЕЗАЧЕТ", "НЕ АТТЕСТОВАН", "НЕ ЗАЧТЕНО") || (num != null && num <= 2) ->
+        clean in listOf("2", "1", "Н/А", "Н/З", "НЗ", "НЕЗАЧ", "НЕЗАЧ.", "НЕАТТЕСТОВАН", "НЕЗАЧЕТ", "НЕ ЗАЧЕТ", "НЕ АТТЕСТОВАН", "НЕ ЗАЧТЕНО") || (num != null && num <= 2) ->
             (if (isDark) ScoreRedContainerDark else ScoreRedContainerLight) to (if (isDark) ScoreRedDark else ScoreRedLight)
         clean in listOf("ОСВ", "ОСВОБОЖДЕН", "ОСВОБОЖДЕНА", "ОСВ.") ->
             (if (isDark) Color(0xFF33383F) else Color(0xFFE0E3E8)) to (if (isDark) Color(0xFFB0B8C4) else Color(0xFF5A606A))
