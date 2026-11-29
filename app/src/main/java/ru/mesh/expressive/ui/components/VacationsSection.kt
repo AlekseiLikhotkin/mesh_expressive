@@ -45,6 +45,15 @@ fun VacationsCard(
                 containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
             )
         ) {
+            val today = java.time.LocalDate.now()
+            val activeVac = allVacations.firstOrNull { v ->
+                try {
+                    !today.isAfter(java.time.LocalDate.parse(v.endDate.take(10)))
+                } catch (_: Exception) {
+                    v.isCurrent || v.isUpcoming
+                }
+            } ?: upcomingVacation ?: allVacations.firstOrNull()
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -74,7 +83,7 @@ fun VacationsCard(
                     Spacer(modifier = Modifier.width(14.dp))
 
                     Column {
-                        val vac = upcomingVacation ?: allVacations.firstOrNull()
+                        val vac = activeVac
                         val title = vac?.title ?: "Каникулы"
                         val dateRange = if (vac != null) formatVacationDates(vac.startDate, vac.endDate) else ""
 
@@ -93,7 +102,22 @@ fun VacationsCard(
                     }
                 }
 
-                val daysLeft = upcomingVacation?.daysUntilStart
+                val (isVacCurrent, daysLeft) = if (activeVac != null) {
+                    try {
+                        val dStart = java.time.LocalDate.parse(activeVac.startDate.take(10))
+                        val dEnd = java.time.LocalDate.parse(activeVac.endDate.take(10))
+                        val current = !today.isBefore(dStart) && !today.isAfter(dEnd)
+                        val left = if (today.isBefore(dStart)) {
+                            java.time.temporal.ChronoUnit.DAYS.between(today, dStart).toInt()
+                        } else null
+                        current to left
+                    } catch (_: Exception) {
+                        activeVac.isCurrent to activeVac.daysUntilStart
+                    }
+                } else {
+                    false to null
+                }
+
                 if (daysLeft != null && daysLeft > 0) {
                     Surface(
                         shape = PillShape,
@@ -107,7 +131,7 @@ fun VacationsCard(
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
-                } else if (upcomingVacation?.isCurrent == true) {
+                } else if (isVacCurrent) {
                     Surface(
                         shape = PillShape,
                         color = Color(0xFF2E7D32)
@@ -235,8 +259,20 @@ fun VacationsBottomSheet(
                                 )
                             }
 
+                            val today = java.time.LocalDate.now()
+                            val (isVacCurrent, daysUntilLocal) = try {
+                                val dStart = java.time.LocalDate.parse(vac.startDate.take(10))
+                                val dEnd = java.time.LocalDate.parse(vac.endDate.take(10))
+                                val cur = !today.isBefore(dStart) && !today.isAfter(dEnd)
+                                val left = if (today.isBefore(dStart)) {
+                                    java.time.temporal.ChronoUnit.DAYS.between(today, dStart).toInt()
+                                } else null
+                                cur to left
+                            } catch (_: Exception) {
+                                vac.isCurrent to vac.daysUntilStart
+                            }
                             Column(horizontalAlignment = Alignment.End) {
-                                if (vac.isCurrent) {
+                                if (isVacCurrent) {
                                     Surface(shape = PillShape, color = Color(0xFF2E7D32)) {
                                         Text(
                                             text = "Сейчас",
@@ -246,9 +282,9 @@ fun VacationsBottomSheet(
                                             color = Color.White
                                         )
                                     }
-                                } else if (vac.daysUntilStart != null) {
+                                } else if (daysUntilLocal != null) {
                                     Text(
-                                        text = "через ${vac.daysUntilStart} дн.",
+                                        text = "через $daysUntilLocal дн.",
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.primary

@@ -4082,8 +4082,23 @@ class MeshRepository(val sessionManager: SessionManager) {
         val vacationDays = safeItems.filter { it.type == "vacation" || it.title.contains("каникул", ignoreCase = true) }
         if (vacationDays.isEmpty()) return emptyList()
 
-        val todayStr = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault()).format(java.util.Date())
-        val sdf = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
+        val today = java.time.LocalDate.now()
+
+        fun buildVacationInfo(group: List<PeriodScheduleItemDTO>): VacationPeriodInfo? {
+            val start = group.first().date
+            val end = group.last().date
+            val title = group.first().title.ifBlank { "Каникулы" }
+            return try {
+                val dStart = java.time.LocalDate.parse(start.take(10))
+                val dEnd = java.time.LocalDate.parse(end.take(10))
+                val isCurrent = !today.isBefore(dStart) && !today.isAfter(dEnd)
+                val isUpcoming = today.isBefore(dStart)
+                val daysUntil = if (isUpcoming) java.time.temporal.ChronoUnit.DAYS.between(today, dStart).toInt() else null
+                VacationPeriodInfo(title, start, end, group.size, isCurrent, isUpcoming, daysUntil)
+            } catch (_: Exception) {
+                null
+            }
+        }
 
         var currentGroup = mutableListOf<PeriodScheduleItemDTO>()
         for (day in vacationDays) {
@@ -4092,22 +4107,13 @@ class MeshRepository(val sessionManager: SessionManager) {
             } else {
                 val last = currentGroup.last()
                 try {
-                    val d1 = sdf.parse(last.date)
-                    val d2 = sdf.parse(day.date)
-                    val diffDays = if (d1 != null && d2 != null) ((d2.time - d1.time) / (1000 * 60 * 60 * 24)).toInt() else 99
+                    val d1 = java.time.LocalDate.parse(last.date.take(10))
+                    val d2 = java.time.LocalDate.parse(day.date.take(10))
+                    val diffDays = java.time.temporal.ChronoUnit.DAYS.between(d1, d2).toInt()
                     if (diffDays <= 2 && (day.title == last.title || day.title.contains("каникул", ignoreCase = true))) {
                         currentGroup.add(day)
                     } else {
-                        val start = currentGroup.first().date
-                        val end = currentGroup.last().date
-                        val title = currentGroup.first().title.ifBlank { "Каникулы" }
-                        val dStart = sdf.parse(start)
-                        val dEnd = sdf.parse(end)
-                        val dToday = sdf.parse(todayStr)
-                        val isCurrent = dToday != null && dStart != null && dEnd != null && dToday in dStart..dEnd
-                        val isUpcoming = dToday != null && dStart != null && dToday.before(dStart)
-                        val daysUntil = if (isUpcoming && dStart != null && dToday != null) ((dStart.time - dToday.time) / (1000 * 60 * 60 * 24)).toInt() else null
-                        vacations.add(VacationPeriodInfo(title, start, end, currentGroup.size, isCurrent, isUpcoming, daysUntil))
+                        buildVacationInfo(currentGroup)?.let { vacations.add(it) }
                         currentGroup = mutableListOf(day)
                     }
                 } catch (_: Exception) {
@@ -4116,18 +4122,7 @@ class MeshRepository(val sessionManager: SessionManager) {
             }
         }
         if (currentGroup.isNotEmpty()) {
-            val start = currentGroup.first().date
-            val end = currentGroup.last().date
-            val title = currentGroup.first().title.ifBlank { "Каникулы" }
-            try {
-                val dStart = sdf.parse(start)
-                val dEnd = sdf.parse(end)
-                val dToday = sdf.parse(todayStr)
-                val isCurrent = dToday != null && dStart != null && dEnd != null && dToday in dStart..dEnd
-                val isUpcoming = dToday != null && dStart != null && dToday.before(dStart)
-                val daysUntil = if (isUpcoming && dStart != null && dToday != null) ((dStart.time - dToday.time) / (1000 * 60 * 60 * 24)).toInt() else null
-                vacations.add(VacationPeriodInfo(title, start, end, currentGroup.size, isCurrent, isUpcoming, daysUntil))
-            } catch (_: Exception) {}
+            buildVacationInfo(currentGroup)?.let { vacations.add(it) }
         }
         return vacations
     }
