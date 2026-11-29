@@ -2692,7 +2692,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                     // Также обновляем рейтинг и средний балл в списке одноклассников
                     if (reconciledAcademicItems.isNotEmpty()) {
                         if (_classmates.value.isEmpty()) {
-                            val fallbackFromRanks = reconciledAcademicItems.map { item ->
+                            val fallbackFromRanks = reconciledAcademicItems.mapIndexed { idx, item ->
                                 val isMe = item.isCurrentUser || item.personId.equals(effectiveGuid, ignoreCase = true)
                                 val firstName: String
                                 val lastName: String
@@ -2705,8 +2705,13 @@ class MeshRepository(val sessionManager: SessionManager) {
                                     firstName = parts.getOrNull(0).orEmpty()
                                     lastName = parts.getOrNull(1).orEmpty()
                                 }
+                                val safeProfileId = if (item.profileId != 0L) {
+                                    item.profileId
+                                } else {
+                                    (item.personId.ifBlank { "rank_$idx" }.hashCode().toLong() and 0x7FFFFFFFL).coerceAtLeast(1L) + idx
+                                }
                                 ClassmateItem(
-                                    profileId = item.profileId,
+                                    profileId = safeProfileId,
                                     gamificationId = item.gamificationId,
                                     contingentGuid = item.personId,
                                     firstName = firstName,
