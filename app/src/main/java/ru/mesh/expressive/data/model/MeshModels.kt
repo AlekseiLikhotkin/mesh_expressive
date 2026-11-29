@@ -95,7 +95,10 @@ data class LessonMaterialItem(
     val typeName: String = "Тест",
     val url: String? = null,
     val sizeText: String? = null,
-    val isFile: Boolean = false
+    val isFile: Boolean = false,
+    val isDone: Boolean = false,
+    val needsReview: Boolean = false,
+    val resultScoreText: String? = null
 )
 
 data class LessonDetailDTO(

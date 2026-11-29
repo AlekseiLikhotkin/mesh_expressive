@@ -641,38 +641,12 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                             }
                             Spacer(modifier = Modifier.height(8.dp))
                             normalizedLessonTests.forEach { testMat ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = testMat.title,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Text(
-                                            text = testMat.typeName,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                                DigitalTestMaterialRow(
+                                    testMat = testMat,
+                                    onOpen = { url ->
+                                        viewModel.openTestExecution(url, "${lesson.subject}: ${testMat.title}")
                                     }
-                                    if (!testMat.url.isNullOrBlank()) {
-                                        Button(
-                                            onClick = {
-                                                viewModel.openTestExecution(testMat.url, "${lesson.subject}: ${testMat.title}")
-                                            },
-                                            shape = PillShape,
-                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
-                                        ) {
-                                            Text("Выполнить", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                                        }
-                                    }
-                                }
+                                )
                             }
                         }
                     }
@@ -1624,6 +1598,129 @@ fun MarkDetailBottomSheet(viewModel: MeshMainViewModel) {
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+fun DigitalTestMaterialRow(
+    testMat: ru.mesh.expressive.data.model.LessonMaterialItem,
+    onOpen: (String) -> Unit
+) {
+    val isDark = isSystemInDarkTheme()
+    val hasCompletionStatus = testMat.isDone || testMat.needsReview
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+            Text(
+                text = testMat.title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = testMat.typeName,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (testMat.isDone) {
+                    val statusLabel = if (!testMat.resultScoreText.isNullOrBlank()) {
+                        "Выполнено • ${testMat.resultScoreText}"
+                    } else {
+                        "Выполнено"
+                    }
+                    Surface(
+                        shape = PillShape,
+                        color = if (isDark) ScoreGreenContainerDark else ScoreGreenContainerLight
+                    ) {
+                        Text(
+                            text = statusLabel,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isDark) ScoreGreenDark else ScoreGreenLight
+                        )
+                    }
+                } else if (testMat.needsReview) {
+                    Surface(
+                        shape = PillShape,
+                        color = if (isDark) ScoreOrangeContainerDark else ScoreOrangeContainerLight
+                    ) {
+                        Text(
+                            text = "На проверке",
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isDark) ScoreOrangeDark else ScoreOrangeLight
+                        )
+                    }
+                }
+            }
+        }
+        if (!testMat.url.isNullOrBlank()) {
+            if (hasCompletionStatus) {
+                FilledTonalButton(
+                    onClick = { onOpen(testMat.url) },
+                    shape = PillShape,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
+                ) {
+                    Text("Открыть", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                }
+            } else {
+                Button(
+                    onClick = { onOpen(testMat.url) },
+                    shape = PillShape,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
+                ) {
+                    Text("Выполнить", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+@androidx.compose.ui.tooling.preview.Preview(uiMode = 0x20, showBackground = true, backgroundColor = 0xFF141218)
+@Composable
+private fun DigitalTestMaterialRowDarkPreview() {
+    MeshExpressiveTheme(dynamicColor = false, darkTheme = true) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            DigitalTestMaterialRow(
+                testMat = ru.mesh.expressive.data.model.LessonMaterialItem(
+                    title = "ДЗ 46. Дробно-рациональные уравнения",
+                    typeName = "Тест",
+                    url = "https://school.mos.ru",
+                    isDone = true,
+                    resultScoreText = "4/4"
+                ),
+                onOpen = {}
+            )
+            DigitalTestMaterialRow(
+                testMat = ru.mesh.expressive.data.model.LessonMaterialItem(
+                    title = "Пунктуационный анализ",
+                    typeName = "Тест",
+                    url = "https://school.mos.ru",
+                    needsReview = true
+                ),
+                onOpen = {}
+            )
+            DigitalTestMaterialRow(
+                testMat = ru.mesh.expressive.data.model.LessonMaterialItem(
+                    title = "Новый тест по алгебре",
+                    typeName = "Кратковременный тест",
+                    url = "https://school.mos.ru"
+                ),
+                onOpen = {}
+            )
         }
     }
 }
