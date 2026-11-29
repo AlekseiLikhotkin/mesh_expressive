@@ -349,7 +349,8 @@ fun MeshMainApp(
         listOf(
             DrawerEntry(MainTab.MEALS, "Питание «Москвёнок»", Icons.Rounded.Restaurant),
             DrawerEntry(MainTab.ATTENDANCE, "Посещаемость и ЕМИАС", Icons.Rounded.CheckCircle),
-            DrawerEntry(MainTab.CLASSMATES, "Мой класс", Icons.Rounded.Groups)
+            DrawerEntry(MainTab.CLASSMATES, "Мой класс", Icons.Rounded.Groups),
+            DrawerEntry(MainTab.SOFT_SKILLS, "Учебные навыки", Icons.Rounded.Psychology)
         )
     }
 
@@ -999,6 +1000,7 @@ fun MeshMainApp(
                             MainTab.PORTFOLIO -> PortfolioScreen(viewModel = viewModel)
                             MainTab.GIFTS -> GiftsScreen(viewModel = viewModel)
                             MainTab.CLASSMATES -> ClassmatesScreen(viewModel = viewModel)
+                            MainTab.SOFT_SKILLS -> SoftSkillsScreen(viewModel = viewModel)
                             MainTab.RATING -> RatingScreen(viewModel = viewModel)
                             MainTab.ATTENDANCE -> AttendanceScreen(viewModel = viewModel)
                             MainTab.MEALS -> MealsScreen(viewModel = viewModel)
@@ -1029,6 +1031,7 @@ fun MeshMainApp(
                             MainTab.PORTFOLIO -> PortfolioScreen(viewModel = viewModel)
                             MainTab.GIFTS -> GiftsScreen(viewModel = viewModel)
                             MainTab.CLASSMATES -> ClassmatesScreen(viewModel = viewModel)
+                            MainTab.SOFT_SKILLS -> SoftSkillsScreen(viewModel = viewModel)
                             MainTab.RATING -> RatingScreen(viewModel = viewModel)
                             MainTab.ATTENDANCE -> AttendanceScreen(viewModel = viewModel)
                             MainTab.MEALS -> MealsScreen(viewModel = viewModel)
@@ -1307,6 +1310,7 @@ private fun tabTitle(tab: MainTab): String = when (tab) {
     MainTab.PORTFOLIO -> "Портфолио и Экзамены"
     MainTab.GIFTS -> "Звезды и подарки"
     MainTab.CLASSMATES -> "Мой класс"
+    MainTab.SOFT_SKILLS -> "Учебные навыки"
     MainTab.RATING -> "Рейтинг класса"
     MainTab.ATTENDANCE -> "Посещаемость и справки"
     MainTab.MEALS -> "Москвёнок и буфет"
@@ -1333,6 +1337,7 @@ private fun TabScreenContent(
         MainTab.PORTFOLIO -> PortfolioScreen(viewModel = viewModel)
         MainTab.GIFTS -> GiftsScreen(viewModel = viewModel)
         MainTab.CLASSMATES -> ClassmatesScreen(viewModel = viewModel)
+        MainTab.SOFT_SKILLS -> SoftSkillsScreen(viewModel = viewModel)
         MainTab.RATING -> RatingScreen(viewModel = viewModel)
         MainTab.ATTENDANCE -> AttendanceScreen(viewModel = viewModel)
         MainTab.MEALS -> MealsScreen(viewModel = viewModel)

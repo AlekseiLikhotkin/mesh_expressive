@@ -1191,6 +1191,7 @@ fun SettingsScreen(
                 MainTab.MEALS,
                 MainTab.ATTENDANCE,
                 MainTab.CLASSMATES,
+                MainTab.SOFT_SKILLS,
                 MainTab.PORTFOLIO,
                 MainTab.GIFTS,
                 MainTab.RATING,
