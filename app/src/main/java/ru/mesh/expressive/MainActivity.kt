@@ -442,14 +442,22 @@ fun MeshMainApp(
         val finalEnteringOffsetX = -activeDir * (widthPx - kotlin.math.abs(finalClosingOffsetX)) *
             ru.mesh.expressive.ui.components.PredictiveBackPhysics.BACK_PARALLAX_FACTOR
 
+        val hasTransparentWallpaper = MaterialTheme.colorScheme.surface.alpha < 0.99f
+
         val activePrevTab = if (isBackCompleting) (frozenPrevTab ?: previousTab) else previousTab
         if (!hasModalScreen && (predictiveBackProgress > 0f || isBackCompleting) && !drawerState.isOpen && activePrevTab != null) {
             val prevTab = activePrevTab
+            val prevAlpha = if (hasTransparentWallpaper) {
+                (g * 0.35f + slideFraction * 0.9f).coerceIn(0f, 1f)
+            } else {
+                1f
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
                         translationX = finalEnteringOffsetX
+                        alpha = prevAlpha
                     }
             ) {
                 Scaffold(
@@ -496,7 +504,11 @@ fun MeshMainApp(
                         )
                     }
                 }
-                val scrimAlpha = (0.28f * (1f - slideFraction)).coerceIn(0f, 0.28f)
+                val scrimAlpha = if (hasTransparentWallpaper) {
+                    0f
+                } else {
+                    (0.28f * (1f - slideFraction)).coerceIn(0f, 0.28f)
+                }
                 if (scrimAlpha > 0.005f) {
                     Box(
                         modifier = Modifier
@@ -507,19 +519,14 @@ fun MeshMainApp(
             }
         }
 
-        val backCardBgColor = MaterialTheme.colorScheme.surfaceContainerLowest.copy(
-            alpha = if (MaterialTheme.colorScheme.surface.alpha < 0.99f) {
-                ((g + commitBackProgress) * 4f).coerceIn(0f, 0.96f)
-            } else {
-                1f
-            }
-        )
-
         val baseLayerModifier = if (hasModalScreen) {
             Modifier
                 .fillMaxSize()
                 .graphicsLayer {
                     translationX = finalEnteringOffsetX
+                    if (hasTransparentWallpaper) {
+                        alpha = (g * 0.35f + slideFraction * 0.9f).coerceIn(0f, 1f)
+                    }
                 }
         } else if ((predictiveBackProgress > 0f || isBackCompleting) && !drawerState.isOpen) {
             Modifier
@@ -529,11 +536,14 @@ fun MeshMainApp(
                     scaleY = finalClosingScale
                     translationX = finalClosingOffsetX
                     translationY = finalClosingOffsetY
-                    shadowElevation = with(density) { 16.dp.toPx() } * (1f - slideFraction * 0.5f)
+                    if (hasTransparentWallpaper) {
+                        alpha = (1f - g * 0.25f - slideFraction * 0.85f).coerceIn(0f, 1f)
+                    } else {
+                        shadowElevation = with(density) { 16.dp.toPx() } * (1f - slideFraction * 0.5f)
+                    }
                     shape = RoundedCornerShape(finalCornerDp)
                     clip = true
                 }
-                .background(backCardBgColor)
         } else {
             Modifier.fillMaxSize()
         }
@@ -1164,7 +1174,7 @@ fun MeshMainApp(
         }
         }
 
-        if (hasModalScreen) {
+        if (hasModalScreen && !hasTransparentWallpaper) {
             val modalScrimAlpha = (0.28f * (1f - slideFraction)).coerceIn(0f, 0.28f)
             if (modalScrimAlpha > 0.005f) {
                 Box(
@@ -1184,11 +1194,14 @@ fun MeshMainApp(
                     scaleY = finalClosingScale
                     translationX = finalClosingOffsetX
                     translationY = finalClosingOffsetY
-                    shadowElevation = with(density) { 18.dp.toPx() } * (1f - slideFraction * 0.5f)
+                    if (hasTransparentWallpaper) {
+                        alpha = (1f - g * 0.25f - slideFraction * 0.85f).coerceIn(0f, 1f)
+                    } else {
+                        shadowElevation = with(density) { 18.dp.toPx() } * (1f - slideFraction * 0.5f)
+                    }
                     shape = RoundedCornerShape(finalCornerDp)
                     clip = true
                 }
-                .background(backCardBgColor)
         } else {
             Modifier.fillMaxSize()
         }

@@ -2,15 +2,18 @@ package ru.mesh.expressive.ui.components
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -40,8 +43,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -137,25 +144,45 @@ fun ExpressiveHomeworkCheckToggle(
     val hapticEnabled = LocalHapticFeedbackEnabled.current
     val springEnabled = LocalSpringPhysicsEnabled.current
 
+    var prevChecked by remember { mutableStateOf(checked) }
+    val popScale = remember { Animatable(1f) }
+    val haloProgress = remember { Animatable(0f) }
+
+    LaunchedEffect(checked) {
+        if (prevChecked != checked) {
+            prevChecked = checked
+            if (springEnabled) {
+                if (checked) {
+                    launch {
+                        haloProgress.snapTo(0f)
+                        haloProgress.animateTo(1f, animationSpec = tween(280, easing = FastOutSlowInEasing))
+                        haloProgress.snapTo(0f)
+                    }
+                    popScale.animateTo(0.86f, animationSpec = tween(55))
+                    popScale.animateTo(1.16f, animationSpec = tween(90, easing = FastOutSlowInEasing))
+                    popScale.animateTo(1f, animationSpec = spring(dampingRatio = 0.65f, stiffness = 750f))
+                } else {
+                    popScale.animateTo(0.90f, animationSpec = tween(55))
+                    popScale.animateTo(1f, animationSpec = spring(dampingRatio = 0.8f, stiffness = 900f))
+                }
+            }
+        }
+    }
+
     val cornerRadius by animateDpAsState(
         targetValue = if (checked) 13.dp else 9.dp,
-        animationSpec = if (springEnabled) spring(dampingRatio = 0.9f, stiffness = 1400f) else snap(),
+        animationSpec = if (springEnabled) spring(dampingRatio = 0.78f, stiffness = 950f) else snap(),
         label = "hwCheckCorner"
     )
     val fillColor by animateColorAsState(
         targetValue = if (checked) MaterialTheme.colorScheme.primary else Color.Transparent,
-        animationSpec = if (springEnabled) spring(dampingRatio = 1.0f, stiffness = 3800f) else snap(),
+        animationSpec = if (springEnabled) spring(dampingRatio = 1.0f, stiffness = 1800f) else snap(),
         label = "hwCheckFill"
     )
     val borderColor by animateColorAsState(
         targetValue = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.65f),
-        animationSpec = if (springEnabled) spring(dampingRatio = 1.0f, stiffness = 3800f) else snap(),
+        animationSpec = if (springEnabled) spring(dampingRatio = 1.0f, stiffness = 1800f) else snap(),
         label = "hwCheckBorder"
-    )
-    val checkScale by animateFloatAsState(
-        targetValue = if (checked) 1f else 0.5f,
-        animationSpec = if (springEnabled) spring(dampingRatio = 0.85f, stiffness = 1400f) else snap(),
-        label = "hwCheckScale"
     )
 
     Box(
@@ -173,9 +200,31 @@ fun ExpressiveHomeworkCheckToggle(
             ),
         contentAlignment = Alignment.Center
     ) {
+        if (haloProgress.value > 0f && haloProgress.value < 1f) {
+            val haloScale = 0.75f + haloProgress.value * 0.85f
+            val haloAlpha = (1f - haloProgress.value) * 0.45f
+            Box(
+                modifier = Modifier
+                    .size(26.dp)
+                    .graphicsLayer {
+                        scaleX = haloScale
+                        scaleY = haloScale
+                    }
+                    .border(
+                        width = 2.dp,
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = haloAlpha),
+                        shape = CircleShape
+                    )
+            )
+        }
+
         Box(
             modifier = Modifier
                 .size(26.dp)
+                .graphicsLayer {
+                    scaleX = popScale.value
+                    scaleY = popScale.value
+                }
                 .clip(RoundedCornerShape(cornerRadius))
                 .background(fillColor)
                 .border(
@@ -189,8 +238,12 @@ fun ExpressiveHomeworkCheckToggle(
                 targetState = checked,
                 transitionSpec = {
                     if (springEnabled) {
-                        (fadeIn(animationSpec = spring(stiffness = 2000f)) + scaleIn(initialScale = 0.6f))
-                            .togetherWith(fadeOut(animationSpec = spring(stiffness = 2000f)) + scaleOut(targetScale = 0.6f))
+                        (fadeIn(animationSpec = tween(110)) + scaleIn(
+                            initialScale = 0.25f,
+                            animationSpec = spring(dampingRatio = 0.68f, stiffness = 850f)
+                        )).togetherWith(
+                            fadeOut(animationSpec = tween(90)) + scaleOut(targetScale = 0.5f)
+                        )
                     } else {
                         fadeIn(snap()) togetherWith fadeOut(snap())
                     }
@@ -202,12 +255,7 @@ fun ExpressiveHomeworkCheckToggle(
                         imageVector = Icons.Rounded.Check,
                         contentDescription = "Выполнено",
                         tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier
-                            .size(16.dp)
-                            .graphicsLayer {
-                                scaleX = checkScale
-                                scaleY = checkScale
-                            }
+                        modifier = Modifier.size(16.dp)
                     )
                 } else {
                     Spacer(modifier = Modifier.size(16.dp))
@@ -235,14 +283,44 @@ fun ExpressiveHomeworkSegmentCard(
     val springEnabled = LocalSpringPhysicsEnabled.current
     val isDark = MaterialTheme.colorScheme.onSurface.luminance() > 0.5f
 
+    var prevDone by remember { mutableStateOf(homework.isDone) }
+    val cardPulse = remember { Animatable(1f) }
+    LaunchedEffect(homework.isDone) {
+        if (prevDone != homework.isDone) {
+            prevDone = homework.isDone
+            if (springEnabled) {
+                cardPulse.animateTo(0.985f, animationSpec = tween(70))
+                cardPulse.animateTo(1f, animationSpec = spring(dampingRatio = 0.78f, stiffness = 700f))
+            }
+        }
+    }
+
     val containerColor by animateColorAsState(
         targetValue = if (homework.isDone) {
             MaterialTheme.colorScheme.surfaceContainerLow
         } else {
             MaterialTheme.colorScheme.surfaceContainer
         },
-        animationSpec = if (springEnabled) spring(dampingRatio = 1.0f, stiffness = 1600f) else snap(),
+        animationSpec = if (springEnabled) spring(dampingRatio = 1.0f, stiffness = 1200f) else snap(),
         label = "hwCardBg"
+    )
+    val subjectColor by animateColorAsState(
+        targetValue = if (homework.isDone) {
+            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.58f)
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        },
+        animationSpec = if (springEnabled) spring(dampingRatio = 1.0f, stiffness = 1200f) else snap(),
+        label = "hwSubjectFg"
+    )
+    val descColor by animateColorAsState(
+        targetValue = if (homework.isDone) {
+            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        animationSpec = if (springEnabled) spring(dampingRatio = 1.0f, stiffness = 1200f) else snap(),
+        label = "hwDescFg"
     )
 
     val displayDate = remember(homework.targetDate, homework.dueDate) {
@@ -280,7 +358,12 @@ fun ExpressiveHomeworkSegmentCard(
 
     Surface(
         onClick = onClick,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = cardPulse.value
+                scaleY = cardPulse.value
+            },
         shape = shape,
         color = containerColor
     ) {
@@ -311,11 +394,7 @@ fun ExpressiveHomeworkSegmentCard(
                         text = homework.subject.ifBlank { "Предмет" },
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        color = if (homework.isDone) {
-                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.58f)
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        },
+                        color = subjectColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
@@ -361,11 +440,7 @@ fun ExpressiveHomeworkSegmentCard(
                     style = MaterialTheme.typography.bodyMedium.copy(
                         textDecoration = if (homework.isDone) TextDecoration.LineThrough else TextDecoration.None
                     ),
-                    color = if (homework.isDone) {
-                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
+                    color = descColor,
                     maxLines = maxDescriptionLines,
                     overflow = TextOverflow.Ellipsis
                 )
