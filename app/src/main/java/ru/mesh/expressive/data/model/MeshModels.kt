@@ -1032,7 +1032,7 @@ data class MealsBalance(
     val hotMealSubscribed: Boolean = false,
     val cardId: String = "",
     val transactions: List<MealTransaction> = emptyList(),
-    val menuItems: List<MealMenuItem> = emptyList()
+    val menuItems: List<MealMenuItem>? = emptyList()
 )
 
 data class MealMenuItem(

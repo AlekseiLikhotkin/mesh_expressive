@@ -45,9 +45,10 @@ fun MealsScreen(viewModel: MeshMainViewModel) {
     val todayStr = remember { java.time.LocalDate.now().toString() }
     val tomorrowStr = remember { java.time.LocalDate.now().plusDays(1).toString() }
     val targetMenuDate = if (selectedMenuDay == "Сегодня") todayStr else tomorrowStr
-    val dayMenu = remember(meals.menuItems, targetMenuDate, selectedMenuDay) {
-        meals.menuItems.filter { it.date.isBlank() || it.date == targetMenuDate }
-            .ifEmpty { if (selectedMenuDay == "Сегодня") meals.menuItems else emptyList() }
+    val menuList = meals.menuItems.orEmpty()
+    val dayMenu = remember(menuList, targetMenuDate, selectedMenuDay) {
+        menuList.filter { it.date.isBlank() || it.date == targetMenuDate }
+            .ifEmpty { if (selectedMenuDay == "Сегодня") menuList else emptyList() }
     }
     val copyCardId = {
         if (meals.cardId.isNotBlank()) {
@@ -216,7 +217,7 @@ fun MealsScreen(viewModel: MeshMainViewModel) {
         }
 
         // Меню столовой (Сегодня / Завтра)
-        if (meals.menuItems.isNotEmpty()) {
+        if (menuList.isNotEmpty()) {
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),

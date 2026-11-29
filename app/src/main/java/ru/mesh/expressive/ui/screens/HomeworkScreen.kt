@@ -149,7 +149,7 @@ fun HomeworkContent(
                     active.forEachIndexed { idx, hw ->
                         add(
                             HomeworkListEntry.Item(
-                                key = "hw_${hw.id.ifBlank { "a_$idx" }}",
+                                key = "hw_a_${idx}_${hw.id.ifBlank { "empty" }}",
                                 homework = hw,
                                 indexInGroup = idx,
                                 groupSize = active.size,
@@ -163,7 +163,7 @@ fun HomeworkContent(
                     done.forEachIndexed { idx, hw ->
                         add(
                             HomeworkListEntry.Item(
-                                key = "hw_${hw.id.ifBlank { "d_$idx" }}",
+                                key = "hw_d_${idx}_${hw.id.ifBlank { "empty" }}",
                                 homework = hw,
                                 indexInGroup = idx,
                                 groupSize = done.size,
@@ -195,7 +195,7 @@ fun HomeworkContent(
                     groupItems.forEachIndexed { idx, hw ->
                         add(
                             HomeworkListEntry.Item(
-                                key = "hw_${hw.id.ifBlank { "${gIdx}_$idx" }}",
+                                key = "hw_g_${gIdx}_${idx}_${hw.id.ifBlank { "empty" }}",
                                 homework = hw,
                                 indexInGroup = idx,
                                 groupSize = groupItems.size,

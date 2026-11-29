@@ -110,14 +110,28 @@ object MeshFileDownloader {
                 val token = sessionManager.authToken
                 if (!token.isNullOrBlank()) {
                     val bearer = if (token.startsWith("Bearer ", ignoreCase = true)) token else "Bearer $token"
+                    val raw = token.removePrefix("Bearer ").removePrefix("bearer ").trim()
                     requestBuilder.addHeader("Authorization", bearer)
+                    requestBuilder.addHeader("Auth-Token", raw)
                 }
                 val profId = sessionManager.profileId
                 if (profId.isNotBlank()) {
                     requestBuilder.addHeader("Profile-Id", profId)
                 }
-                requestBuilder.addHeader("x-mes-subsystem", "familymp")
+                val activeSub = sessionManager.getActiveRegion().mesSubsystem.ifBlank { "familymp" }
+                requestBuilder.addHeader("x-mes-subsystem", activeSub)
                 requestBuilder.addHeader("client-type", "diary-mobile")
+                val path = Uri.parse(fullUrl).encodedPath.orEmpty()
+                if (path.contains("/family/mobile/")) {
+                    val pidLong = profId.toLongOrNull() ?: 0L
+                    val sidLong = sessionManager.studentId
+                    val rawLimit = "pid=${pidLong}_sid=${sidLong}"
+                    val rowLimit = try {
+                        val md = java.security.MessageDigest.getInstance("SHA-256")
+                        md.digest(rawLimit.toByteArray()).joinToString("") { "%02x".format(it) }.take(16)
+                    } catch (_: Exception) { "" }
+                    requestBuilder.addHeader("x-row-limit", rowLimit)
+                }
             }
 
             val response = httpClient.newCall(requestBuilder.build()).execute()
@@ -150,6 +164,27 @@ object MeshFileDownloader {
             }
             if (resolvedName.isBlank()) {
                 resolvedName = "mesh_file_${System.currentTimeMillis()}"
+            }
+            if (!resolvedName.contains('.')) {
+                val ct = response.header("Content-Type")?.substringBefore(';')?.trim()?.lowercase().orEmpty()
+                val extFromCt = when (ct) {
+                    "application/pdf" -> "pdf"
+                    "image/jpeg", "image/jpg" -> "jpg"
+                    "image/png" -> "png"
+                    "image/webp" -> "webp"
+                    "application/msword" -> "doc"
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> "docx"
+                    "application/vnd.ms-excel" -> "xls"
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" -> "xlsx"
+                    "application/vnd.ms-powerpoint" -> "ppt"
+                    "application/vnd.openxmlformats-officedocument.presentationml.presentation" -> "pptx"
+                    "application/zip" -> "zip"
+                    "text/plain" -> "txt"
+                    else -> ""
+                }
+                if (extFromCt.isNotBlank()) {
+                    resolvedName = "$resolvedName.$extFromCt"
+                }
             }
 
             val mimeType = getMimeType(resolvedName)

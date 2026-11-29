@@ -14,9 +14,32 @@ class MeshApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         appContext = applicationContext
+        installCrashLogger()
         if (SessionManager(this).bypassVpnForNetwork) {
             bindPhysicalNetwork(this)
         }
+    }
+
+    private fun installCrashLogger() {
+        try {
+            val crashFile = java.io.File(filesDir, "last_crash.txt")
+            if (crashFile.exists()) {
+                val prev = crashFile.readText().trim()
+                if (prev.isNotBlank()) {
+                    ru.mesh.expressive.util.RegionDiagnosticsLog.log("LAST_CRASH", prev.take(1500))
+                }
+                crashFile.delete()
+            }
+            val prevHandler = Thread.getDefaultUncaughtExceptionHandler()
+            Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+                try {
+                    val sw = java.io.StringWriter()
+                    throwable.printStackTrace(java.io.PrintWriter(sw))
+                    crashFile.writeText("${thread.name}: ${sw.toString().take(2000)}")
+                } catch (_: Throwable) {}
+                prevHandler?.uncaughtException(thread, throwable)
+            }
+        } catch (_: Throwable) {}
     }
 
     companion object {
