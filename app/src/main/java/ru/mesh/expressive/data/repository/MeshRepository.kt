@@ -1101,6 +1101,101 @@ class MeshRepository(val sessionManager: SessionManager) {
                 }
             }
 
+            var collegeProfEduHealthy = false
+            if (RegionRegistry.currentRegion.isCollege && mobileProfileResp.code() == 401) {
+                val (curRaw, curBearer) = currentRawAndBearer()
+                try {
+                    val infoResp = MeshNetworkClient.profileInfoApi.getCollegeProfileInfo(curBearer, curRaw)
+                    if (infoResp.isSuccessful && !infoResp.body().isNullOrEmpty()) {
+                        collegeProfEduHealthy = true
+                    }
+                    val infoSummary = infoResp.body()?.joinToString(",") { "${it.id}:${it.type}" } ?: "null"
+                    ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                        "AUTH_PROBE",
+                        "College profile_info -> HTTP ${infoResp.code()} [$infoSummary]"
+                    )
+                } catch (e: Exception) {
+                    ru.mesh.expressive.util.RegionDiagnosticsLog.log("AUTH_PROBE", "College profile_info err: ${e.javaClass.simpleName}")
+                }
+
+                try {
+                    val ayResp = ru.mesh.expressive.data.remote.MeshExtendedNetworkClient.ejCoreExtendedApi.getAcademicYears(
+                        token = curBearer,
+                        profileId = dynamicProfileId
+                    )
+                    if (ayResp.isSuccessful) collegeProfEduHealthy = true
+                    val aySnippet = ayResp.body()?.toString()?.take(80) ?: ayResp.errorBody()?.string()?.take(80) ?: ""
+                    ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                        "AUTH_PROBE",
+                        "College profeducation/academic_years -> HTTP ${ayResp.code()} $aySnippet"
+                    )
+                } catch (e: Exception) {
+                    ru.mesh.expressive.util.RegionDiagnosticsLog.log("AUTH_PROBE", "College profeducation/academic_years err: ${e.javaClass.simpleName}")
+                }
+
+                try {
+                    val psResp = ru.mesh.expressive.data.remote.MeshExtendedNetworkClient.ejCoreExtendedApi.getCorePeriodsSchedules(
+                        token = curBearer,
+                        profileId = dynamicProfileId,
+                        studentProfileId = dynamicProfileId
+                    )
+                    if (psResp.isSuccessful) collegeProfEduHealthy = true
+                    val psCount = psResp.body()?.size ?: -1
+                    ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                        "AUTH_PROBE",
+                        "College profeducation/periods_schedules -> HTTP ${psResp.code()} size=$psCount"
+                    )
+                } catch (e: Exception) {
+                    ru.mesh.expressive.util.RegionDiagnosticsLog.log("AUTH_PROBE", "College profeducation/periods_schedules err: ${e.javaClass.simpleName}")
+                }
+
+                val workarounds = listOf("1" to null, null to "familymp", "1" to "familymp")
+                for ((tryAuthToken, trySubsystem) in workarounds) {
+                    try {
+                        val probeResp = MeshNetworkClient.familyMobileApi.getMobileProfile(
+                            token = curBearer,
+                            profileId = dynamicProfileId,
+                            skipUnauthNotify = "1",
+                            forceAuthToken = tryAuthToken,
+                            forceSubsystem = trySubsystem
+                        )
+                        val body = probeResp.body()
+                        val childrenCnt = body?.children?.size ?: 0
+                        val profId = body?.profile?.id
+                        ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                            "AUTH_PROBE",
+                            "College mobile probe (authToken=${tryAuthToken == "1"}, sub=${trySubsystem ?: "familypom"}, pid=$dynamicProfileId, role=${RegionRegistry.collegeRoleId}) -> HTTP ${probeResp.code()} children=$childrenCnt profId=$profId"
+                        )
+                        if (probeResp.isSuccessful && childrenCnt > 0) {
+                            RegionRegistry.collegeForceAuthToken = (tryAuthToken == "1")
+                            RegionRegistry.collegeMobileSubsystemOverride = trySubsystem
+                            mobileProfileResp = probeResp
+                            break
+                        }
+                    } catch (_: Exception) {}
+                }
+
+                if (collegeProfEduHealthy && dynamicProfileId > 0L && (!mobileProfileResp.isSuccessful || mobileProfileResp.body()?.children.isNullOrEmpty())) {
+                    if (dynamicStudentId == 0L) {
+                        dynamicStudentId = dynamicProfileId
+                        sessionManager.studentId = dynamicProfileId
+                    }
+                    if (dynamicPersonId == 0L) {
+                        dynamicPersonId = dynamicProfileId
+                        sessionManager.personId = dynamicProfileId
+                    }
+                    val jwtGuid = ru.mesh.expressive.data.local.TokenUtils.extractPersonGuid(curRaw)
+                    val curProf = _studentProfile.value
+                    val nextProf = curProf.copy(
+                        id = curProf.id.ifBlank { dynamicProfileId.toString() },
+                        personId = if (curProf.personId == 0L) dynamicProfileId else curProf.personId,
+                        contingentGuid = curProf.contingentGuid.ifBlank { jwtGuid ?: "" }
+                    )
+                    _studentProfile.value = nextProf
+                    sessionManager.cachedProfile = nextProf
+                }
+            }
+
             if (!mobileProfileResp.isSuccessful || mobileProfileResp.body() == null) {
                 val (curRaw, curBearer) = currentRawAndBearer()
                 try {
@@ -1110,24 +1205,26 @@ class MeshRepository(val sessionManager: SessionManager) {
                         bearerToken = curBearer,
                         skipUnauthNotify = "1"
                     )
-                    if (webProfileResp.isSuccessful && webProfileResp.body() != null) {
+                    val webChildren = webProfileResp.body()?.children?.size ?: 0
+                    val webProfId = webProfileResp.body()?.profile?.id
+                    if (webProfileResp.isSuccessful && webProfileResp.body() != null && (!RegionRegistry.currentRegion.isCollege || webChildren > 0)) {
                         if (mobileProfileResp.code() == 401) {
                             ru.mesh.expressive.util.RegionDiagnosticsLog.log(
                                 "AUTH_PROBE",
-                                "mobile 401 while web 200 (rgn=${RegionRegistry.currentRegion.rgn}, college=${RegionRegistry.currentRegion.isCollege}, pid=$dynamicProfileId, role=${RegionRegistry.collegeRoleId}, ${ru.mesh.expressive.data.local.TokenUtils.describeJwtForDiagnostics(curRaw)})"
+                                "mobile 401 while web 200 (rgn=${RegionRegistry.currentRegion.rgn}, college=${RegionRegistry.currentRegion.isCollege}, pid=$dynamicProfileId, webChildren=$webChildren, webProfId=$webProfId, role=${RegionRegistry.collegeRoleId}, ${ru.mesh.expressive.data.local.TokenUtils.describeJwtForDiagnostics(curRaw)})"
                             )
                         }
                         mobileProfileResp = webProfileResp
-                    } else if (mobileProfileResp.code() == 401 || webProfileResp.code() == 401) {
+                    } else if ((mobileProfileResp.code() == 401 || webProfileResp.code() == 401) && !collegeProfEduHealthy) {
                         val prefix = if (RegionRegistry.currentRegion.isCollege) "College profile 401" else "Profile 401"
                         ru.mesh.expressive.util.RegionDiagnosticsLog.log(
                             "AUTH_PROBE",
-                            "$prefix (rgn=${RegionRegistry.currentRegion.rgn}, pid=$dynamicProfileId, role=${RegionRegistry.collegeRoleId}, ${ru.mesh.expressive.data.local.TokenUtils.describeJwtForDiagnostics(curRaw)})"
+                            "$prefix (rgn=${RegionRegistry.currentRegion.rgn}, pid=$dynamicProfileId, webHttp=${webProfileResp.code()}, webChildren=$webChildren, webProfId=$webProfId, role=${RegionRegistry.collegeRoleId}, ${ru.mesh.expressive.data.local.TokenUtils.describeJwtForDiagnostics(curRaw)})"
                         )
                         notifyUnauthorized()
                     }
                 } catch (_: Exception) {
-                    if (mobileProfileResp.code() == 401) {
+                    if (mobileProfileResp.code() == 401 && !collegeProfEduHealthy) {
                         val prefix = if (RegionRegistry.currentRegion.isCollege) "College profile 401" else "Profile 401"
                         ru.mesh.expressive.util.RegionDiagnosticsLog.log(
                             "AUTH_PROBE",
@@ -1210,9 +1307,64 @@ class MeshRepository(val sessionManager: SessionManager) {
 
         val extraHwList = mutableListOf<HomeworkItem>()
 
-        // 2. Расписание уроков на неделю (EventCalendar API)
+        // 2. Расписание уроков на неделю (для СПО — /api/profeducation/family/mobile/v1/schedule/short, иначе EventCalendar API)
         try {
-            if (activeGuid.isNotBlank()) {
+            if (RegionRegistry.currentRegion.isCollege && dynamicStudentId > 0L) {
+                val startD = java.time.LocalDate.parse(mondayStr)
+                val datesCsv = (0 until 14).joinToString(",") { startD.plusDays(it.toLong()).toString() }
+                val schResp = MeshNetworkClient.familyMobileApi.getScheduleShort(
+                    token = currentRawAndBearer().second,
+                    profileId = dynamicProfileId,
+                    subsystem = RegionRegistry.currentRegion.mesSubsystem,
+                    studentId = dynamicStudentId,
+                    dates = datesCsv
+                )
+                if (schResp.isSuccessful && schResp.body()?.isJsonObject == true) {
+                    val payloadArr = schResp.body()!!.asJsonObject.getAsJsonArray("payload")
+                    val eventMap = mutableMapOf<String, MutableList<LessonScheduleItem>>()
+                    payloadArr?.forEach { dayEl ->
+                        val dayObj = dayEl.asJsonObject
+                        val dateKey = dayObj.get("date")?.asString ?: return@forEach
+                        val lessonsArr = dayObj.getAsJsonArray("lessons") ?: return@forEach
+                        val dayLessons = eventMap.getOrPut(dateKey) { mutableListOf() }
+                        lessonsArr.forEachIndexed { idx, lEl ->
+                            val lObj = lEl.asJsonObject
+                            val subj = lObj.get("subject_name")?.takeIf { !it.isJsonNull }?.asString ?: "Урок"
+                            val bTime = lObj.get("begin_time")?.takeIf { !it.isJsonNull }?.asString ?: ""
+                            val eTime = lObj.get("end_time")?.takeIf { !it.isJsonNull }?.asString ?: ""
+                            val topic = lObj.get("lesson_name")?.takeIf { !it.isJsonNull }?.asString
+                            val lId = lObj.get("lesson_id")?.takeIf { !it.isJsonNull }?.asLong
+                            val sId = lObj.get("subject_id")?.takeIf { !it.isJsonNull }?.asLong ?: 0L
+                            dayLessons.add(
+                                LessonScheduleItem(
+                                    id = lId?.toString() ?: "po_${idx}_$dateKey",
+                                    subject = subj,
+                                    subjectId = sId,
+                                    date = dateKey,
+                                    lessonNumber = idx + 1,
+                                    startTime = bTime,
+                                    endTime = eTime,
+                                    room = "Колледж",
+                                    teacherName = "",
+                                    isOngoing = false,
+                                    isCanceled = false,
+                                    topic = topic
+                                )
+                            )
+                        }
+                    }
+                    if (eventMap.isNotEmpty()) {
+                        val merged = _weekSchedule.value.toMutableMap()
+                        merged.putAll(eventMap)
+                        _weekSchedule.value = merged
+                        sessionManager.cachedWeekSchedule = merged
+                        _scheduleToday.value = merged[todayStr].orEmpty()
+                        _scheduleTomorrow.value = merged[tomorrowStr].orEmpty()
+                        sessionManager.cachedScheduleToday = _scheduleToday.value
+                        sessionManager.cachedScheduleTomorrow = _scheduleTomorrow.value
+                    }
+                }
+            } else if (activeGuid.isNotBlank()) {
                 val evResp = MeshNetworkClient.eventCalendarApi.getEvents(
                     token = currentRawAndBearer().second,
                     profileId = dynamicProfileId,

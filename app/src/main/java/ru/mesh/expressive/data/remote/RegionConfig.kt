@@ -320,6 +320,12 @@ object RegionRegistry {
     var collegeRoleId: String = "32"
         private set
 
+    @Volatile
+    var collegeForceAuthToken: Boolean = false
+
+    @Volatile
+    var collegeMobileSubsystemOverride: String? = null
+
     fun setCollegeRoleId(roleId: String) {
         collegeRoleId = if (roleId == "2" || roleId == "1") roleId else "32"
     }

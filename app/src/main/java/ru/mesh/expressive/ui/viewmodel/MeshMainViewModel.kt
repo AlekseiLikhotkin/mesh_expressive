@@ -537,6 +537,11 @@ class MeshMainViewModel(
     private val _showReAuthDialog = MutableStateFlow(false)
     val showReAuthDialog: StateFlow<Boolean> = _showReAuthDialog.asStateFlow()
 
+    @Volatile
+    private var lastAutoRefreshSuccessMs: Long = 0L
+    @Volatile
+    private var consecutivePostRefresh401Count: Int = 0
+
     fun triggerTokenRefresh() {
         if (!sessionManager.isLoggedIn || _isTokenRefreshing.value) return
         _isTokenRefreshing.value = true
@@ -571,6 +576,7 @@ class MeshMainViewModel(
     }
 
     fun onTokenRefreshSuccess(newToken: String) {
+        lastAutoRefreshSuccessMs = System.currentTimeMillis()
         _isTokenRefreshing.value = false
         _isTokenRefreshOverlayDismissed.value = false
         sessionManager.authToken = newToken
@@ -598,6 +604,21 @@ class MeshMainViewModel(
         }
         viewModelScope.launch {
             repository.unauthorizedEvent.collect {
+                val now = System.currentTimeMillis()
+                if (now - lastAutoRefreshSuccessMs < 60_000L) {
+                    consecutivePostRefresh401Count++
+                } else {
+                    consecutivePostRefresh401Count = 0
+                }
+                if (consecutivePostRefresh401Count >= 1) {
+                    ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                        "AUTH_LOOP_GUARD",
+                        "Suppressed repeated auto token refresh after 401 within 60s (count=$consecutivePostRefresh401Count)"
+                    )
+                    _isTokenRefreshing.value = false
+                    _showReAuthDialog.value = true
+                    return@collect
+                }
                 triggerTokenRefresh()
             }
         }

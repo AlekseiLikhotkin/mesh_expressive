@@ -479,7 +479,9 @@ interface MeshFamilyMobileApi {
         @Header("Profile-Id") profileId: Long,
         @Header("x-mes-subsystem") subsystem: String = "familymp",
         @Header("client-type") clientType: String = "diary-mobile",
-        @Header("X-Skip-Unauth-Notify") skipUnauthNotify: String? = null
+        @Header("X-Skip-Unauth-Notify") skipUnauthNotify: String? = null,
+        @Header("X-Force-Auth-Token") forceAuthToken: String? = null,
+        @Header("X-Force-Subsystem") forceSubsystem: String? = null
     ): Response<WebProfileResponse>
 
     @GET("attendance")
@@ -1083,6 +1085,10 @@ object MeshNetworkClient {
                     urlBuilder.encodedPath(encodedPath.replaceFirst("/api/ej/", "/api/profeducation/"))
                     urlChanged = true
                 }
+                encodedPath.startsWith("/api/family/mobile/") -> {
+                    urlBuilder.encodedPath(encodedPath.replaceFirst("/api/family/mobile/", "/api/profeducation/family/mobile/"))
+                    urlChanged = true
+                }
                 encodedPath.startsWith("/api/eventcalendar/") -> {
                     urlBuilder.encodedPath(encodedPath.replaceFirst("/api/eventcalendar/", "/api/profeducation/eventcalendar/"))
                     urlChanged = true
@@ -1115,8 +1121,29 @@ object MeshNetworkClient {
             reqChanged = true
         }
 
+        val forceAuthTokenHeader = request.header("X-Force-Auth-Token")
+        val forceSubsystemHeader = request.header("X-Force-Subsystem")
+        if (forceAuthTokenHeader != null) {
+            reqBuilder.removeHeader("X-Force-Auth-Token")
+            reqChanged = true
+        }
+        if (forceSubsystemHeader != null) {
+            reqBuilder.removeHeader("X-Force-Subsystem")
+            reqChanged = true
+        }
+
         val path = finalUrl.encodedPath
-        if (region.mesSubsystem != "familymp") {
+        val effectiveMobileSubsystem = when {
+            !forceSubsystemHeader.isNullOrBlank() -> forceSubsystemHeader
+            region.isCollege && path.startsWith("/api/family/mobile/") -> RegionRegistry.collegeMobileSubsystemOverride
+            else -> null
+        }
+        if (effectiveMobileSubsystem != null) {
+            reqBuilder.removeHeader("X-Mes-Subsystem")
+            reqBuilder.removeHeader("x-mes-subsystem")
+            reqBuilder.addHeader("X-Mes-Subsystem", effectiveMobileSubsystem)
+            reqChanged = true
+        } else if (region.mesSubsystem != "familymp") {
             val currentSubsystem = request.header("X-Mes-Subsystem") ?: request.header("x-mes-subsystem")
             if (currentSubsystem == "familymp" || (currentSubsystem == "familyweb" && !path.startsWith("/api/family/web/"))) {
                 reqBuilder.removeHeader("X-Mes-Subsystem")
@@ -1134,7 +1161,7 @@ object MeshNetworkClient {
             reqChanged = true
         }
 
-        if (path.startsWith("/api/family/mobile/")) {
+        if (path.startsWith("/api/family/mobile/") || path.startsWith("/api/profeducation/family/mobile/")) {
             if (request.header("Content-Type") == null && request.body !is okhttp3.MultipartBody) {
                 reqBuilder.addHeader("Content-Type", "application/json")
                 reqChanged = true
@@ -1168,7 +1195,8 @@ object MeshNetworkClient {
             path.startsWith("/api/family/web/") ||
             path.startsWith("/api/family/materials/") ||
             path.startsWith("/api/ej/") ||
-            path.startsWith("/api/avatarmanagement/")
+            path.startsWith("/api/avatarmanagement/") ||
+            (region.isCollege && path.startsWith("/api/family/mobile/") && (forceAuthTokenHeader == "1" || RegionRegistry.collegeForceAuthToken))
         if (needsAuthToken &&
             authHeader != null &&
             authHeader.startsWith("Bearer ", ignoreCase = true) &&
@@ -1200,6 +1228,7 @@ object MeshNetworkClient {
             val auth = request.header("Authorization") ?: request.header("Auth-Token")
             val path = request.url.encodedPath
             val isCoreDiaryEndpoint = path.contains("/api/family/") ||
+                path.contains("/api/profeducation/family/") ||
                 path.contains("/api/eventcalendar/") ||
                 path.contains("/api/profeducation/eventcalendar/")
             if (!auth.isNullOrBlank() && isCoreDiaryEndpoint) {

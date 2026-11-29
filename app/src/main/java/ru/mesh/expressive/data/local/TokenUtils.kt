@@ -54,13 +54,24 @@ object TokenUtils {
             .distinct()
     }
 
+    fun extractPersonGuid(token: String?): String? {
+        val obj = decodeJwtPayloadJson(token) ?: return null
+        val keys = listOf("person_id", "person_guid", "contingent_guid", "personId", "sub")
+        for (k in keys) {
+            val v = obj.optString(k, "").trim()
+            if (v.isNotEmpty() && v.length >= 16) return v
+        }
+        return null
+    }
+
     fun describeJwtForDiagnostics(token: String?): String {
         val obj = decodeJwtPayloadJson(token) ?: return "jwt=unparsed"
         val roles = extractRoleIds(token).joinToString(",")
         val aud = obj.opt("aud")?.toString()?.take(40).orEmpty()
         val iss = obj.optString("iss", "").substringAfterLast("://").take(32)
         val expSec = if (obj.has("exp")) obj.optLong("exp", 0L) - (System.currentTimeMillis() / 1000L) else null
-        return "roles=[$roles], iss=$iss, aud=$aud, ttlSec=${expSec ?: "?"}"
+        val guid = extractPersonGuid(token)
+        return "roles=[$roles], iss=$iss, aud=$aud, guidLen=${guid?.length ?: 0}, ttlSec=${expSec ?: "?"}"
     }
 
     fun isTokenValidAndNotExpired(token: String?): Boolean {
