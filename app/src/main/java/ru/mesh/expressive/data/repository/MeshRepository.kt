@@ -2441,7 +2441,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                         MealTransaction(
                             id = order.orderId?.toString() ?: "",
                             title = firstItemName,
-                            amountRub = if (priceRub > 0) priceRub else 156.76,
+                            amountRub = priceRub.coerceAtLeast(0.0),
                             timestamp = dateFormatted,
                             isDebit = true
                         )
