@@ -9,6 +9,7 @@
             <certificates src="@raw/ministry_of_digital_root" />
             <certificates src="@raw/ministry_of_digital_sub" />
             <certificates src="@raw/ministry_of_digital_sub_2024" />
+            <certificates src="@raw/globalsign_root_r46" />
         </trust-anchors>
     </base-config>
 </network-security-config>

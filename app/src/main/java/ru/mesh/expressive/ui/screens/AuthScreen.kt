@@ -420,19 +420,25 @@ private fun OAuthWaitingView(
                     OutlinedButton(
                         onClick = onCancel,
                         shape = PillShape,
-                        modifier = Modifier.weight(1f)
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                        modifier = Modifier.weight(0.9f)
                     ) {
-                        Text("Отмена")
+                        Text("Отмена", maxLines = 1, softWrap = false)
                     }
 
                     Button(
                         onClick = onRetry,
                         shape = PillShape,
-                        modifier = Modifier.weight(1f)
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                        modifier = Modifier.weight(1.1f)
                     ) {
                         Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (error != null) "Повторить" else "Открыть снова")
+                        Text(
+                            text = if (error != null) "Повторить" else "Открыть снова",
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                 }
 
