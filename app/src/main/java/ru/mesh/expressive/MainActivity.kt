@@ -225,6 +225,7 @@ fun MeshMainApp(
     val dockTabs by viewModel.dockTabs.collectAsState()
     val dockStyle by viewModel.dockStyle.collectAsState()
     val dockRightAction by viewModel.dockRightAction.collectAsState()
+    val searchPlacement by viewModel.searchPlacement.collectAsState()
     val drawerVisibleTabs by viewModel.drawerVisibleTabs.collectAsState()
     var isSearchOpen by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
@@ -506,6 +507,14 @@ fun MeshMainApp(
             }
         }
 
+        val backCardBgColor = MaterialTheme.colorScheme.surfaceContainerLowest.copy(
+            alpha = if (MaterialTheme.colorScheme.surface.alpha < 0.99f) {
+                ((g + commitBackProgress) * 4f).coerceIn(0f, 0.96f)
+            } else {
+                1f
+            }
+        )
+
         val baseLayerModifier = if (hasModalScreen) {
             Modifier
                 .fillMaxSize()
@@ -524,6 +533,7 @@ fun MeshMainApp(
                     shape = RoundedCornerShape(finalCornerDp)
                     clip = true
                 }
+                .background(backCardBgColor)
         } else {
             Modifier.fillMaxSize()
         }
@@ -833,15 +843,29 @@ fun MeshMainApp(
                                         MainTab.AUTH -> "Авторизация"
                                     },
                                     fontWeight = FontWeight.Bold,
-                                    style = MaterialTheme.typography.titleLarge
+                                    style = MaterialTheme.typography.titleLarge,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                                 )
                             },
                             navigationIcon = {
-                                IconButton(
-                                    onClick = { coroutineScope.launch { drawerState.open() } },
-                                    modifier = Modifier.onGloballyPositioned { menuTargetRect = it.boundsInRoot() }
-                                ) {
-                                    Icon(Icons.Rounded.Menu, contentDescription = "Меню")
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = { coroutineScope.launch { drawerState.open() } },
+                                        modifier = Modifier.onGloballyPositioned { menuTargetRect = it.boundsInRoot() }
+                                    ) {
+                                        Icon(Icons.Rounded.Menu, contentDescription = "Меню")
+                                    }
+                                    if (searchPlacement == "HEADER_LEFT") {
+                                        IconButton(
+                                            onClick = {
+                                                searchQuery = ""
+                                                isSearchOpen = true
+                                            }
+                                        ) {
+                                            Icon(Icons.Rounded.Search, contentDescription = "Поиск")
+                                        }
+                                    }
                                 }
                             },
                             actions = {
@@ -869,6 +893,17 @@ fun MeshMainApp(
                                                 color = MaterialTheme.colorScheme.onErrorContainer
                                             )
                                         }
+                                    }
+                                }
+
+                                if (searchPlacement == "HEADER_RIGHT") {
+                                    IconButton(
+                                        onClick = {
+                                            searchQuery = ""
+                                            isSearchOpen = true
+                                        }
+                                    ) {
+                                        Icon(Icons.Rounded.Search, contentDescription = "Поиск")
                                     }
                                 }
 
@@ -1074,13 +1109,17 @@ fun MeshMainApp(
                                 }
                             )
                         } else if (dockStyle == "CAPSULE") {
+                            val effectiveRightAction = when (searchPlacement) {
+                                "DOCK" -> "SEARCH"
+                                else -> if (dockRightAction == "SEARCH") "NONE" else dockRightAction
+                            }
                             ru.mesh.expressive.ui.components.ExpressiveCapsuleDock(
                                 currentTab = currentTab,
                                 tabs = dockTabs,
                                 onTabSelected = onDockTabSelected,
-                                rightAction = dockRightAction,
+                                rightAction = effectiveRightAction,
                                 onRightActionClick = {
-                                    when (dockRightAction) {
+                                    when (effectiveRightAction) {
                                         "SETTINGS" -> viewModel.selectTab(MainTab.SETTINGS)
                                         "SEARCH" -> {
                                             searchQuery = ""
@@ -1096,6 +1135,14 @@ fun MeshMainApp(
                                 currentTab = currentTab,
                                 tabs = dockTabs,
                                 onTabSelected = onDockTabSelected,
+                                onSearchClick = if (searchPlacement == "DOCK") {
+                                    {
+                                        searchQuery = ""
+                                        isSearchOpen = true
+                                    }
+                                } else {
+                                    null
+                                },
                                 modifier = Modifier.onGloballyPositioned { dockTargetRect = it.boundsInRoot() }
                             )
                         }
@@ -1141,6 +1188,7 @@ fun MeshMainApp(
                     shape = RoundedCornerShape(finalCornerDp)
                     clip = true
                 }
+                .background(backCardBgColor)
         } else {
             Modifier.fillMaxSize()
         }
@@ -1329,7 +1377,8 @@ fun ExpressiveFloatingDock(
     currentTab: MainTab,
     onTabSelected: (MainTab) -> Unit,
     modifier: Modifier = Modifier,
-    tabs: List<MainTab> = listOf(MainTab.DASHBOARD, MainTab.SCHEDULE, MainTab.HOMEWORK, MainTab.MARKS)
+    tabs: List<MainTab> = listOf(MainTab.DASHBOARD, MainTab.SCHEDULE, MainTab.HOMEWORK, MainTab.MARKS),
+    onSearchClick: (() -> Unit)? = null
 ) {
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
@@ -1360,164 +1409,206 @@ fun ExpressiveFloatingDock(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(56.dp)
-                .onGloballyPositioned { coords ->
-                    dockWidth = coords.size.width.toFloat()
-                }
-                .pointerInput(tabEntries.size) {
-                    val dragThresholdPx = density.run { 10.dp.toPx() }
-                    awaitPointerEventScope {
-                        while (true) {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            val touchStartX = down.position.x
-                            var dragActive = false
-
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!change.pressed) break
-
-                                val dx = change.position.x - touchStartX
-                                val uptime = change.uptimeMillis - down.uptimeMillis
-
-                                if (!dragActive && (uptime > 150L || kotlin.math.abs(dx) > dragThresholdPx)) {
-                                    dragActive = true
-                                    isDragging = true
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                }
-
-                                if (dragActive) {
-                                    change.consume()
-                                    val entries = tabEntriesState
-                                    if (dockWidth > 0f && entries.isNotEmpty()) {
-                                        val slotWidth = dockWidth / entries.size.toFloat()
-                                        val slotIndex = (change.position.x / slotWidth).toInt().coerceIn(0, entries.lastIndex)
-                                        val targetTab = entries[slotIndex].first
-                                        if (targetTab != currentTabState) {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onTabSelectedState(targetTab)
-                                        }
-                                    }
-                                }
-                            }
-
-                            if (dragActive) {
-                                isDragging = false
-                            }
-                        }
-                    }
-                },
+                .height(56.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            tabEntries.forEachIndexed { index, (tab, icons, label) ->
-                val isSelected = currentTab == tab
-                val isFirst = index == 0
-                val isLast = index == tabEntries.lastIndex
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .onGloballyPositioned { coords ->
+                        dockWidth = coords.size.width.toFloat()
+                    }
+                    .pointerInput(tabEntries.size) {
+                        val dragThresholdPx = density.run { 10.dp.toPx() }
+                        awaitPointerEventScope {
+                            while (true) {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                val touchStartX = down.position.x
+                                var dragActive = false
 
-                val segmentWeight by animateFloatAsState(
-                    targetValue = if (isSelected) 2.1f else 1f,
-                    animationSpec = spatialSpring,
-                    label = "dockWeight_$index"
-                )
-                val startRadius by animateDpAsState(
-                    targetValue = if (isSelected || isFirst) 28.dp else 12.dp,
-                    animationSpec = dpSpring,
-                    label = "dockStartRadius_$index"
-                )
-                val endRadius by animateDpAsState(
-                    targetValue = if (isSelected || isLast) 28.dp else 12.dp,
-                    animationSpec = dpSpring,
-                    label = "dockEndRadius_$index"
-                )
-                val containerColor by animateColorAsState(
-                    targetValue = if (isSelected) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHigh
-                    },
-                    animationSpec = colorSpring,
-                    label = "dockBg_$index"
-                )
-                val contentColor by animateColorAsState(
-                    targetValue = if (isSelected) {
-                        MaterialTheme.colorScheme.onPrimary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    animationSpec = colorSpring,
-                    label = "dockFg_$index"
-                )
-                val shadowElevation by animateDpAsState(
-                    targetValue = when {
-                        isSelected && isDragging -> 8.dp
-                        isSelected -> 4.dp
-                        else -> 1.dp
-                    },
-                    animationSpec = dpSpring,
-                    label = "dockElev_$index"
-                )
-                val activeScale by animateFloatAsState(
-                    targetValue = if (isSelected && isDragging) 1.04f else 1f,
-                    animationSpec = spatialSpring,
-                    label = "dockScale_$index"
-                )
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!change.pressed) break
 
-                val segmentShape = RoundedCornerShape(
-                    topStart = startRadius,
-                    bottomStart = startRadius,
-                    topEnd = endRadius,
-                    bottomEnd = endRadius
-                )
+                                    val dx = change.position.x - touchStartX
+                                    val uptime = change.uptimeMillis - down.uptimeMillis
 
-                Surface(
-                    modifier = Modifier
-                        .weight(segmentWeight)
-                        .fillMaxHeight()
-                        .graphicsLayer {
-                            scaleX = activeScale
-                            scaleY = activeScale
+                                    if (!dragActive && (uptime > 150L || kotlin.math.abs(dx) > dragThresholdPx)) {
+                                        dragActive = true
+                                        isDragging = true
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    }
+
+                                    if (dragActive) {
+                                        change.consume()
+                                        val entries = tabEntriesState
+                                        if (dockWidth > 0f && entries.isNotEmpty()) {
+                                            val slotWidth = dockWidth / entries.size.toFloat()
+                                            val slotIndex = (change.position.x / slotWidth).toInt().coerceIn(0, entries.lastIndex)
+                                            val targetTab = entries[slotIndex].first
+                                            if (targetTab != currentTabState) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onTabSelectedState(targetTab)
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (dragActive) {
+                                    isDragging = false
+                                }
+                            }
                         }
-                        .clip(segmentShape)
-                        .clickable { onTabSelected(tab) },
-                    shape = segmentShape,
-                    color = containerColor,
-                    shadowElevation = shadowElevation
+                    },
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                tabEntries.forEachIndexed { index, (tab, icons, label) ->
+                    val isSelected = currentTab == tab
+                    val isFirst = index == 0
+                    val isLast = index == tabEntries.lastIndex
+
+                    val segmentWeight by animateFloatAsState(
+                        targetValue = if (isSelected) 2.1f else 1f,
+                        animationSpec = spatialSpring,
+                        label = "dockWeight_$index"
+                    )
+                    val startRadius by animateDpAsState(
+                        targetValue = if (isSelected || isFirst) 28.dp else 12.dp,
+                        animationSpec = dpSpring,
+                        label = "dockStartRadius_$index"
+                    )
+                    val endRadius by animateDpAsState(
+                        targetValue = if (isSelected || (isLast && onSearchClick == null)) 28.dp else 12.dp,
+                        animationSpec = dpSpring,
+                        label = "dockEndRadius_$index"
+                    )
+                    val containerColor by animateColorAsState(
+                        targetValue = if (isSelected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
+                        animationSpec = colorSpring,
+                        label = "dockBg_$index"
+                    )
+                    val contentColor by animateColorAsState(
+                        targetValue = if (isSelected) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        animationSpec = colorSpring,
+                        label = "dockFg_$index"
+                    )
+                    val shadowElevation by animateDpAsState(
+                        targetValue = when {
+                            isSelected && isDragging -> 8.dp
+                            isSelected -> 4.dp
+                            else -> 1.dp
+                        },
+                        animationSpec = dpSpring,
+                        label = "dockElev_$index"
+                    )
+                    val activeScale by animateFloatAsState(
+                        targetValue = if (isSelected && isDragging) 1.04f else 1f,
+                        animationSpec = spatialSpring,
+                        label = "dockScale_$index"
+                    )
+
+                    val segmentShape = RoundedCornerShape(
+                        topStart = startRadius,
+                        bottomStart = startRadius,
+                        topEnd = endRadius,
+                        bottomEnd = endRadius
+                    )
+
+                    Surface(
+                        modifier = Modifier
+                            .weight(segmentWeight)
+                            .fillMaxHeight()
+                            .graphicsLayer {
+                                scaleX = activeScale
+                                scaleY = activeScale
+                            }
+                            .clip(segmentShape)
+                            .clickable { onTabSelected(tab) },
+                        shape = segmentShape,
+                        color = containerColor,
+                        shadowElevation = shadowElevation
+                    ) {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = if (isSelected) 12.dp else 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (isSelected) icons.first else icons.second,
+                                    contentDescription = label,
+                                    tint = contentColor,
+                                    modifier = Modifier.size(if (isSelected) 20.dp else 22.dp)
+                                )
+                                AnimatedVisibility(
+                                    visible = isSelected,
+                                    enter = fadeIn(animationSpec = spring(dampingRatio = 1f, stiffness = 1600f)) +
+                                        expandHorizontally(animationSpec = spring(dampingRatio = 0.9f, stiffness = 700f)),
+                                    exit = fadeOut(animationSpec = spring(dampingRatio = 1f, stiffness = 1600f)) +
+                                        shrinkHorizontally(animationSpec = spring(dampingRatio = 0.9f, stiffness = 700f))
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = contentColor,
+                                            maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (onSearchClick != null) {
+                val searchShape = RoundedCornerShape(
+                    topStart = 12.dp,
+                    bottomStart = 12.dp,
+                    topEnd = 28.dp,
+                    bottomEnd = 28.dp
+                )
+                Surface(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSearchClick()
+                    },
+                    modifier = Modifier
+                        .width(54.dp)
+                        .fillMaxHeight(),
+                    shape = searchShape,
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shadowElevation = 2.dp
                 ) {
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = if (isSelected) 14.dp else 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Icon(
-                                imageVector = if (isSelected) icons.first else icons.second,
-                                contentDescription = label,
-                                tint = contentColor,
-                                modifier = Modifier.size(if (isSelected) 20.dp else 22.dp)
-                            )
-                            AnimatedVisibility(
-                                visible = isSelected,
-                                enter = fadeIn(animationSpec = spring(dampingRatio = 1f, stiffness = 1600f)) +
-                                    expandHorizontally(animationSpec = spring(dampingRatio = 0.9f, stiffness = 700f)),
-                                exit = fadeOut(animationSpec = spring(dampingRatio = 1f, stiffness = 1600f)) +
-                                    shrinkHorizontally(animationSpec = spring(dampingRatio = 0.9f, stiffness = 700f))
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold,
-                                        color = contentColor,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                        }
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = "Поиск",
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(22.dp)
+                        )
                     }
                 }
             }
@@ -1764,6 +1855,27 @@ fun ExpressiveDockRedesignPreview() {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@androidx.compose.ui.tooling.preview.Preview(showBackground = true, widthDp = 412, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
+@Composable
+fun SegmentedDockWithSearchPreview() {
+    ru.mesh.expressive.ui.theme.MeshExpressiveTheme(darkTheme = true, dynamicColor = false) {
+        Surface(color = MaterialTheme.colorScheme.surface) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ExpressiveFloatingDock(
+                    currentTab = MainTab.DASHBOARD,
+                    onTabSelected = {},
+                    onSearchClick = {}
+                )
+                ExpressiveFloatingDock(
+                    currentTab = MainTab.HOMEWORK,
+                    onTabSelected = {},
+                    onSearchClick = {}
+                )
             }
         }
     }

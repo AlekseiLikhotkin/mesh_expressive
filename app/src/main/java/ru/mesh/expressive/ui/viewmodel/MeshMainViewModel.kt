@@ -132,6 +132,9 @@ class MeshMainViewModel(
     private val _dockRightAction = MutableStateFlow(sessionManager.dockRightAction)
     val dockRightAction: StateFlow<String> = _dockRightAction.asStateFlow()
 
+    private val _searchPlacement = MutableStateFlow(sessionManager.searchPlacement)
+    val searchPlacement: StateFlow<String> = _searchPlacement.asStateFlow()
+
     private val _accentPresetId = MutableStateFlow(sessionManager.accentPresetId)
     val accentPresetId: StateFlow<String> = _accentPresetId.asStateFlow()
 
@@ -878,6 +881,29 @@ class MeshMainViewModel(
         }
         sessionManager.dockRightAction = normalized
         _dockRightAction.value = normalized
+        if (normalized == "SEARCH" && _searchPlacement.value != "DOCK") {
+            sessionManager.searchPlacement = "DOCK"
+            _searchPlacement.value = "DOCK"
+        } else if (normalized != "SEARCH" && _dockStyle.value == "CAPSULE" && _searchPlacement.value == "DOCK") {
+            sessionManager.searchPlacement = "HEADER_RIGHT"
+            _searchPlacement.value = "HEADER_RIGHT"
+        }
+    }
+
+    fun setSearchPlacement(placement: String) {
+        val normalized = when (placement) {
+            "DOCK", "HEADER_LEFT", "HEADER_RIGHT", "HIDDEN" -> placement
+            else -> "DOCK"
+        }
+        sessionManager.searchPlacement = normalized
+        _searchPlacement.value = normalized
+        if (normalized == "DOCK" && _dockStyle.value == "CAPSULE" && _dockRightAction.value != "SEARCH") {
+            sessionManager.dockRightAction = "SEARCH"
+            _dockRightAction.value = "SEARCH"
+        } else if (normalized != "DOCK" && _dockStyle.value == "CAPSULE" && _dockRightAction.value == "SEARCH") {
+            sessionManager.dockRightAction = "SETTINGS"
+            _dockRightAction.value = "SETTINGS"
+        }
     }
 
     fun setAccentPreset(id: String, customArgb: Int? = null) {

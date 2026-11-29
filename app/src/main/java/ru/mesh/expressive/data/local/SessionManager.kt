@@ -398,6 +398,10 @@ class SessionManager(context: Context) {
         get() = prefs.getString("dock_right_action", "SETTINGS") ?: "SETTINGS"
         set(value) = prefs.edit().putString("dock_right_action", value).apply()
 
+    var searchPlacement: String
+        get() = prefs.getString("search_placement", "DOCK") ?: "DOCK"
+        set(value) = prefs.edit().putString("search_placement", value).apply()
+
     var accentPresetId: String
         get() {
             val saved = prefs.getString("accent_preset_id", null)

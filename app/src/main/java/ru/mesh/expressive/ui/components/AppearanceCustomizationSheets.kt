@@ -690,7 +690,9 @@ fun DockStylePickerCard(
     rightAction: String,
     onSelectDockStyle: (String) -> Unit,
     onSelectRightAction: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    searchPlacement: String = "DOCK",
+    onSelectSearchPlacement: (String) -> Unit = {}
 ) {
     val haptic = LocalHapticFeedback.current
 
@@ -759,6 +761,31 @@ fun DockStylePickerCard(
                     scrollable = true
                 )
             }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "Расположение поиска",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            val searchOptions = remember {
+                listOf(
+                    "DOCK" to "В доке",
+                    "HEADER_LEFT" to "Слева",
+                    "HEADER_RIGHT" to "Справа",
+                    "HIDDEN" to "Скрыть"
+                )
+            }
+            val selectedSearch = searchOptions.find { it.first == searchPlacement } ?: searchOptions.first()
+            M3ConnectedButtonGroup(
+                items = searchOptions,
+                selectedItem = selectedSearch,
+                onItemSelected = { onSelectSearchPlacement(it.first) },
+                label = { it.second },
+                showCheckmark = true,
+                scrollable = true
+            )
         }
     }
 }
