@@ -252,11 +252,11 @@ fun MeshMainApp(
                     isCalculatorActive -> viewModel.closeMarkCalculator()
                     isGiftSendActive -> viewModel.closeGiftSend()
                     else -> {
-                        viewModel.navigateBack()
                         val destIdx = destTab?.let { dockTabs.indexOf(it) } ?: -1
                         if (destIdx >= 0 && pagerState.currentPage != destIdx) {
                             pagerState.scrollToPage(destIdx)
                         }
+                        viewModel.navigateBack()
                     }
                 }
                 repeat(2) { androidx.compose.runtime.withFrameNanos { } }
@@ -300,8 +300,8 @@ fun MeshMainApp(
 
     // Real-time zero-lag sync when user swipes between tabs
     LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.currentPage }.collect { page ->
-            if (!isDockClickAnimating && page in dockTabs.indices) {
+        snapshotFlow { pagerState.settledPage }.collect { page ->
+            if (!isDockClickAnimating && !isBackCompleting && page in dockTabs.indices) {
                 val targetTab = dockTabs[page]
                 if (viewModel.currentTab.value in dockTabs && viewModel.currentTab.value != targetTab) {
                     viewModel.selectTab(targetTab)
@@ -914,8 +914,12 @@ fun MeshMainApp(
                     AnimatedContent(
                         targetState = currentTab,
                         transitionSpec = {
-                            fadeIn(animationSpec = androidx.compose.animation.core.spring(stiffness = 500f)) togetherWith
-                            fadeOut(animationSpec = androidx.compose.animation.core.spring(stiffness = 500f))
+                            if (isBackCompleting) {
+                                EnterTransition.None togetherWith ExitTransition.None
+                            } else {
+                                fadeIn(animationSpec = androidx.compose.animation.core.spring(stiffness = 500f)) togetherWith
+                                fadeOut(animationSpec = androidx.compose.animation.core.spring(stiffness = 500f))
+                            }
                         },
                         label = "SecondaryScreen"
                     ) { tab ->

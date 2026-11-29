@@ -652,7 +652,8 @@ class MeshMainViewModel(
 
     private fun updateCanNavigateBack() {
         val cur = _currentTab.value
-        val prev = tabHistory.lastOrNull() ?: if (cur != MainTab.DASHBOARD && cur != MainTab.AUTH) MainTab.DASHBOARD else null
+        val homeTab = resolveStartTab()
+        val prev = tabHistory.lastOrNull() ?: if (cur != homeTab && cur != MainTab.AUTH) homeTab else null
         _previousTab.value = prev
         _canNavigateBack.value = prev != null
     }
@@ -660,9 +661,15 @@ class MeshMainViewModel(
     fun selectTab(tab: MainTab) {
         val cur = _currentTab.value
         if (tab != cur) {
-            if (cur != MainTab.AUTH && tabHistory.lastOrNull() != cur) {
-                tabHistory.addLast(cur)
-                if (tabHistory.size > 20) tabHistory.removeFirst()
+            val homeTab = resolveStartTab()
+            if (tab == homeTab) {
+                tabHistory.clear()
+            } else if (cur != MainTab.AUTH) {
+                tabHistory.remove(tab)
+                if (tabHistory.lastOrNull() != cur) {
+                    tabHistory.addLast(cur)
+                    if (tabHistory.size > 20) tabHistory.removeFirst()
+                }
             }
             _currentTab.value = tab
             updateCanNavigateBack()
@@ -676,9 +683,9 @@ class MeshMainViewModel(
             return true
         }
         val cur = _currentTab.value
-        if (cur != MainTab.DASHBOARD && cur != MainTab.AUTH) {
-            _currentTab.value = resolveStartTab()
-        updateCanNavigateBack()
+        val homeTab = resolveStartTab()
+        if (cur != homeTab && cur != MainTab.AUTH) {
+            _currentTab.value = homeTab
             updateCanNavigateBack()
             return true
         }
