@@ -1333,7 +1333,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                             val bTime = lObj.get("begin_time")?.takeIf { !it.isJsonNull }?.asString ?: ""
                             val eTime = lObj.get("end_time")?.takeIf { !it.isJsonNull }?.asString ?: ""
                             val topic = lObj.get("lesson_name")?.takeIf { !it.isJsonNull }?.asString
-                            val lId = lObj.get("lesson_id")?.takeIf { !it.isJsonNull }?.asLong
+                            val lId = lObj.get("schedule_item_id")?.takeIf { !it.isJsonNull }?.asLong
+                                ?: lObj.get("lesson_id")?.takeIf { !it.isJsonNull }?.asLong
                             val sId = lObj.get("subject_id")?.takeIf { !it.isJsonNull }?.asLong ?: 0L
                             dayLessons.add(
                                 LessonScheduleItem(
@@ -3700,6 +3701,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                         val matResp = MeshNetworkClient.materialsApi.getAdditionalMaterials(
                             token = bearerToken,
                             profileId = dynamicProfileId,
+                            subsystem = RegionRegistry.currentRegion.mesSubsystem,
+                            globalRoleId = RegionRegistry.collegeRoleId,
                             body = matReq
                         )
                         if (matResp.isSuccessful) {
@@ -3972,6 +3975,8 @@ class MeshRepository(val sessionManager: SessionManager) {
             val matResp = MeshNetworkClient.materialsApi.getAdditionalMaterials(
                 token = bearerToken,
                 profileId = profileId,
+                subsystem = region.mesSubsystem,
+                globalRoleId = RegionRegistry.collegeRoleId,
                 body = AdditionalMaterialsRequest(materials = reqItems)
             )
             if (matResp.isSuccessful) {

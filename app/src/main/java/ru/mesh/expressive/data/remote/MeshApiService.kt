@@ -1160,6 +1160,10 @@ object MeshNetworkClient {
             reqBuilder.addHeader("X-Mes-RoleId", if (collegeRoleId == "2") "2" else "1")
             reqChanged = true
         }
+        if (region.isCollege && path.startsWith("/api/family/materials/") && request.header("x-mes-globalroleid") != collegeRoleId) {
+            reqBuilder.header("x-mes-globalroleid", collegeRoleId)
+            reqChanged = true
+        }
 
         if (path.startsWith("/api/family/mobile/") || path.startsWith("/api/profeducation/family/mobile/")) {
             if (request.header("Content-Type") == null && request.body !is okhttp3.MultipartBody) {
