@@ -399,7 +399,7 @@ class SessionManager(context: Context) {
         set(value) = prefs.edit().putString("dock_right_action", value).apply()
 
     var searchPlacement: String
-        get() = prefs.getString("search_placement", "DOCK") ?: "DOCK"
+        get() = prefs.getString("search_placement", "HEADER_LEFT") ?: "HEADER_LEFT"
         set(value) = prefs.edit().putString("search_placement", value).apply()
 
     var accentPresetId: String
@@ -449,9 +449,13 @@ class SessionManager(context: Context) {
     var drawerVisibleTabs: String
         get() = prefs.getString(
             "drawer_visible_tabs",
-            "MEALS,ATTENDANCE,CLASSMATES,PORTFOLIO,GIFTS,RATING,SETTINGS"
-        ) ?: "MEALS,ATTENDANCE,CLASSMATES,PORTFOLIO,GIFTS,RATING,SETTINGS"
+            "MEALS,ATTENDANCE,CLASSMATES,SOFT_SKILLS,PORTFOLIO,GIFTS,RATING,SETTINGS"
+        ) ?: "MEALS,ATTENDANCE,CLASSMATES,SOFT_SKILLS,PORTFOLIO,GIFTS,RATING,SETTINGS"
         set(value) = prefs.edit().putString("drawer_visible_tabs", value).apply()
+
+    var migratedSoftSkillsDrawerV1: Boolean
+        get() = prefs.getBoolean("migrated_soft_skills_drawer_v1", false)
+        set(value) = prefs.edit().putBoolean("migrated_soft_skills_drawer_v1", value).apply()
 
     var studyPeriodMode: String
         get() = prefs.getString("study_period_mode", "AUTO") ?: "AUTO"
