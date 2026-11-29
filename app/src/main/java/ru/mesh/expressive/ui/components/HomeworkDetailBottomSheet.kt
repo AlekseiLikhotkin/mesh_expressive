@@ -173,7 +173,7 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                                 )
                             }
                             Spacer(modifier = Modifier.height(8.dp))
-                            Text(
+                            LinkifiedText(
                                 text = hw.description.ifBlank { "Описание задания отсутствует" },
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.Normal,

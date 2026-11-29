@@ -909,7 +909,7 @@ private fun PortfolioEntityDetailsFullScreen(
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                             Spacer(modifier = Modifier.height(2.dp))
-                                            Text(
+                                            ru.mesh.expressive.ui.components.LinkifiedText(
                                                 text = v,
                                                 style = MaterialTheme.typography.bodyLarge,
                                                 fontWeight = FontWeight.Medium,

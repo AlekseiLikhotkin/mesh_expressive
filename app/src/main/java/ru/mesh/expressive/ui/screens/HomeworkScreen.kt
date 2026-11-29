@@ -298,7 +298,7 @@ fun HomeworkScreen(viewModel: MeshMainViewModel) {
 
                                 Spacer(modifier = Modifier.height(4.dp))
 
-                                Text(
+                                ru.mesh.expressive.ui.components.LinkifiedText(
                                     text = hw.description,
                                     style = MaterialTheme.typography.bodyMedium,
                                     maxLines = 3,

@@ -350,7 +350,7 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                                     )
                                 }
                                 Spacer(modifier = Modifier.height(6.dp))
-                                Text(
+                                LinkifiedText(
                                     text = lesson.topic!!,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurface
@@ -429,7 +429,7 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                             }
                             Spacer(modifier = Modifier.height(6.dp))
                             if (!lesson.homework.isNullOrBlank()) {
-                                Text(
+                                LinkifiedText(
                                     text = lesson.homework,
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold,
@@ -991,7 +991,7 @@ fun MarkDetailBottomSheet(viewModel: MeshMainViewModel) {
                                 tint = MaterialTheme.colorScheme.primary
                             )
                             Spacer(modifier = Modifier.width(10.dp))
-                            Text(
+                            LinkifiedText(
                                 text = commentText,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurface

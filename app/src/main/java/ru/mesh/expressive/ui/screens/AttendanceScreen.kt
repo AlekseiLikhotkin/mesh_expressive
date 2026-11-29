@@ -402,7 +402,7 @@ fun AttendanceScreen(viewModel: MeshMainViewModel) {
 
                             if (planned.description.isNotBlank()) {
                                 Spacer(modifier = Modifier.height(10.dp))
-                                Text(
+                                ru.mesh.expressive.ui.components.LinkifiedText(
                                     text = planned.description,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurface

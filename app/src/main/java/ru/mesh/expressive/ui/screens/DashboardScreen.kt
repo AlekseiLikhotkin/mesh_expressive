@@ -806,7 +806,7 @@ fun LessonCard(
 
                 if (!lesson.homework.isNullOrBlank()) {
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text(
+                    ru.mesh.expressive.ui.components.LinkifiedText(
                         text = "ДЗ: ${lesson.homework}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -973,7 +973,7 @@ fun LessonCard(
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
                             )
-                            Text(
+                            ru.mesh.expressive.ui.components.LinkifiedText(
                                 text = lesson.homework,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -1060,7 +1060,7 @@ fun HomeworkCard(
                         }
                     }
                 }
-                Text(
+                ru.mesh.expressive.ui.components.LinkifiedText(
                     text = homework.description,
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (homework.isDone) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f) else MaterialTheme.colorScheme.onSurface,

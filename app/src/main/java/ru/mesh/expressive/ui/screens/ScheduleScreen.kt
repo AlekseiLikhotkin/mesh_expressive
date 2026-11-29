@@ -617,7 +617,7 @@ fun DetailedLessonCard(
 
                 if (!lesson.homework.isNullOrBlank()) {
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text(
+                    ru.mesh.expressive.ui.components.LinkifiedText(
                         text = "ДЗ: ${lesson.homework}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -768,7 +768,7 @@ fun DetailedLessonCard(
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
                             )
-                            Text(
+                            ru.mesh.expressive.ui.components.LinkifiedText(
                                 text = lesson.homework,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurface
