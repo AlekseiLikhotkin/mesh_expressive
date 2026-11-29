@@ -103,7 +103,7 @@ fun LinkifiedText(
                 val urlAtDown = findUrlAtPosition(layout, annotatedText, down.position)
                     ?: return@awaitEachGesture
                 val up = waitForUpOrCancellation()
-                if (up != null) {
+                if (up != null && up.uptimeMillis - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis) {
                     up.consume()
                     val urlAtUp = findUrlAtPosition(layout, annotatedText, up.position) ?: urlAtDown
                     LinkUtils.openUrlInDefaultBrowser(context, urlAtUp)

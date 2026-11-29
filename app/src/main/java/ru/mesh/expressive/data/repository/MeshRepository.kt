@@ -717,6 +717,41 @@ class MeshRepository(val sessionManager: SessionManager) {
         return parts.distinct().takeIf { it.isNotEmpty() }?.joinToString("; ")
     }
 
+    private fun deduplicateHomeworkText(raw: String?): String? {
+        if (raw.isNullOrBlank()) return null
+        val cleaned = raw.lines()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .joinToString("\n")
+        return cleaned.ifBlank { null }
+    }
+
+    private fun mapEventMarks(ev: EventCalendarItemDTO, dateKey: String): List<MarkItem> {
+        return ev.marks.orEmpty().map { m ->
+            val rawStr = m.value?.trim().orEmpty()
+            val isPt = m.isPoint == true || rawStr.endsWith(".") || rawStr == "."
+            val cleanVal = rawStr.removeSuffix(".").removeSuffix("*").trim().toIntOrNull() ?: 0
+            val isCorrected = rawStr.contains("*") || rawStr.endsWith("*")
+            MarkItem(
+                id = m.id?.toString() ?: "",
+                subject = ev.subjectName ?: "Урок",
+                subjectId = ev.subjectId ?: 0L,
+                value = cleanVal,
+                rawValue = rawStr,
+                isPoint = isPt,
+                pointDate = m.pointDate,
+                weight = m.weight ?: 1.0,
+                date = dateKey,
+                topic = m.comment ?: "",
+                isExam = m.isExam == true,
+                comment = m.comment,
+                isPointCorrected = isCorrected,
+                hasCorrection = isCorrected
+            )
+        }
+    }
+
     private val _mealsBalance = MutableStateFlow(MealsBalance())
     val mealsBalance: StateFlow<MealsBalance> = _mealsBalance.asStateFlow()
 
@@ -1542,7 +1577,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                                 evResp.body()!!.response.orEmpty().forEach { ev ->
                                     val evStart = ev.startAt ?: ""
                                     val evDate = if (evStart.length >= 10) evStart.substring(0, 10) else todayStr
-                                    val evHwDesc = ev.homework?.descriptions?.filter { it.isNotBlank() }?.joinToString("; ")
+                                    val evHwDesc = ev.homework?.descriptions?.map { it.trim() }?.filter { it.isNotEmpty() }?.distinct()?.joinToString("; ")?.ifBlank { null }
                                     val eventMatCount = (ev.homework?.materials?.let { (it.countHomework ?: 0) + (it.countLearn ?: 0) + (it.countExecute ?: 0) } ?: 0) +
                                         (ev.materials?.let { (it.countHomework ?: 0) + (it.countLearn ?: 0) + (it.countExecute ?: 0) } ?: 0)
                                     if (!evHwDesc.isNullOrBlank()) {
@@ -1639,7 +1674,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                             "${teacherObj.lastName ?: ""} $f$m".trim()
                         } else "Учитель"
 
-                        val hwDesc = ev.homework?.descriptions?.filter { it.isNotBlank() }?.joinToString("; ")
+                        val hwDesc = ev.homework?.descriptions?.map { it.trim() }?.filter { it.isNotEmpty() }?.distinct()?.joinToString("; ")?.ifBlank { null }
+                        val mappedMarks = mapEventMarks(ev, dateKey)
                         val firstMark = ev.marks?.firstOrNull()
                         val rawMarkStr = firstMark?.value?.trim()
                         val isPt = firstMark?.isPoint == true || rawMarkStr?.endsWith(".") == true || rawMarkStr == "."
@@ -1664,6 +1700,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                             teacherName = if (teacherFormatted.isNotBlank()) teacherFormatted else "Учитель",
                             isOngoing = false,
                             isCanceled = ev.cancelled == true,
+                            isReplaced = ev.replaced == true,
                             attendanceStatus = if (ev.isMissedLesson == true) AttendanceType.ABSENT_UNEXCUSED else AttendanceType.PRESENT,
                             mark = markVal,
                             rawMark = rawMarkStr,
@@ -1672,6 +1709,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                             markId = firstMark?.id,
                             markWeight = markW,
                             markComment = firstMark?.comment,
+                            marks = mappedMarks,
                             homework = hwDesc,
                             topic = ev.lessonTheme ?: ev.title,
                             isControlWork = ev.courseLessonType == "THEMATIC_TEST" ||
@@ -1806,7 +1844,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                             lessonId = item.lessonId,
                             subject = item.subjectName ?: "Предмет",
                             subjectId = item.subjectId ?: 0L,
-                            description = item.description ?: "Задание",
+                            description = deduplicateHomeworkText(item.description) ?: "Задание",
                             date = dateAssigned,
                             dueDate = formattedDueDate,
                             isDone = item.isDone == true,
@@ -2653,19 +2691,50 @@ class MeshRepository(val sessionManager: SessionManager) {
 
                     // Также обновляем рейтинг и средний балл в списке одноклассников
                     if (reconciledAcademicItems.isNotEmpty()) {
-                        val rankByPid = reconciledAcademicItems.associateBy { it.profileId }
-                        val rankByGamif = reconciledAcademicItems.associateBy { it.gamificationId }
-                        val updated = _classmates.value.map { mate ->
-                            val foundRank = rankByPid[mate.profileId] ?: rankByGamif[mate.gamificationId]
-                            if (foundRank != null) {
-                                mate.copy(
-                                    rank = foundRank.rankPlace,
-                                    averageMark = foundRank.averageMark
+                        if (_classmates.value.isEmpty()) {
+                            val fallbackFromRanks = reconciledAcademicItems.map { item ->
+                                val isMe = item.isCurrentUser || item.personId.equals(effectiveGuid, ignoreCase = true)
+                                val firstName: String
+                                val lastName: String
+                                if (isMe) {
+                                    firstName = _studentProfile.value.firstName
+                                    lastName = _studentProfile.value.lastName
+                                } else {
+                                    val cleanName = item.displayName.removeSuffix(" (Вы)").trim()
+                                    val parts = cleanName.split(" ", limit = 2)
+                                    firstName = parts.getOrNull(0).orEmpty()
+                                    lastName = parts.getOrNull(1).orEmpty()
+                                }
+                                ClassmateItem(
+                                    profileId = item.profileId,
+                                    gamificationId = item.gamificationId,
+                                    contingentGuid = item.personId,
+                                    firstName = firstName,
+                                    lastName = lastName,
+                                    rank = item.rankPlace,
+                                    spentStars = 0,
+                                    averageMark = item.averageMark,
+                                    isBirthdayToday = false,
+                                    isCurrentUser = isMe
                                 )
-                            } else mate
+                            }
+                            _classmates.value = fallbackFromRanks
+                            sessionManager.cachedClassmates = fallbackFromRanks
+                        } else {
+                            val rankByPid = reconciledAcademicItems.associateBy { it.profileId }
+                            val rankByGamif = reconciledAcademicItems.associateBy { it.gamificationId }
+                            val updated = _classmates.value.map { mate ->
+                                val foundRank = rankByPid[mate.profileId] ?: rankByGamif[mate.gamificationId]
+                                if (foundRank != null) {
+                                    mate.copy(
+                                        rank = foundRank.rankPlace,
+                                        averageMark = foundRank.averageMark
+                                    )
+                                } else mate
+                            }
+                            _classmates.value = updated
+                            sessionManager.cachedClassmates = updated
                         }
-                        _classmates.value = updated
-                        sessionManager.cachedClassmates = updated
                     }
                 }
             }
@@ -2892,7 +2961,31 @@ class MeshRepository(val sessionManager: SessionManager) {
                 else -> "Кабинет"
             }
 
-            val hwText = dto.lessonHomeworks?.firstOrNull()?.homework
+            val hwText = deduplicateHomeworkText(dto.lessonHomeworks?.firstOrNull()?.homework)
+            val mappedMarks = dto.marks.orEmpty().map { m ->
+                val rawStr = m.value?.trim().orEmpty()
+                val isPt = m.isPoint == true || rawStr.endsWith(".") || rawStr == "."
+                val cleanVal = rawStr.removeSuffix(".").removeSuffix("*").trim().toIntOrNull() ?: 0
+                val isCorrected = rawStr.contains("*") || rawStr.endsWith("*")
+                MarkItem(
+                    id = m.id?.toString() ?: "",
+                    subject = dto.subjectName ?: "Урок",
+                    subjectId = dto.subjectId ?: 0L,
+                    value = cleanVal,
+                    rawValue = rawStr,
+                    isPoint = isPt,
+                    pointDate = m.pointDate,
+                    weight = m.weight ?: 1.0,
+                    date = dto.date ?: "",
+                    topic = m.controlFormName ?: m.comment ?: "",
+                    isExam = m.isExam == true,
+                    controlFormName = m.controlFormName,
+                    comment = m.comment,
+                    createdAt = m.createdAt,
+                    isPointCorrected = isCorrected,
+                    hasCorrection = isCorrected
+                )
+            }
             val firstMark = dto.marks?.firstOrNull()
             val markVal = firstMark?.value?.toIntOrNull()
             val markW = firstMark?.weight ?: 1.0
@@ -2910,6 +3003,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                 attendanceStatus = if (dto.isMissedLesson == true) AttendanceType.ABSENT_UNEXCUSED else AttendanceType.PRESENT,
                 mark = markVal,
                 markWeight = markW,
+                marks = mappedMarks,
                 homework = hwText
             )
         }
@@ -3994,7 +4088,30 @@ class MeshRepository(val sessionManager: SessionManager) {
                 val t = b.teacher
                 val teacherName = "${t?.lastName.orEmpty()} ${t?.firstName.orEmpty()} ${t?.middleName.orEmpty()}".trim()
                 val roomStr = listOfNotNull(b.roomNumber?.takeIf { it.isNotBlank() }?.let { "Каб. $it" }, b.roomName).joinToString(" • ")
-                val hw = b.lessonHomeworks?.firstOrNull()?.homework
+                val hw = deduplicateHomeworkText(b.lessonHomeworks?.firstOrNull()?.homework)
+                val mappedMarks = b.marks.orEmpty().map { m ->
+                    val rawStr = m.value?.trim().orEmpty()
+                    val isPt = m.isPoint == true || rawStr.endsWith(".") || rawStr == "."
+                    val cleanVal = rawStr.removeSuffix(".").removeSuffix("*").trim().toIntOrNull() ?: 0
+                    val isCorrected = rawStr.contains("*") || rawStr.endsWith("*")
+                    MarkItem(
+                        id = m.id?.toString() ?: "",
+                        subject = b.subjectName.orEmpty(),
+                        subjectId = b.subjectId ?: 0L,
+                        value = cleanVal,
+                        rawValue = rawStr,
+                        isPoint = isPt,
+                        pointDate = m.pointDate,
+                        weight = m.weight ?: 1.0,
+                        date = "",
+                        topic = m.controlFormName ?: m.comment ?: "",
+                        controlFormName = m.controlFormName,
+                        comment = m.comment,
+                        createdAt = m.createdAt,
+                        isPointCorrected = isCorrected,
+                        hasCorrection = isCorrected
+                    )
+                }
                 val firstMark = b.marks?.firstOrNull()
                 val rawMarkStr = firstMark?.value?.trim()
                 val isPt = firstMark?.isPoint == true || rawMarkStr?.endsWith(".") == true || rawMarkStr == "."
@@ -4239,6 +4356,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                     markComment = firstMark?.comment,
                     markControlForm = firstMark?.controlFormName,
                     markCreatedAt = firstMark?.createdAt,
+                    marks = mappedMarks,
                     homework = hw,
                     topic = b.details?.lessonTopic,
                     isControlWork = b.courseLessonType == "THEMATIC_TEST" ||
@@ -5315,7 +5433,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                         "${teacherObj.lastName ?: ""} $f$m".trim()
                     } else "Учитель"
 
-                    val hwDesc = ev.homework?.descriptions?.filter { it.isNotBlank() }?.joinToString("; ")
+                    val hwDesc = ev.homework?.descriptions?.map { it.trim() }?.filter { it.isNotEmpty() }?.distinct()?.joinToString("; ")?.ifBlank { null }
+                    val mappedMarks = mapEventMarks(ev, dateKey)
                     val firstMark = ev.marks?.firstOrNull()
                     val rawMarkStr = firstMark?.value?.trim()
                     val isPt = firstMark?.isPoint == true || rawMarkStr?.endsWith(".") == true || rawMarkStr == "."
@@ -5340,6 +5459,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                         teacherName = if (teacherFormatted.isNotBlank()) teacherFormatted else "Учитель",
                         isOngoing = false,
                         isCanceled = ev.cancelled == true,
+                        isReplaced = ev.replaced == true,
                         attendanceStatus = if (ev.isMissedLesson == true) AttendanceType.ABSENT_UNEXCUSED else AttendanceType.PRESENT,
                         mark = markVal,
                         rawMark = rawMarkStr,
@@ -5348,6 +5468,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                         markId = firstMark?.id,
                         markWeight = markW,
                         markComment = firstMark?.comment,
+                        marks = mappedMarks,
                         homework = hwDesc,
                         topic = ev.lessonTheme ?: ev.title,
                         isControlWork = ev.courseLessonType == "THEMATIC_TEST" ||

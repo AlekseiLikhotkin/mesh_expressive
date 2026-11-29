@@ -39,6 +39,7 @@ import ru.mesh.expressive.data.model.AttendanceType
 import ru.mesh.expressive.data.model.LessonScheduleItem
 import ru.mesh.expressive.ui.components.ExpressivePullToRefreshBox
 import ru.mesh.expressive.ui.components.expressiveBounceClick
+import ru.mesh.expressive.ui.components.formatWeightSuperscript
 import ru.mesh.expressive.ui.components.searchHighlight
 import ru.mesh.expressive.ui.theme.*
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
@@ -513,6 +514,9 @@ fun DetailedLessonCard(
 ) {
     val isControlWork = lesson.isControlWork ||
         lesson.lessonFormName?.contains("Контрольн", ignoreCase = true) == true
+    val isReplacedTeacher = lesson.isReplaced && !lesson.isCanceled
+    val isDark = isSystemInDarkTheme()
+    val replaceOrange = if (isDark) Color(0xFFFFB74D) else Color(0xFFE65100)
     if (isCompact) {
         val compactShape = RoundedCornerShape(14.dp)
         val compactColor = if (lesson.isOngoing)
@@ -601,27 +605,85 @@ fun DetailedLessonCard(
 
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         LessonAttendanceBadge(status = lesson.attendanceStatus, compact = true)
-                        val hasMark = lesson.mark != null || lesson.isPoint || !lesson.rawMark.isNullOrBlank()
-                        if (hasMark) {
-                            val isPt = lesson.isPoint || lesson.rawMark?.endsWith(".") == true || lesson.rawMark == "."
-                            val markText = when {
-                                !lesson.rawMark.isNullOrBlank() -> lesson.rawMark!!
-                                isPt -> if (lesson.mark != null) "${lesson.mark}." else "•"
-                                lesson.mark != null -> "${lesson.mark}"
-                                else -> "•"
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (isPt) ScoreOrangeContainer else MaterialTheme.colorScheme.secondaryContainer
+                        if (lesson.marks.isNotEmpty()) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Text(
-                                    text = markText,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                    fontWeight = FontWeight.Bold,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (isPt) ScoreOrange else MaterialTheme.colorScheme.onSecondaryContainer
-                                )
+                                lesson.marks.forEach { m ->
+                                    val isPt = m.isPoint || m.rawValue.endsWith(".") || m.rawValue == "."
+                                    val baseText = when {
+                                        m.rawValue.isNotBlank() -> m.rawValue
+                                        isPt -> if (m.value > 0) "${m.value}." else "•"
+                                        else -> "${m.value}"
+                                    }
+                                    val weightSup = if (m.weight > 1.0) formatWeightSuperscript(m.weight) else ""
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = if (isPt) ScoreOrangeContainer else MaterialTheme.colorScheme.secondaryContainer
+                                    ) {
+                                        Text(
+                                            text = "$baseText$weightSup",
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                            fontWeight = FontWeight.Bold,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (isPt) ScoreOrange else MaterialTheme.colorScheme.onSecondaryContainer
+                                        )
+                                    }
+                                }
                             }
+                        } else {
+                            val hasMark = lesson.mark != null || lesson.isPoint || !lesson.rawMark.isNullOrBlank()
+                            if (hasMark) {
+                                val isPt = lesson.isPoint || lesson.rawMark?.endsWith(".") == true || lesson.rawMark == "."
+                                val baseText = when {
+                                    !lesson.rawMark.isNullOrBlank() -> lesson.rawMark!!
+                                    isPt -> if (lesson.mark != null) "${lesson.mark}." else "•"
+                                    lesson.mark != null -> "${lesson.mark}"
+                                    else -> "•"
+                                }
+                                val weightSup = if (lesson.markWeight > 1.0) formatWeightSuperscript(lesson.markWeight) else ""
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (isPt) ScoreOrangeContainer else MaterialTheme.colorScheme.secondaryContainer
+                                ) {
+                                    Text(
+                                        text = "$baseText$weightSup",
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                        fontWeight = FontWeight.Bold,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (isPt) ScoreOrange else MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (isReplacedTeacher) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = replaceOrange.copy(alpha = 0.14f)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SwapHoriz,
+                                contentDescription = null,
+                                tint = replaceOrange,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = "Замена учителя",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = replaceOrange
+                            )
                         }
                     }
                 }
@@ -695,27 +757,81 @@ fun DetailedLessonCard(
 
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         LessonAttendanceBadge(status = lesson.attendanceStatus, compact = false)
-                        val hasDetailedMark = lesson.mark != null || lesson.isPoint || !lesson.rawMark.isNullOrBlank()
-                        if (hasDetailedMark) {
-                            val isPt = lesson.isPoint || lesson.rawMark?.endsWith(".") == true || lesson.rawMark == "."
-                            val markText = when {
-                                !lesson.rawMark.isNullOrBlank() -> lesson.rawMark!!
-                                isPt -> if (lesson.mark != null) "${lesson.mark}." else "•"
-                                lesson.mark != null -> "${lesson.mark}"
-                                else -> "•"
+                        if (lesson.marks.isNotEmpty()) {
+                            if (lesson.marks.size > 1) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    lesson.marks.forEach { m ->
+                                        val isPt = m.isPoint || m.rawValue.endsWith(".") || m.rawValue == "."
+                                        val baseText = when {
+                                            m.rawValue.isNotBlank() -> m.rawValue
+                                            isPt -> if (m.value > 0) "${m.value}." else "•"
+                                            else -> "${m.value}"
+                                        }
+                                        val weightSup = if (m.weight > 1.0) formatWeightSuperscript(m.weight) else ""
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = if (isPt) ScoreOrangeContainer else MaterialTheme.colorScheme.secondaryContainer
+                                        ) {
+                                            Text(
+                                                text = "$baseText$weightSup",
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (isPt) ScoreOrange else MaterialTheme.colorScheme.onSecondaryContainer
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                val m = lesson.marks.first()
+                                val isPt = m.isPoint || m.rawValue.endsWith(".") || m.rawValue == "."
+                                val baseText = when {
+                                    m.rawValue.isNotBlank() -> m.rawValue
+                                    isPt -> if (m.value > 0) "${m.value}." else "•"
+                                    else -> "${m.value}"
+                                }
+                                val weightSup = if (m.weight > 1.0) formatWeightSuperscript(m.weight) else ""
+                                val prefix = if (isPt) "Точка: " else "Оценка: "
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (isPt) ScoreOrangeContainer else MaterialTheme.colorScheme.secondaryContainer
+                                ) {
+                                    Text(
+                                        text = "$prefix$baseText$weightSup",
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isPt) ScoreOrange else MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                }
                             }
-                            val prefix = if (isPt) "Точка: " else "Оценка: "
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (isPt) ScoreOrangeContainer else MaterialTheme.colorScheme.secondaryContainer
-                            ) {
-                                Text(
-                                    text = "$prefix$markText${if (lesson.markWeight > 1.0) " (вес ${lesson.markWeight.toInt()})" else ""}",
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isPt) ScoreOrange else MaterialTheme.colorScheme.onSecondaryContainer
-                                )
+                        } else {
+                            val hasDetailedMark = lesson.mark != null || lesson.isPoint || !lesson.rawMark.isNullOrBlank()
+                            if (hasDetailedMark) {
+                                val isPt = lesson.isPoint || lesson.rawMark?.endsWith(".") == true || lesson.rawMark == "."
+                                val baseText = when {
+                                    !lesson.rawMark.isNullOrBlank() -> lesson.rawMark!!
+                                    isPt -> if (lesson.mark != null) "${lesson.mark}." else "•"
+                                    lesson.mark != null -> "${lesson.mark}"
+                                    else -> "•"
+                                }
+                                val weightSup = if (lesson.markWeight > 1.0) formatWeightSuperscript(lesson.markWeight) else ""
+                                val prefix = if (isPt) "Точка: " else "Оценка: "
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (isPt) ScoreOrangeContainer else MaterialTheme.colorScheme.secondaryContainer
+                                ) {
+                                    Text(
+                                        text = "$prefix$baseText$weightSup",
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isPt) ScoreOrange else MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                }
                             }
                         }
                     }
@@ -763,6 +879,33 @@ fun DetailedLessonCard(
                                 style = MaterialTheme.typography.labelSmall,
                                 fontSize = 9.sp,
                                 color = MaterialTheme.colorScheme.onPrimary
+                            )
+                        }
+                    }
+                }
+
+                if (isReplacedTeacher) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Surface(
+                        shape = PillShape,
+                        color = replaceOrange.copy(alpha = 0.14f)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SwapHoriz,
+                                contentDescription = null,
+                                tint = replaceOrange,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "Замена учителя",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = replaceOrange
                             )
                         }
                     }

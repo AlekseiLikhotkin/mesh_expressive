@@ -346,6 +346,7 @@ object GosuslugiMapper {
 
                 val lessonHws = hwByLesson[lessonId].orEmpty()
                 val hwText = lessonHws.mapNotNull { it.description?.trim()?.takeIf { d -> d.isNotEmpty() } }
+                    .distinct()
                     .joinToString("\n")
                     .ifBlank { null }
 

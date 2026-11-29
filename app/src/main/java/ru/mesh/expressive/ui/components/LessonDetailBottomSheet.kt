@@ -142,49 +142,109 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                                 modifier = Modifier.weight(1f)
                             )
 
-                            val hasMarkOrPoint = lesson.mark != null || lesson.isPoint || !lesson.rawMark.isNullOrBlank()
+                            val hasMarkOrPoint = lesson.marks.isNotEmpty() || lesson.mark != null || lesson.isPoint || !lesson.rawMark.isNullOrBlank()
                             if (hasMarkOrPoint) {
-                                val isPoint = lesson.isPoint || lesson.rawMark?.endsWith(".") == true || lesson.rawMark == "."
-                                val markText = formatMarkBadgeText(
-                                    rawValue = lesson.rawMark,
-                                    numericValue = lesson.mark,
-                                    isPoint = isPoint,
-                                    isExpired = lesson.isPointExpired,
-                                    effectiveValue = lesson.mark ?: 0
-                                )
-                                val (markBg, markFg, _) = getMarkPlaqueColors(
-                                    rawValue = lesson.rawMark,
-                                    numericValue = lesson.mark,
-                                    isPoint = isPoint,
-                                    isExpired = lesson.isPointExpired,
-                                    isDark = isSystemInDarkTheme()
-                                )
-                                val badgeFontSize = when {
-                                    markText.length >= 4 -> 13.sp
-                                    markText.length == 3 -> 15.sp
-                                    markText.length == 2 -> 18.sp
-                                    else -> 22.sp
-                                }
+                                val isDark = isSystemInDarkTheme()
+                                if (lesson.marks.size > 1) {
+                                    val badgeSize = if (lesson.marks.size > 2) 44.dp else 52.dp
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        lesson.marks.forEach { markItem ->
+                                            val isPoint = markItem.isPoint || markItem.rawValue.endsWith(".") || markItem.rawValue == "."
+                                            val baseMarkText = formatMarkBadgeText(
+                                                rawValue = markItem.rawValue,
+                                                numericValue = markItem.value,
+                                                isPoint = isPoint,
+                                                isExpired = markItem.isPointExpired,
+                                                effectiveValue = markItem.effectiveValue
+                                            )
+                                            val weightSuper = if (markItem.weight > 1.0) formatWeightSuperscript(markItem.weight) else ""
+                                            val markText = "$baseMarkText$weightSuper"
+                                            val (markBg, markFg, _) = getMarkPlaqueColors(
+                                                rawValue = markItem.rawValue,
+                                                numericValue = markItem.value,
+                                                isPoint = isPoint,
+                                                isExpired = markItem.isPointExpired,
+                                                isDark = isDark
+                                            )
+                                            val badgeFontSize = when {
+                                                markText.length >= 4 -> 13.sp
+                                                markText.length == 3 -> 15.sp
+                                                markText.length == 2 -> 18.sp
+                                                else -> 22.sp
+                                            }
 
-                                Surface(
-                                    shape = M3Cookie7Shape(points = 8),
-                                    color = markBg,
-                                    modifier = Modifier
-                                        .size(52.dp)
-                                        .clip(M3Cookie7Shape(points = 8))
-                                        .clickable {
-                                            viewModel.openMarkDetails(lesson)
+                                            Surface(
+                                                shape = M3Cookie7Shape(points = 8),
+                                                color = markBg,
+                                                modifier = Modifier
+                                                    .size(badgeSize)
+                                                    .clip(M3Cookie7Shape(points = 8))
+                                                    .clickable {
+                                                        viewModel.openMarkDetails(markItem)
+                                                    }
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Text(
+                                                        text = markText,
+                                                        fontSize = badgeFontSize,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = markFg,
+                                                        maxLines = 1,
+                                                        softWrap = false
+                                                    )
+                                                }
+                                            }
                                         }
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text(
-                                            text = markText,
-                                            fontSize = badgeFontSize,
-                                            fontWeight = FontWeight.Bold,
-                                            color = markFg,
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
+                                    }
+                                } else {
+                                    val isPoint = lesson.isPoint || lesson.rawMark?.endsWith(".") == true || lesson.rawMark == "."
+                                    val baseMarkText = formatMarkBadgeText(
+                                        rawValue = lesson.rawMark,
+                                        numericValue = lesson.mark,
+                                        isPoint = isPoint,
+                                        isExpired = lesson.isPointExpired,
+                                        effectiveValue = lesson.mark ?: 0
+                                    )
+                                    val weightVal = lesson.marks.firstOrNull()?.weight ?: lesson.markWeight
+                                    val weightSuper = if (weightVal > 1.0) formatWeightSuperscript(weightVal) else ""
+                                    val markText = "$baseMarkText$weightSuper"
+                                    val (markBg, markFg, _) = getMarkPlaqueColors(
+                                        rawValue = lesson.rawMark,
+                                        numericValue = lesson.mark,
+                                        isPoint = isPoint,
+                                        isExpired = lesson.isPointExpired,
+                                        isDark = isDark
+                                    )
+                                    val badgeFontSize = when {
+                                        markText.length >= 4 -> 13.sp
+                                        markText.length == 3 -> 15.sp
+                                        markText.length == 2 -> 18.sp
+                                        else -> 22.sp
+                                    }
+
+                                    Surface(
+                                        shape = M3Cookie7Shape(points = 8),
+                                        color = markBg,
+                                        modifier = Modifier
+                                            .size(52.dp)
+                                            .clip(M3Cookie7Shape(points = 8))
+                                            .clickable {
+                                                viewModel.openMarkDetails(lesson)
+                                            }
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text(
+                                                text = markText,
+                                                fontSize = badgeFontSize,
+                                                fontWeight = FontWeight.Bold,
+                                                color = markFg,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -195,9 +255,38 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                         val hasTeacher = lesson.teacherName.isNotBlank() && lesson.teacherName != "Учитель"
                         val isControlWork = lesson.isControlWork ||
                             lesson.lessonFormName?.contains("Контрольн", ignoreCase = true) == true
-                        if (hasTime || hasRoom || hasTeacher || isControlWork) {
+                        val isReplaced = lesson.isReplaced && !lesson.isCanceled
+                        if (hasTime || hasRoom || hasTeacher || isControlWork || isReplaced) {
                             Spacer(modifier = Modifier.height(12.dp))
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (isReplaced) {
+                                    item {
+                                        val isDark = isSystemInDarkTheme()
+                                        Surface(
+                                            shape = PillShape,
+                                            color = if (isDark) ScoreOrangeContainerDark else ScoreOrangeContainerLight
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Rounded.SwapHoriz,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(14.dp),
+                                                    tint = if (isDark) ScoreOrangeDark else ScoreOrangeLight
+                                                )
+                                                Text(
+                                                    text = "Замена учителя",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (isDark) ScoreOrangeDark else ScoreOrangeLight
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                                 if (isControlWork) {
                                     item {
                                         val badgeText = lesson.lessonFormName?.takeIf { it.isNotBlank() }
@@ -652,84 +741,172 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                     }
                 }
 
-                // If Mark exists or is point, card to view Mark details and class statistics
-                val hasMarkCard = lesson.mark != null || lesson.isPoint || !lesson.rawMark.isNullOrBlank()
+                // If Mark exists or is point, card(s) to view Mark details and class statistics
+                val hasMarkCard = lesson.marks.isNotEmpty() || lesson.mark != null || lesson.isPoint || !lesson.rawMark.isNullOrBlank()
                 if (hasMarkCard) {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    val isPt = lesson.isPoint || lesson.rawMark?.endsWith(".") == true || lesson.rawMark == "."
-                    val displayMark = when {
-                        !lesson.rawMark.isNullOrBlank() -> lesson.rawMark!!
-                        isPt -> if (lesson.mark != null) "${lesson.mark}." else "•"
-                        lesson.mark != null -> "${lesson.mark}"
-                        else -> "•"
-                    }
-                    val formattedPtDate = if (isPt && !lesson.pointDate.isNullOrBlank()) {
-                        ru.mesh.expressive.util.DateUtils.formatPointDate(lesson.pointDate)
-                    } else null
+                    if (lesson.marks.size > 1) {
+                        lesson.marks.forEach { markItem ->
+                            Spacer(modifier = Modifier.height(12.dp))
+                            val isPt = markItem.isPoint || markItem.rawValue.endsWith(".") || markItem.rawValue == "."
+                            val baseDisplayMark = when {
+                                markItem.rawValue.isNotBlank() -> markItem.rawValue
+                                isPt -> if (markItem.value > 0) "${markItem.value}." else "•"
+                                markItem.value > 0 -> "${markItem.value}"
+                                else -> "•"
+                            }
+                            val weightSuper = if (markItem.weight > 1.0) formatWeightSuperscript(markItem.weight) else ""
+                            val displayMark = "$baseDisplayMark$weightSuper"
+                            val formattedPtDate = if (isPt && !markItem.pointDate.isNullOrBlank()) {
+                                ru.mesh.expressive.util.DateUtils.formatPointDate(markItem.pointDate)
+                            } else null
 
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                viewModel.openMarkDetails(lesson)
-                            },
-                        shape = ExpressiveSheetCardShape,
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (isPt) ScoreOrangeContainer.copy(alpha = 0.5f) else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
-                        )
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = if (isPt) "Точка: $displayMark" else "Оценка: $displayMark",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (isPt) ScoreOrange else MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                    if (isPt) {
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Surface(
-                                            shape = PillShape,
-                                            color = ScoreOrange
-                                        ) {
+                            Card(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        viewModel.openMarkDetails(markItem)
+                                    },
+                                shape = ExpressiveSheetCardShape,
+                                colors = CardDefaults.cardColors(
+                                    containerColor = if (isPt) ScoreOrangeContainer.copy(alpha = 0.5f) else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                                )
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
                                             Text(
-                                                text = "Временная",
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                                style = MaterialTheme.typography.labelSmall,
+                                                text = if (isPt) "Точка: $displayMark" else "Оценка: $displayMark",
+                                                style = MaterialTheme.typography.titleMedium,
                                                 fontWeight = FontWeight.Bold,
-                                                color = Color.White
+                                                color = if (isPt) ScoreOrange else MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                            if (isPt) {
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Surface(
+                                                    shape = PillShape,
+                                                    color = ScoreOrange
+                                                ) {
+                                                    Text(
+                                                        text = "Временная",
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = Color.White
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        val form = markItem.controlFormName ?: "Ответ на уроке"
+                                        Text(
+                                            text = "Форма: $form • Вес: ${markItem.weight}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        if (!formattedPtDate.isNullOrBlank()) {
+                                            Spacer(modifier = Modifier.height(2.dp))
+                                            Text(
+                                                text = "Выставляется до $formattedPtDate",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = ScoreOrange
                                             )
                                         }
                                     }
-                                }
-                                val form = lesson.markControlForm ?: "Ответ на уроке"
-                                Text(
-                                    text = "Форма: $form • Вес: ${lesson.markWeight}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                if (!formattedPtDate.isNullOrBlank()) {
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = "Выставляется до $formattedPtDate",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = ScoreOrange
-                                    )
+                                    FilledTonalButton(
+                                        onClick = { viewModel.openMarkDetails(markItem) },
+                                        shape = PillShape
+                                    ) {
+                                        Text("Статистика", style = MaterialTheme.typography.labelSmall)
+                                    }
                                 }
                             }
-                            FilledTonalButton(
-                                onClick = { viewModel.openMarkDetails(lesson) },
-                                shape = PillShape
+                        }
+                    } else {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        val isPt = lesson.isPoint || lesson.rawMark?.endsWith(".") == true || lesson.rawMark == "."
+                        val baseDisplayMark = when {
+                            !lesson.rawMark.isNullOrBlank() -> lesson.rawMark!!
+                            isPt -> if (lesson.mark != null) "${lesson.mark}." else "•"
+                            lesson.mark != null -> "${lesson.mark}"
+                            else -> "•"
+                        }
+                        val weightVal = lesson.marks.firstOrNull()?.weight ?: lesson.markWeight
+                        val weightSuper = if (weightVal > 1.0) formatWeightSuperscript(weightVal) else ""
+                        val displayMark = "$baseDisplayMark$weightSuper"
+                        val formattedPtDate = if (isPt && !lesson.pointDate.isNullOrBlank()) {
+                            ru.mesh.expressive.util.DateUtils.formatPointDate(lesson.pointDate)
+                        } else null
+
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    viewModel.openMarkDetails(lesson)
+                                },
+                            shape = ExpressiveSheetCardShape,
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (isPt) ScoreOrangeContainer.copy(alpha = 0.5f) else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text("Статистика", style = MaterialTheme.typography.labelSmall)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = if (isPt) "Точка: $displayMark" else "Оценка: $displayMark",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isPt) ScoreOrange else MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                        if (isPt) {
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Surface(
+                                                shape = PillShape,
+                                                color = ScoreOrange
+                                            ) {
+                                                Text(
+                                                    text = "Временная",
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color.White
+                                                )
+                                            }
+                                        }
+                                    }
+                                    val form = lesson.markControlForm ?: "Ответ на уроке"
+                                    Text(
+                                        text = "Форма: $form • Вес: $weightVal",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    if (!formattedPtDate.isNullOrBlank()) {
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = "Выставляется до $formattedPtDate",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = ScoreOrange
+                                        )
+                                    }
+                                }
+                                FilledTonalButton(
+                                    onClick = { viewModel.openMarkDetails(lesson) },
+                                    shape = PillShape
+                                ) {
+                                    Text("Статистика", style = MaterialTheme.typography.labelSmall)
+                                }
                             }
                         }
                     }
