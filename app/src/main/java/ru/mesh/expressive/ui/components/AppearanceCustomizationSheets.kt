@@ -765,15 +765,15 @@ fun DockStylePickerCard(
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                text = "Расположение поиска",
+                text = "Поиск (в доке или шапке)",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             val searchOptions = remember {
                 listOf(
                     "DOCK" to "В доке",
-                    "HEADER_LEFT" to "Слева",
-                    "HEADER_RIGHT" to "Справа",
+                    "HEADER_LEFT" to "Сверху слева",
+                    "HEADER_RIGHT" to "Сверху справа",
                     "HIDDEN" to "Скрыть"
                 )
             }

@@ -135,11 +135,13 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
 
     val hideEmptyScheduleDays by viewModel.hideEmptyScheduleDays.collectAsState()
 
-    val displayedWeekDays = remember(weekDays, weekSchedule, hideEmptyScheduleDays) {
+    val displayedWeekDays = remember(weekDays, weekSchedule, hideEmptyScheduleDays, hideExtraActivities) {
         if (!hideEmptyScheduleDays) weekDays
         else {
             weekDays.filter { day ->
-                day.isToday || (weekSchedule[day.dateStr]?.isNotEmpty() == true)
+                val dayLessons = weekSchedule[day.dateStr].orEmpty()
+                val visibleLessons = if (hideExtraActivities) dayLessons.filterNot { it.isExtraActivity } else dayLessons
+                day.isToday || visibleLessons.isNotEmpty()
             }.ifEmpty { weekDays }
         }
     }
@@ -183,6 +185,12 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
     LaunchedEffect(defaultSelectedDayIndex) {
         if (!userManuallySelectedDay) {
             selectedDayIndex = defaultSelectedDayIndex
+        }
+    }
+
+    LaunchedEffect(displayedWeekDays) {
+        if (displayedWeekDays.isNotEmpty() && displayedWeekDays.none { it.dayIndex == selectedDayIndex }) {
+            selectedDayIndex = displayedWeekDays.first().dayIndex
         }
     }
 

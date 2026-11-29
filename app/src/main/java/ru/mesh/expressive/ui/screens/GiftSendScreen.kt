@@ -592,8 +592,43 @@ fun GiftSendScreen(
 
                         if (recipientMode == RecipientSelectionMode.SCHOOL) {
                             if (schoolClasses.isNotEmpty()) {
+                                val parsedClasses = remember(schoolClasses) {
+                                    schoolClasses.map { cls ->
+                                        val clean = cls.displayName.trim()
+                                        val dashIdx = clean.indexOf('-')
+                                        if (dashIdx > 0) {
+                                            Triple(
+                                                clean.substring(0, dashIdx).trim(),
+                                                clean.substring(dashIdx + 1).trim(),
+                                                cls
+                                            )
+                                        } else {
+                                            val digits = clean.takeWhile { it.isDigit() }
+                                            val rest = clean.drop(digits.length).trim()
+                                            if (digits.isNotEmpty() && rest.isNotEmpty()) {
+                                                Triple(digits, rest, cls)
+                                            } else {
+                                                Triple(clean, "", cls)
+                                            }
+                                        }
+                                    }
+                                }
+                                val parallels = remember(parsedClasses) {
+                                    parsedClasses.map { it.first }
+                                        .distinct()
+                                        .sortedWith(compareBy<String> { it.toIntOrNull() ?: Int.MAX_VALUE }.thenBy { it })
+                                }
+                                val selectedTriple = parsedClasses.find { it.third.uid == selectedSchoolClassUid }
+                                    ?: parsedClasses.firstOrNull()
+                                var selectedParallel by remember(selectedTriple?.first) {
+                                    mutableStateOf(selectedTriple?.first ?: parallels.firstOrNull().orEmpty())
+                                }
+                                val lettersForParallel = remember(parsedClasses, selectedParallel) {
+                                    parsedClasses.filter { it.first == selectedParallel }
+                                }
+
                                 Text(
-                                    text = "Выберите класс:",
+                                    text = "Параллель:",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -602,13 +637,46 @@ fun GiftSendScreen(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    items(schoolClasses) { cls ->
+                                    items(parallels) { parallel ->
                                         FilterChip(
-                                            selected = cls.uid == selectedSchoolClassUid,
-                                            onClick = { viewModel.selectSchoolClass(cls.uid) },
-                                            label = { Text(cls.displayName) },
+                                            selected = parallel == selectedParallel,
+                                            onClick = {
+                                                selectedParallel = parallel
+                                                val currentLetter = selectedTriple?.second.orEmpty()
+                                                val candidates = parsedClasses.filter { it.first == parallel }
+                                                val target = candidates.find { it.second.equals(currentLetter, ignoreCase = true) }
+                                                    ?: candidates.firstOrNull()
+                                                if (target != null && target.third.uid != selectedSchoolClassUid) {
+                                                    viewModel.selectSchoolClass(target.third.uid)
+                                                }
+                                            },
+                                            label = { Text("$parallel кл.") },
                                             shape = PillShape
                                         )
+                                    }
+                                }
+
+                                val hasLetters = lettersForParallel.any { it.second.isNotBlank() }
+                                if (hasLetters) {
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Text(
+                                        text = "Буква:",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    LazyRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        items(lettersForParallel) { (_, letter, cls) ->
+                                            FilterChip(
+                                                selected = cls.uid == selectedSchoolClassUid,
+                                                onClick = { viewModel.selectSchoolClass(cls.uid) },
+                                                label = { Text(letter.ifBlank { cls.displayName }) },
+                                                shape = PillShape
+                                            )
+                                        }
                                     }
                                 }
                                 Spacer(modifier = Modifier.height(10.dp))
