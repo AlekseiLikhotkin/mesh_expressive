@@ -9,11 +9,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.EmojiEvents
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -167,7 +167,7 @@ fun RatingScreen(viewModel: MeshMainViewModel) {
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.EmojiEvents,
+                                    imageVector = Icons.Rounded.EmojiEvents,
                                     contentDescription = null,
                                     tint = Color.White,
                                     modifier = Modifier.size(30.dp)
@@ -200,7 +200,7 @@ fun RatingScreen(viewModel: MeshMainViewModel) {
                                         )
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Icon(
-                                            imageVector = Icons.Default.Info,
+                                            imageVector = Icons.Rounded.Info,
                                             contentDescription = "О сервере МЭШ",
                                             tint = ScoreGreen,
                                             modifier = Modifier.size(16.dp)
@@ -335,7 +335,7 @@ fun RatingScreen(viewModel: MeshMainViewModel) {
                         ExpressiveEmptyState(
                             title = "Рейтинг не сформирован",
                             subtitle = "Сервер МЭШ ещё не рассчитал рейтинг успеваемости для вашего класса",
-                            icon = Icons.Default.EmojiEvents
+                            icon = Icons.Rounded.EmojiEvents
                         )
                     }
                 }
@@ -430,9 +430,9 @@ fun RatingScreen(viewModel: MeshMainViewModel) {
                                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         val statusIcon = when (rankItem.rankStatus.lowercase()) {
-                                            "up" -> Icons.Default.ArrowUpward
-                                            "down" -> Icons.Default.ArrowDownward
-                                            else -> Icons.Default.Remove
+                                            "up" -> Icons.Rounded.ArrowUpward
+                                            "down" -> Icons.Rounded.ArrowDownward
+                                            else -> Icons.Rounded.Remove
                                         }
                                         val statusColor = when (rankItem.rankStatus.lowercase()) {
                                             "up" -> ScoreGreen
@@ -578,7 +578,7 @@ fun RatingScreen(viewModel: MeshMainViewModel) {
             onDismissRequest = { showGpaInfoDialog = false },
             icon = {
                 Icon(
-                    imageVector = Icons.Default.Info,
+                    imageVector = Icons.Rounded.Info,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(28.dp)

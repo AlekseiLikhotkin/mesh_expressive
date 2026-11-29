@@ -20,11 +20,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -135,7 +135,7 @@ fun MarkCalculatorContent(
                 navigationIcon = {
                     ExpressiveIconButton(tooltipText = "Назад", onClick = onBack) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = "Назад"
                         )
                     }
@@ -167,7 +167,7 @@ fun MarkCalculatorContent(
                     if (hasChanges) {
                         ExpressiveIconButton(tooltipText = "Сбросить песочницу", onClick = resetAll) {
                             Icon(
-                                imageVector = Icons.Default.RestartAlt,
+                                imageVector = Icons.Rounded.RestartAlt,
                                 contentDescription = "Сбросить песочницу",
                                 tint = MaterialTheme.colorScheme.primary
                             )
@@ -175,7 +175,7 @@ fun MarkCalculatorContent(
                     }
                     ExpressiveIconButton(tooltipText = "Пороги округления", onClick = { showLimitsDialog = true }) {
                         Icon(
-                            imageVector = Icons.Default.Tune,
+                            imageVector = Icons.Rounded.Tune,
                             contentDescription = "Пороги округления"
                         )
                     }
@@ -321,7 +321,7 @@ fun MarkCalculatorContent(
                                                 color = fg
                                             )
                                             Icon(
-                                                imageVector = Icons.Default.Close,
+                                                imageVector = Icons.Rounded.Close,
                                                 contentDescription = "Удалить",
                                                 tint = fg.copy(alpha = 0.75f),
                                                 modifier = Modifier.size(14.dp)
@@ -400,7 +400,7 @@ fun MarkCalculatorContent(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.Shield,
+                                        imageVector = Icons.Rounded.Shield,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(20.dp)

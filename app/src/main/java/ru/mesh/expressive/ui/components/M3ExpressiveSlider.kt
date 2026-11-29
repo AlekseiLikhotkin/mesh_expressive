@@ -61,6 +61,7 @@ fun M3ExpressiveSlider(
     onValueChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
     valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
+    steps: Int = 0,
     onValueChangeFinished: (() -> Unit)? = null,
     valueLabel: (Float) -> String = { it.roundToInt().toString() },
     trackHeight: Dp = 24.dp,
@@ -73,6 +74,7 @@ fun M3ExpressiveSlider(
     val currentOnValueChange by rememberUpdatedState(onValueChange)
     val currentOnFinished by rememberUpdatedState(onValueChangeFinished)
     val currentRange by rememberUpdatedState(valueRange)
+    val currentSteps by rememberUpdatedState(steps)
 
     val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(1e-6f)
     val fraction = ((value - valueRange.start) / span).coerceIn(0f, 1f)
@@ -84,6 +86,7 @@ fun M3ExpressiveSlider(
     )
 
     val activeColor = MaterialTheme.colorScheme.primary
+    val activeTickColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.65f)
     val inactiveColor = MaterialTheme.colorScheme.secondaryContainer
     val stopDotColor = MaterialTheme.colorScheme.primary
     val indicatorBg = MaterialTheme.colorScheme.inverseSurface
@@ -103,6 +106,7 @@ fun M3ExpressiveSlider(
         val thumbCenterX = edgePadPx + fraction * usableWidthPx
 
         var wasAtEdge by remember { mutableStateOf(false) }
+        var lastStepIndex by remember { mutableStateOf(-1) }
 
         Box(
             modifier = Modifier
@@ -114,12 +118,24 @@ fun M3ExpressiveSlider(
                         down.consume()
                         isDragging = true
                         wasAtEdge = false
+                        lastStepIndex = -1
 
                         fun updateFromX(x: Float) {
-                            val f = ((x - edgePadPx) / usableWidthPx).coerceIn(0f, 1f)
+                            val rawF = ((x - edgePadPx) / usableWidthPx).coerceIn(0f, 1f)
+                            val f = if (currentSteps > 0) {
+                                val stepCount = currentSteps + 1
+                                val idx = (rawF * stepCount).roundToInt()
+                                if (lastStepIndex != -1 && idx != lastStepIndex) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                lastStepIndex = idx
+                                idx / stepCount.toFloat()
+                            } else {
+                                rawF
+                            }
                             val newVal = currentRange.start + f * (currentRange.endInclusive - currentRange.start)
                             val atEdge = f <= 0.001f || f >= 0.999f
-                            if (atEdge && !wasAtEdge) {
+                            if (currentSteps <= 0 && atEdge && !wasAtEdge) {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             }
                             wasAtEdge = atEdge
@@ -195,11 +211,34 @@ fun M3ExpressiveSlider(
                     drawPath(inactivePath, color = inactiveColor)
                 }
 
-                // Stop indicator (точка 4dp на правом конце неактивного трека)
-                if (fraction < 0.94f && inactiveW > 14.dp.toPx()) {
+                // Дискретные точки шагов или Stop indicator на правом конце неактивного трека
+                val dotRadius = 2.dp.toPx()
+                val dotClearance = 4.dp.toPx()
+                if (steps > 0) {
+                    val stepCount = steps + 1
+                    for (i in 0..stepCount) {
+                        val tickX = edgePadPx + (i / stepCount.toFloat()) * usableWidthPx
+                        when {
+                            tickX < activeRight - dotClearance && tickX > dotClearance -> {
+                                drawCircle(
+                                    color = activeTickColor,
+                                    radius = dotRadius,
+                                    center = Offset(tickX, size.height / 2f)
+                                )
+                            }
+                            tickX > inactiveLeft + dotClearance && tickX < size.width - dotClearance -> {
+                                drawCircle(
+                                    color = stopDotColor,
+                                    radius = dotRadius,
+                                    center = Offset(tickX, size.height / 2f)
+                                )
+                            }
+                        }
+                    }
+                } else if (fraction < 0.94f && inactiveW > 14.dp.toPx()) {
                     drawCircle(
                         color = stopDotColor,
-                        radius = 2.dp.toPx(),
+                        radius = dotRadius,
                         center = Offset(size.width - 8.dp.toPx(), size.height / 2f)
                     )
                 }

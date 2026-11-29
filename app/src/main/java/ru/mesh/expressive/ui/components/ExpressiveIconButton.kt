@@ -29,7 +29,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.SmartToy
+import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -508,7 +508,7 @@ private fun LiquidDropletStageSample(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Default.SmartToy,
+                    imageVector = Icons.Rounded.SmartToy,
                     contentDescription = null,
                     tint = if (progress <= 0.01f) MaterialTheme.colorScheme.onSurface else dropletContentColor
                 )
@@ -598,7 +598,7 @@ fun ExpressiveIconButtonRightEdgePreview() {
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.SmartToy,
+                                    imageVector = Icons.Rounded.SmartToy,
                                     contentDescription = null,
                                     tint = onDropletColor
                                 )

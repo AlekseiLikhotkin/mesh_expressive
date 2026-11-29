@@ -69,18 +69,36 @@ fun MeshExpressiveTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     dynamicColor: Boolean = true, // Monet Dynamic Color enabled by default on Android 12+
     amoledDark: Boolean = false,
+    accentId: String = ACCENT_MONET_ID,
+    customAccentArgb: Int = 0xFF6750A4.toInt(),
+    wallpaperAccentArgb: Int = 0xFF6750A4.toInt(),
+    translucentCards: Boolean = false,
+    cardAlpha: Float = 0.75f,
+    hasWallpaper: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val baseColorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        accentId == ACCENT_MONET_ID -> {
+            if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val context = LocalContext.current
+                if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            } else {
+                if (darkTheme) DarkColorScheme else LightColorScheme
+            }
         }
-        darkTheme -> DarkColorScheme
-        else -> LightColorScheme
+        accentId == ACCENT_WALLPAPER_ID -> generateM3ColorScheme(Color(wallpaperAccentArgb), darkTheme)
+        accentId == ACCENT_CUSTOM_ID -> generateM3ColorScheme(Color(customAccentArgb), darkTheme)
+        else -> {
+            val preset = PRESET_ACCENTS.find { it.id == accentId }
+            if (preset != null) {
+                generateM3ColorScheme(preset.seedColor, darkTheme)
+            } else {
+                if (darkTheme) DarkColorScheme else LightColorScheme
+            }
+        }
     }
 
-    val colorScheme = if (darkTheme && amoledDark) {
+    val amoledColorScheme = if (darkTheme && amoledDark) {
         baseColorScheme.copy(
             background = Color.Black,
             surface = Color.Black,
@@ -94,6 +112,29 @@ fun MeshExpressiveTheme(
         )
     } else {
         baseColorScheme
+    }
+
+    val translucentColorScheme = if (translucentCards) {
+        val clampedAlpha = cardAlpha.coerceIn(0.35f, 1f)
+        amoledColorScheme.copy(
+            surfaceContainerLowest = amoledColorScheme.surfaceContainerLowest.copy(alpha = clampedAlpha),
+            surfaceContainerLow = amoledColorScheme.surfaceContainerLow.copy(alpha = clampedAlpha),
+            surfaceContainer = amoledColorScheme.surfaceContainer.copy(alpha = clampedAlpha),
+            surfaceContainerHigh = amoledColorScheme.surfaceContainerHigh.copy(alpha = clampedAlpha),
+            surfaceContainerHighest = amoledColorScheme.surfaceContainerHighest.copy(alpha = clampedAlpha),
+            surfaceVariant = amoledColorScheme.surfaceVariant.copy(alpha = clampedAlpha)
+        )
+    } else {
+        amoledColorScheme
+    }
+
+    val colorScheme = if (hasWallpaper) {
+        translucentColorScheme.copy(
+            background = Color.Transparent,
+            surface = Color.Transparent
+        )
+    } else {
+        translucentColorScheme
     }
 
     val view = LocalView.current

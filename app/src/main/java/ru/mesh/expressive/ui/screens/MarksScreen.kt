@@ -18,8 +18,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Subject
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.rounded.Subject
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -41,6 +41,7 @@ import ru.mesh.expressive.ui.components.ExpressiveMarkPlaque
 import ru.mesh.expressive.ui.components.ExpressivePullToRefreshBox
 import ru.mesh.expressive.ui.components.M3ConnectedButtonGroup
 import ru.mesh.expressive.ui.components.expressiveBounceClick
+import ru.mesh.expressive.ui.components.searchHighlight
 import ru.mesh.expressive.ui.theme.*
 import ru.mesh.expressive.ui.viewmodel.MarksViewMode
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
@@ -257,6 +258,38 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
     }
 
     val gpaLabel = if (showWeightedGpa) "Средневзвешенный балл" else "Средний балл (арифм.)"
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val pendingMarkSubjectScroll by viewModel.pendingMarkSubjectScroll.collectAsState()
+    var highlightedSubject by remember { mutableStateOf<String?>(null) }
+    var expandedSearchSubject by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(pendingMarkSubjectScroll, displaySubjectSummaries, viewMode) {
+        val targetSubject = pendingMarkSubjectScroll ?: return@LaunchedEffect
+        if (viewMode != MarksViewMode.BY_SUBJECT) {
+            viewModel.setMarksViewMode(MarksViewMode.BY_SUBJECT)
+            return@LaunchedEffect
+        }
+        val idx = displaySubjectSummaries.indexOfFirst {
+            it.subject.equals(targetSubject, ignoreCase = true)
+        }
+        if (idx >= 0) {
+            expandedSearchSubject = displaySubjectSummaries[idx].subject
+            highlightedSubject = displaySubjectSummaries[idx].subject
+            listState.animateScrollToItem(3 + idx)
+            viewModel.clearPendingMarkSubjectScroll()
+        } else if (selectedPeriod.id != "all") {
+            selectedPeriod = allPeriodsOption
+        } else {
+            viewModel.clearPendingMarkSubjectScroll()
+        }
+    }
+
+    LaunchedEffect(highlightedSubject) {
+        if (highlightedSubject != null) {
+            kotlinx.coroutines.delay(1600)
+            highlightedSubject = null
+        }
+    }
 
     ExpressivePullToRefreshBox(
         isRefreshing = isRefreshing,
@@ -265,6 +298,7 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = 16.dp),
@@ -312,7 +346,7 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
                                             modifier = Modifier.size(32.dp)
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Default.Info,
+                                                imageVector = Icons.Rounded.Info,
                                                 contentDescription = "Информация об обновлении балла",
                                                 tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.9f),
                                                 modifier = Modifier.size(24.dp)
@@ -371,7 +405,7 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
                             selectedItem = viewMode,
                             onItemSelected = { viewModel.setMarksViewMode(it) },
                             label = { when (it) { MarksViewMode.BY_SUBJECT -> "Предметы"; MarksViewMode.BY_DATE -> "Даты" } },
-                            icon = { when (it) { MarksViewMode.BY_SUBJECT -> Icons.AutoMirrored.Filled.Subject; MarksViewMode.BY_DATE -> Icons.Default.CalendarMonth } }
+                            icon = { when (it) { MarksViewMode.BY_SUBJECT -> Icons.AutoMirrored.Rounded.Subject; MarksViewMode.BY_DATE -> Icons.Rounded.CalendarMonth } }
                         )
                     }
                 }
@@ -382,7 +416,7 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
                         ru.mesh.expressive.ui.components.ExpressiveEmptyState(
                             title = "Здесь ничего нет",
                             subtitle = "В выбранном учебном периоде выставленных оценок нет",
-                            icon = Icons.Default.Inbox
+                            icon = Icons.Rounded.Inbox
                         )
                     }
                 } else if (viewMode == MarksViewMode.BY_SUBJECT) {
@@ -395,6 +429,8 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
                             subjectSummary = subject,
                             selectedPeriod = selectedPeriod,
                             showWeightedGpa = showWeightedGpa,
+                            forceExpanded = expandedSearchSubject == subject.subject,
+                            isHighlighted = highlightedSubject == subject.subject,
                             onOpenCalculator = {
                                 viewModel.openMarkCalculator(subject)
                             },
@@ -441,7 +477,7 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
             onDismissRequest = { showGpaInfoDialog = false },
             icon = {
                 Icon(
-                    imageVector = Icons.Default.Info,
+                    imageVector = Icons.Rounded.Info,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(28.dp)
@@ -554,7 +590,7 @@ fun FixableMarksGroupCard(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
-                        imageVector = Icons.Default.PriorityHigh,
+                        imageVector = Icons.Rounded.PriorityHigh,
                         contentDescription = null,
                         tint = redContent,
                         modifier = Modifier.size(18.dp)
@@ -586,7 +622,7 @@ fun FixableMarksGroupCard(
                         modifier = Modifier.size(28.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.KeyboardArrowDown,
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
                             contentDescription = if (isExpanded) "Свернуть" else "Развернуть",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.rotate(arrowRotation)
@@ -711,7 +747,7 @@ fun DateMarksGroupCard(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
-                        imageVector = Icons.Default.CalendarMonth,
+                        imageVector = Icons.Rounded.CalendarMonth,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(20.dp)
@@ -877,10 +913,17 @@ fun SubjectMarksCard(
     subjectSummary: SubjectSummary,
     selectedPeriod: StudyPeriodOption? = null,
     showWeightedGpa: Boolean = true,
+    forceExpanded: Boolean = false,
+    isHighlighted: Boolean = false,
     onOpenCalculator: () -> Unit,
     onMarkClick: ((MarkItem) -> Unit)? = null
 ) {
-    var isExpanded by remember { mutableStateOf(false) }
+    var isExpanded by remember { mutableStateOf(forceExpanded) }
+    LaunchedEffect(forceExpanded) {
+        if (forceExpanded) {
+            isExpanded = true
+        }
+    }
 
     val effAvg = subjectSummary.getEffectiveAverage(showWeightedGpa)
     val validMarks = subjectSummary.marks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 2..5 }
@@ -919,6 +962,7 @@ fun SubjectMarksCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
+            .searchHighlight(isHighlighted, cornerRadius = 20.dp)
             .clip(ExpressiveCardShape)
             .clickable { isExpanded = !isExpanded },
         shape = ExpressiveCardShape,
@@ -979,7 +1023,7 @@ fun SubjectMarksCard(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.Verified,
+                                    imageVector = Icons.Rounded.Verified,
                                     contentDescription = null,
                                     tint = finalFgColor,
                                     modifier = Modifier.size(16.dp)
@@ -1050,7 +1094,7 @@ fun SubjectMarksCard(
                     }
 
                     Icon(
-                        imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1077,7 +1121,7 @@ fun SubjectMarksCard(
                             onClick = onOpenCalculator,
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                         ) {
-                            Icon(Icons.Default.Calculate, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.Calculate, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("Калькулятор")
                         }

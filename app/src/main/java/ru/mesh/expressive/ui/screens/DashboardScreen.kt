@@ -13,9 +13,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.tooling.preview.Preview
@@ -222,7 +222,7 @@ fun DashboardContent(
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.Info,
+                                    imageVector = Icons.Rounded.Info,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onTertiaryContainer
                                 )
@@ -242,7 +242,7 @@ fun DashboardContent(
                                 }
                             }
                             Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onTertiaryContainer
                             )
@@ -369,7 +369,7 @@ fun DashboardContent(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Icon(
-                                    imageVector = Icons.Default.TrendingUp,
+                                    imageVector = Icons.Rounded.TrendingUp,
                                     contentDescription = null,
                                     tint = ScoreGreen,
                                     modifier = Modifier.size(18.dp)
@@ -428,7 +428,7 @@ fun DashboardContent(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Icon(
-                                    imageVector = Icons.Default.Restaurant,
+                                    imageVector = Icons.Rounded.Restaurant,
                                     contentDescription = null,
                                     tint = MoskvionokBlue,
                                     modifier = Modifier.size(18.dp)
@@ -491,7 +491,7 @@ fun DashboardContent(
                 ru.mesh.expressive.ui.components.ExpressiveEmptyState(
                     title = "Здесь ничего нет",
                     subtitle = "На выбранный день уроков в расписании нет",
-                    icon = Icons.Default.EventBusy
+                    icon = Icons.Rounded.EventBusy
                 )
             }
         } else {
@@ -534,7 +534,7 @@ fun DashboardContent(
                 ru.mesh.expressive.ui.components.ExpressiveEmptyState(
                     title = "Здесь ничего нет",
                     subtitle = if (homeworkList.isEmpty()) "Домашних заданий не найдено" else "Все задания выполнены",
-                    icon = Icons.Default.CheckCircleOutline
+                    icon = Icons.Rounded.CheckCircleOutline
                 )
             }
         } else {

@@ -17,7 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -127,7 +127,7 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
-                                        imageVector = Icons.Default.MenuBook,
+                                        imageVector = Icons.Rounded.MenuBook,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                         modifier = Modifier.size(22.dp)
@@ -212,7 +212,7 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                                                 horizontalArrangement = Arrangement.spacedBy(5.dp)
                                             ) {
                                                 Icon(
-                                                    Icons.Default.Assignment,
+                                                    Icons.Rounded.Assignment,
                                                     contentDescription = null,
                                                     modifier = Modifier.size(14.dp),
                                                     tint = MaterialTheme.colorScheme.onErrorContainer
@@ -239,7 +239,7 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                                                 horizontalArrangement = Arrangement.spacedBy(5.dp)
                                             ) {
                                                 Icon(
-                                                    Icons.Default.Schedule,
+                                                    Icons.Rounded.Schedule,
                                                     contentDescription = null,
                                                     modifier = Modifier.size(14.dp),
                                                     tint = MaterialTheme.colorScheme.primary
@@ -266,7 +266,7 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                                                 horizontalArrangement = Arrangement.spacedBy(5.dp)
                                             ) {
                                                 Icon(
-                                                    Icons.Default.MeetingRoom,
+                                                    Icons.Rounded.MeetingRoom,
                                                     contentDescription = null,
                                                     modifier = Modifier.size(14.dp),
                                                     tint = MaterialTheme.colorScheme.secondary
@@ -293,7 +293,7 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                                                 horizontalArrangement = Arrangement.spacedBy(5.dp)
                                             ) {
                                                 Icon(
-                                                    Icons.Default.Person,
+                                                    Icons.Rounded.Person,
                                                     contentDescription = null,
                                                     modifier = Modifier.size(14.dp),
                                                     tint = MaterialTheme.colorScheme.onSecondaryContainer
@@ -336,7 +336,7 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                             Column(modifier = Modifier.padding(16.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(
-                                        Icons.Default.MenuBook,
+                                        Icons.Rounded.MenuBook,
                                         contentDescription = null,
                                         modifier = Modifier.size(18.dp),
                                         tint = MaterialTheme.colorScheme.primary
@@ -397,7 +397,7 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(
-                                        Icons.Default.EditNote,
+                                        Icons.Rounded.EditNote,
                                         contentDescription = null,
                                         modifier = Modifier.size(18.dp),
                                         tint = MaterialTheme.colorScheme.secondary
@@ -418,7 +418,7 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Icon(
-                                                Icons.Default.ChevronRight,
+                                                Icons.Rounded.ChevronRight,
                                                 contentDescription = null,
                                                 modifier = Modifier.size(16.dp),
                                                 tint = MaterialTheme.colorScheme.onSecondaryContainer
@@ -472,7 +472,7 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
-                                    Icons.Default.AddAPhoto,
+                                    Icons.Rounded.AddAPhoto,
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp),
                                     tint = MaterialTheme.colorScheme.primary
@@ -504,7 +504,7 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                                     modifier = Modifier.padding(vertical = 2.dp)
                                 ) {
                                     Icon(
-                                        Icons.Default.CheckCircle,
+                                        Icons.Rounded.CheckCircle,
                                         contentDescription = null,
                                         modifier = Modifier.size(16.dp),
                                         tint = ScoreGreen
@@ -549,7 +549,7 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                                     .height(48.dp)
                             ) {
                                 Icon(
-                                    Icons.Default.PhotoLibrary,
+                                    Icons.Rounded.PhotoLibrary,
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -580,7 +580,7 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                                 modifier = Modifier.size(48.dp)
                             ) {
                                 Icon(
-                                    Icons.Default.CameraAlt,
+                                    Icons.Rounded.CameraAlt,
                                     contentDescription = "Сделать фото",
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -606,7 +606,7 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                                 contentColor = MaterialTheme.colorScheme.error
                             ) {
                                 Icon(
-                                    Icons.Default.BrokenImage,
+                                    Icons.Rounded.BrokenImage,
                                     contentDescription = "Ломанный файл",
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -626,7 +626,7 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
-                                    Icons.Default.Quiz,
+                                    Icons.Rounded.Quiz,
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp),
                                     tint = MaterialTheme.colorScheme.tertiary
@@ -950,7 +950,7 @@ fun MarkDetailBottomSheet(viewModel: MeshMainViewModel) {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                Icons.Default.HourglassTop,
+                                Icons.Rounded.HourglassTop,
                                 contentDescription = null,
                                 tint = if (isDark) Color(0xFFFFB74D) else Color(0xFFE65100),
                                 modifier = Modifier.size(28.dp)
@@ -985,7 +985,7 @@ fun MarkDetailBottomSheet(viewModel: MeshMainViewModel) {
                     ) {
                         Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                Icons.Default.Comment,
+                                Icons.Rounded.Comment,
                                 contentDescription = null,
                                 modifier = Modifier.size(20.dp),
                                 tint = MaterialTheme.colorScheme.primary
@@ -1012,7 +1012,7 @@ fun MarkDetailBottomSheet(viewModel: MeshMainViewModel) {
                     ) {
                         Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                Icons.Default.AccessTime,
+                                Icons.Rounded.AccessTime,
                                 contentDescription = null,
                                 modifier = Modifier.size(20.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1043,7 +1043,7 @@ fun MarkDetailBottomSheet(viewModel: MeshMainViewModel) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
-                                    Icons.Default.PhotoLibrary,
+                                    Icons.Rounded.PhotoLibrary,
                                     contentDescription = null,
                                     modifier = Modifier.size(20.dp),
                                     tint = MaterialTheme.colorScheme.primary
@@ -1103,7 +1103,7 @@ fun MarkDetailBottomSheet(viewModel: MeshMainViewModel) {
                                                 horizontalAlignment = Alignment.CenterHorizontally
                                             ) {
                                                 Icon(
-                                                    Icons.Default.InsertDriveFile,
+                                                    Icons.Rounded.InsertDriveFile,
                                                     contentDescription = null,
                                                     tint = MaterialTheme.colorScheme.primary
                                                 )
@@ -1126,7 +1126,7 @@ fun MarkDetailBottomSheet(viewModel: MeshMainViewModel) {
                                         ) {
                                             Box(contentAlignment = Alignment.Center) {
                                                 Icon(
-                                                    imageVector = if (isImage) Icons.Default.ZoomIn else Icons.Default.OpenInNew,
+                                                    imageVector = if (isImage) Icons.Rounded.ZoomIn else Icons.Rounded.OpenInNew,
                                                     contentDescription = null,
                                                     tint = Color.White,
                                                     modifier = Modifier.size(16.dp)
@@ -1184,7 +1184,7 @@ fun MarkDetailBottomSheet(viewModel: MeshMainViewModel) {
                                         .statusBarsPadding()
                                         .padding(16.dp)
                                 ) {
-                                    Icon(Icons.Default.Close, contentDescription = "Закрыть")
+                                    Icon(Icons.Rounded.Close, contentDescription = "Закрыть")
                                 }
                             }
                         }
@@ -1202,7 +1202,7 @@ fun MarkDetailBottomSheet(viewModel: MeshMainViewModel) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
-                                    Icons.Default.History,
+                                    Icons.Rounded.History,
                                     contentDescription = null,
                                     modifier = Modifier.size(20.dp),
                                     tint = MaterialTheme.colorScheme.primary
@@ -1282,7 +1282,7 @@ fun MarkDetailBottomSheet(viewModel: MeshMainViewModel) {
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Icon(
-                                                imageVector = Icons.Default.ArrowForward,
+                                                imageVector = Icons.Rounded.ArrowForward,
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                                 modifier = Modifier.size(16.dp)

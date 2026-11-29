@@ -616,6 +616,7 @@ interface MeshFamilyMobileApi {
     @GET("student-card")
     suspend fun getStudentCard(
         @Header("Authorization") token: String,
+        @Header("Profile-Id") profileId: Long = 0L,
         @Header("x-mes-subsystem") subsystem: String = "familypom",
         @Header("client-type") clientType: String = "diary-mobile",
         @Query("student_id") studentId: Long
@@ -624,6 +625,7 @@ interface MeshFamilyMobileApi {
     @POST("student-card/qr")
     suspend fun createStudentCardQr(
         @Header("Authorization") token: String,
+        @Header("Profile-Id") profileId: Long = 0L,
         @Header("x-mes-subsystem") subsystem: String = "familypom",
         @Header("client-type") clientType: String = "diary-mobile",
         @Query("student_id") studentId: Long
@@ -1098,9 +1100,13 @@ object MeshNetworkClient {
 
         val reqBuilder = request.newBuilder()
         var reqChanged = false
-        if (urlChanged) {
-            reqBuilder.url(urlBuilder.build())
-            reqChanged = true
+        val finalUrl = if (urlChanged) {
+            urlBuilder.build().also {
+                reqBuilder.url(it)
+                reqChanged = true
+            }
+        } else {
+            url
         }
 
         if (request.header("X-Skip-Unauth-Notify") != null) {
@@ -1109,7 +1115,7 @@ object MeshNetworkClient {
             reqChanged = true
         }
 
-        val path = url.encodedPath
+        val path = finalUrl.encodedPath
         if (region.mesSubsystem != "familymp") {
             val currentSubsystem = request.header("X-Mes-Subsystem") ?: request.header("x-mes-subsystem")
             if (currentSubsystem == "familymp" || (currentSubsystem == "familyweb" && !path.startsWith("/api/family/web/"))) {
@@ -1129,6 +1135,10 @@ object MeshNetworkClient {
         }
 
         if (path.startsWith("/api/family/mobile/")) {
+            if (request.header("Content-Type") == null && request.body !is okhttp3.MultipartBody) {
+                reqBuilder.addHeader("Content-Type", "application/json")
+                reqChanged = true
+            }
             if (request.header("Accept") == null) {
                 reqBuilder.addHeader("Accept", "application/json")
                 reqChanged = true
@@ -1140,10 +1150,9 @@ object MeshNetworkClient {
             if (request.header("x-row-limit") == null) {
                 val pid = request.header("Profile-Id")?.toLongOrNull() ?: 0L
                 val sid = url.queryParameter("student_id")?.toLongOrNull() ?: 0L
-                if (pid > 0L || sid > 0L) {
-                    reqBuilder.addHeader("x-row-limit", computeRowLimit(pid, sid))
-                    reqChanged = true
-                }
+                val rowLimit = if (pid > 0L || sid > 0L) computeRowLimit(pid, sid) else ""
+                reqBuilder.addHeader("x-row-limit", rowLimit)
+                reqChanged = true
             }
         }
 
@@ -1153,13 +1162,12 @@ object MeshNetworkClient {
         }
 
         val authHeader = request.header("Authorization")
-        // В официальных бандлах (dnevnik / college_mesh) для /api/family/mobile/ флаг isOldAuthNeed=false:
-        // передаётся только Authorization: Bearer без Auth-Token.
+        // В официальных бандлах (dnevnik / college_mesh) для /api/family/mobile/ и /api/profeducation/{core,eventcalendar,ispp,partners}
+        // флаг isOldAuthNeed=false: передаётся только Authorization: Bearer без Auth-Token.
         val needsAuthToken = path.contains("/acl/") ||
             path.startsWith("/api/family/web/") ||
             path.startsWith("/api/family/materials/") ||
             path.startsWith("/api/ej/") ||
-            path.startsWith("/api/profeducation/") ||
             path.startsWith("/api/avatarmanagement/")
         if (needsAuthToken &&
             authHeader != null &&
@@ -1209,23 +1217,7 @@ object MeshNetworkClient {
         level = HttpLoggingInterceptor.Level.BASIC
     }
 
-    private val userAgentInterceptor = okhttp3.Interceptor { chain ->
-        val original = chain.request()
-        if (original.header("User-Agent") != null) {
-            chain.proceed(original)
-        } else {
-            val agent = System.getProperty("http.agent")?.takeIf { it.isNotBlank() }
-                ?: "Dalvik/2.1.0 (Linux; U; Android 14; Mobile)"
-            val req = original.newBuilder()
-                .header("User-Agent", agent)
-                .header("Accept-Language", "ru-RU,ru;q=0.9")
-                .build()
-            chain.proceed(req)
-        }
-    }
-
     val okHttpClient = OkHttpClient.Builder()
-        .addInterceptor(userAgentInterceptor)
         .addInterceptor(regionHostInterceptor)
         .addInterceptor(authInterceptor)
         .addInterceptor(logging)

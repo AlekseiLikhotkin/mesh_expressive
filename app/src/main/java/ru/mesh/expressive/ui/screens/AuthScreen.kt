@@ -33,11 +33,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.automirrored.filled.HelpOutline
-import androidx.compose.material.icons.automirrored.filled.Login
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.material.icons.automirrored.rounded.Login
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -105,7 +105,7 @@ fun AuthScreen(
                                 onAuthSuccess()
                             }
                         }) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Назад")
                         }
                     },
                     actions = {
@@ -114,11 +114,11 @@ fun AuthScreen(
                                 screenState = AuthScreenState.OAUTH_WAITING
                                 viewModel.startOAuthLogin(context, useEsia = lastUseEsia)
                             }) {
-                                Icon(Icons.Default.OpenInBrowser, contentDescription = "Открыть в браузере")
+                                Icon(Icons.Rounded.OpenInBrowser, contentDescription = "Открыть в браузере")
                             }
                         }
                         ExpressiveIconButton(tooltipText = "Инструкция", onClick = { showHowItWorksDialog = true }) {
-                            Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = "Инструкция")
+                            Icon(Icons.AutoMirrored.Rounded.HelpOutline, contentDescription = "Инструкция")
                         }
                     }
                 )
@@ -185,7 +185,13 @@ fun AuthScreen(
                         OAuthWaitingView(
                             isLoading = isOAuthLoading,
                             error = oAuthError,
+                            showInAppWebViewOption = selectedRegion.usesMosRuOAuth || selectedRegion.isGosuslugiProvider,
                             onRetry = { viewModel.startOAuthLogin(context, useEsia = lastUseEsia) },
+                            onOpenInAppWebView = {
+                                viewModel.resetOAuthState()
+                                screenState = AuthScreenState.WEBVIEW_LOGIN
+                                viewModel.prepareAuthWebViewUrl(useEsia = lastUseEsia)
+                            },
                             onCancel = {
                                 viewModel.resetOAuthState()
                                 screenState = AuthScreenState.WELCOME_LANDING
@@ -265,7 +271,7 @@ fun AuthScreen(
             onDismissRequest = { showHowItWorksDialog = false },
             icon = {
                 Icon(
-                    imageVector = Icons.Default.Shield,
+                    imageVector = Icons.Rounded.Shield,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(32.dp)
@@ -340,7 +346,9 @@ fun AuthScreen(
 private fun OAuthWaitingView(
     @Suppress("UNUSED_PARAMETER") isLoading: Boolean,
     error: String?,
+    showInAppWebViewOption: Boolean = false,
     onRetry: () -> Unit,
+    onOpenInAppWebView: () -> Unit = {},
     onCancel: () -> Unit
 ) {
     Column(
@@ -381,7 +389,7 @@ private fun OAuthWaitingView(
                     )
                 } else {
                     Icon(
-                        imageVector = Icons.Default.ErrorOutline,
+                        imageVector = Icons.Rounded.ErrorOutline,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.error,
                         modifier = Modifier.size(48.dp)
@@ -422,9 +430,22 @@ private fun OAuthWaitingView(
                         shape = PillShape,
                         modifier = Modifier.weight(1f)
                     ) {
-                        Icon(Icons.Default.OpenInBrowser, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(if (error != null) "Повторить" else "Открыть снова")
+                    }
+                }
+
+                if (showInAppWebViewOption) {
+                    TextButton(
+                        onClick = onOpenInAppWebView,
+                        shape = PillShape,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = if (error != null) "Войти во встроенном окне" else "Не открывается? Войти во встроенном окне",
+                            textAlign = TextAlign.Center
+                        )
                     }
                 }
             }
@@ -525,7 +546,7 @@ private fun WelcomeLandingView(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = if (selectedRegion.isCollege) Icons.Default.School else Icons.Default.Public,
+                        imageVector = if (selectedRegion.isCollege) Icons.Rounded.School else Icons.Rounded.Public,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.size(22.dp)
@@ -552,7 +573,7 @@ private fun WelcomeLandingView(
                     )
                 }
                 Icon(
-                    imageVector = Icons.Default.UnfoldMore,
+                    imageVector = Icons.Rounded.UnfoldMore,
                     contentDescription = "Выбрать регион",
                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier
@@ -575,7 +596,7 @@ private fun WelcomeLandingView(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Default.School,
+                    imageVector = Icons.Rounded.School,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onPrimary,
                     modifier = Modifier.size(46.dp)
@@ -619,7 +640,7 @@ private fun WelcomeLandingView(
                     contentColor = MaterialTheme.colorScheme.onPrimary
                 )
             ) {
-                Icon(Icons.AutoMirrored.Filled.Login, contentDescription = null, modifier = Modifier.size(20.dp))
+                Icon(Icons.AutoMirrored.Rounded.Login, contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = if (selectedRegion.usesMosRuOAuth) "Войти через mos.ru" else "Войти через Госуслуги (ЕСИА)",
@@ -636,7 +657,7 @@ private fun WelcomeLandingView(
                         .height(50.dp),
                     shape = PillShape
                 ) {
-                    Icon(Icons.Default.AccountCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.AccountCircle, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "Логин региона (${selectedRegion.shortName})",
@@ -796,12 +817,12 @@ private fun RegionPickerContent(
             onValueChange = { searchQuery = it },
             placeholder = { Text("Регион, код или домен", maxLines = 1) },
             leadingIcon = {
-                Icon(Icons.Default.Search, contentDescription = null)
+                Icon(Icons.Rounded.Search, contentDescription = null)
             },
             trailingIcon = {
                 if (searchQuery.isNotEmpty()) {
                     IconButton(onClick = { searchQuery = "" }) {
-                        Icon(Icons.Default.Close, contentDescription = "Очистить поиск")
+                        Icon(Icons.Rounded.Close, contentDescription = "Очистить поиск")
                     }
                 }
             },
@@ -830,7 +851,7 @@ private fun RegionPickerContent(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Language,
+                        imageVector = Icons.Rounded.Language,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onTertiaryContainer,
                         modifier = Modifier.size(22.dp)
@@ -850,7 +871,7 @@ private fun RegionPickerContent(
                         )
                     }
                     Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onTertiaryContainer
                     )
@@ -918,7 +939,7 @@ private fun RegionPickerContent(
                         }
                         if (isSelected) {
                             Icon(
-                                imageVector = Icons.Default.CheckCircle,
+                                imageVector = Icons.Rounded.CheckCircle,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary
                             )
@@ -981,7 +1002,7 @@ private fun RegionPickerContent(
                             )
                         }
                         Icon(
-                            imageVector = if (showCustomInput) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            imageVector = if (showCustomInput) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1051,7 +1072,7 @@ private fun InAppAuthWebView(
                     verticalArrangement = Arrangement.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Default.ErrorOutline,
+                        imageVector = Icons.Rounded.ErrorOutline,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.error,
                         modifier = Modifier.size(48.dp)
@@ -1119,13 +1140,6 @@ private fun InAppAuthWebView(
                                     request: WebResourceRequest?
                                 ): Boolean {
                                     val reqUri = request?.url ?: return false
-                                    val host = reqUri.host.orEmpty()
-                                    if (!ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.isCollege &&
-                                        (host == "login.mos.ru" || host.endsWith(".login.mos.ru"))
-                                    ) {
-                                        onOpenExternalBrowser()
-                                        return true
-                                    }
                                     if (reqUri.scheme == "dnevnik-mes" || reqUri.scheme == "diary-po" || reqUri.scheme == "gosuslugi-school") {
                                         onDeepLinkCaptured(reqUri)
                                         return true

@@ -38,7 +38,8 @@ enum class SnowMode(val key: String) {
 
 enum class SnowShape(val key: String) {
     CIRCLE("CIRCLE"),
-    SNOWFLAKE("SNOWFLAKE");
+    SNOWFLAKE("SNOWFLAKE"),
+    RAIN("RAIN");
 
     companion object {
         fun fromKey(key: String): SnowShape = entries.find { it.key == key } ?: CIRCLE
@@ -97,8 +98,14 @@ fun SnowfallOverlay(
     val primaryContainerColor = MaterialTheme.colorScheme.primaryContainer
 
     val isDarkTheme = surfaceColor.luminance() < 0.5f
-    val baseSnowColor = remember(isDarkTheme, primaryColor, primaryContainerColor) {
-        if (isDarkTheme) {
+    val baseSnowColor = remember(isDarkTheme, primaryColor, primaryContainerColor, shape) {
+        if (shape == SnowShape.RAIN) {
+            if (isDarkTheme) {
+                lerp(Color(0xFF93C5FD), primaryColor, 0.30f)
+            } else {
+                lerp(Color(0xFF3B82F6), primaryColor, 0.30f)
+            }
+        } else if (isDarkTheme) {
             lerp(Color.White, primaryContainerColor, 0.12f)
         } else {
             lerp(Color(0xFF7EB6FF), primaryColor, 0.35f)
@@ -194,13 +201,15 @@ fun SnowfallOverlay(
                     val invH = 1f / h
                     val isCustom = mode == SnowMode.CUSTOM
                     val isSnowflakeShape = currentShape == SnowShape.SNOWFLAKE
+                    val isRainShape = currentShape == SnowShape.RAIN
                     val sizeScale = if (isCustom) currentCustomSize else 1f
                     val cSpeed = currentCustomSpeed
                     val cWind = currentCustomWind
 
                     for (i in 0 until activeCount) {
                         val flake = flakes[i]
-                        val speedYPx = (if (isCustom) cSpeed * flake.speedFactor else flake.baseSpeedYDp) * pxPerDp
+                        val speedMult = if (isRainShape) 3.8f else 1f
+                        val speedYPx = (if (isCustom) cSpeed * flake.speedFactor else flake.baseSpeedYDp) * speedMult * pxPerDp
                         val windXPx = (if (isCustom) cWind * flake.windFactor else flake.baseWindXDp) * pxPerDp
 
                         flake.phase += flake.swayFreq * dt
@@ -218,10 +227,15 @@ fun SnowfallOverlay(
                             flake.xNorm += 1.1f
                         }
 
-                        flake.drawX = flake.xNorm * w + sin(flake.phase) * flake.swayAmpPx
+                        flake.drawX = flake.xNorm * w + if (isRainShape) 0f else sin(flake.phase) * flake.swayAmpPx
                         flake.drawY = flake.yNorm * h
 
-                        if (isSnowflakeShape) {
+                        if (isRainShape) {
+                            val lenPx = (11f + flake.baseRadiusDp * 4.5f) * sizeScale * pxPerDp
+                            val angleNorm = windXPx / speedYPx.coerceAtLeast(1f)
+                            flake.ax1 = angleNorm * lenPx
+                            flake.ay1 = lenPx
+                        } else if (isSnowflakeShape) {
                             flake.angle += flake.spinSpeed * dt
                             val arm = flake.baseRadiusDp * sizeScale * pxPerDp * 1.45f
                             val a1 = flake.angle
@@ -265,8 +279,18 @@ fun SnowfallOverlay(
 
         val sizeScale = if (mode == SnowMode.CUSTOM) currentCustomSize else 1f
         val isSnowflakeShape = currentShape == SnowShape.SNOWFLAKE
+        val isRainShape = currentShape == SnowShape.RAIN
 
-        if (isSnowflakeShape) {
+        if (isRainShape) {
+            for (i in 0 until activeCount) {
+                val flake = flakes[i]
+                val cx = flake.drawX
+                val cy = flake.drawY
+                val c = flake.cachedColor
+                val sw = (1.15f * sizeScale * pxPerDp).coerceAtLeast(1.0f * pxPerDp)
+                drawLine(c, Offset(cx, cy), Offset(cx + flake.ax1, cy + flake.ay1), sw, StrokeCap.Round)
+            }
+        } else if (isSnowflakeShape) {
             for (i in 0 until activeCount) {
                 val flake = flakes[i]
                 val cx = flake.drawX

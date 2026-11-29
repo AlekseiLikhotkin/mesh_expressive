@@ -7,7 +7,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -73,7 +73,7 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
-                                        imageVector = Icons.Default.Assignment,
+                                        imageVector = Icons.Rounded.Assignment,
                                         contentDescription = null,
                                         tint = if (hw.isDone) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer,
                                         modifier = Modifier.size(22.dp)
@@ -109,7 +109,7 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Icon(
-                                        imageVector = if (hw.isDone) Icons.Default.Check else Icons.Default.Schedule,
+                                        imageVector = if (hw.isDone) Icons.Rounded.Check else Icons.Rounded.Schedule,
                                         contentDescription = null,
                                         modifier = Modifier.size(14.dp),
                                         tint = if (hw.isDone) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onErrorContainer
@@ -159,7 +159,7 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
-                                    Icons.Default.EditNote,
+                                    Icons.Rounded.EditNote,
                                     contentDescription = null,
                                     modifier = Modifier.size(20.dp),
                                     tint = MaterialTheme.colorScheme.primary
@@ -192,7 +192,7 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                         if (targetText.isNotBlank()) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
-                                    Icons.Default.School,
+                                    Icons.Rounded.School,
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp),
                                     tint = MaterialTheme.colorScheme.primary
@@ -210,7 +210,7 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                         if (dueText.isNotBlank()) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
-                                    Icons.Default.Timer,
+                                    Icons.Rounded.Timer,
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp),
                                     tint = MaterialTheme.colorScheme.tertiary
@@ -228,7 +228,7 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                         if (assignedFormatted.isNotBlank()) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
-                                    Icons.Default.AccessTime,
+                                    Icons.Rounded.AccessTime,
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
@@ -265,7 +265,7 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
-                                    Icons.Default.Quiz,
+                                    Icons.Rounded.Quiz,
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp),
                                     tint = MaterialTheme.colorScheme.tertiary
@@ -304,7 +304,7 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                                     Icon(
-                                        Icons.Default.Quiz,
+                                        Icons.Rounded.Quiz,
                                         contentDescription = null,
                                         modifier = Modifier.size(20.dp),
                                         tint = MaterialTheme.colorScheme.tertiary
@@ -414,7 +414,7 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                     )
                 ) {
                     Icon(
-                        if (hw.isDone) Icons.Default.Close else Icons.Default.Check,
+                        if (hw.isDone) Icons.Rounded.Close else Icons.Rounded.Check,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )

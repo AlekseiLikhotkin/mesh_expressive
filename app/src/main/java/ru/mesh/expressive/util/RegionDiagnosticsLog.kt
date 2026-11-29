@@ -1,7 +1,11 @@
 package ru.mesh.expressive.util
 
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import ru.mesh.expressive.BuildConfig
+import ru.mesh.expressive.MeshApplication
 import ru.mesh.expressive.data.local.SessionManager
 import ru.mesh.expressive.data.remote.RegionRegistry
 import java.text.SimpleDateFormat
@@ -42,6 +46,8 @@ object RegionDiagnosticsLog {
         }
         sb.appendLine("Region: rgn=${region.rgn}, name=$regionLabel")
         sb.appendLine("Endpoints: school=${region.apiSchoolUrl}, base=${region.apiBaseUrl}, epgu=${region.isGosuslugiProvider}")
+        val networkSummary = buildNetworkSummary(sessionManager)
+        sb.appendLine("Network: $networkSummary")
         sb.appendLine(
             "Session: isLoggedIn=${sessionManager.isLoggedIn}, " +
                 "authTokenLen=${sessionManager.authToken?.length ?: 0}, " +
@@ -59,6 +65,28 @@ object RegionDiagnosticsLog {
             entries.forEach { sb.appendLine(it) }
         }
         return redactFio(sb.toString(), sessionManager)
+    }
+
+    private fun buildNetworkSummary(sessionManager: SessionManager): String {
+        val ctx = MeshApplication.appContext
+        val vpnState = if (ctx != null) {
+            try {
+                val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                val activeCaps = cm?.getNetworkCapabilities(cm.activeNetwork)
+                @Suppress("DEPRECATION")
+                val hasVpn = cm?.allNetworks?.any { net ->
+                    cm.getNetworkCapabilities(net)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+                } == true
+                val activeVpn = activeCaps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+                val boundNet = cm?.boundNetworkForProcess != null
+                "vpnPresent=$hasVpn, activeVpn=$activeVpn, processBound=$boundNet"
+            } catch (_: Exception) {
+                "vpn=unknown"
+            }
+        } else {
+            "vpn=no_ctx"
+        }
+        return "bypassVpn=${sessionManager.bypassVpnForNetwork}, $vpnState"
     }
 
     private fun redactFio(text: String, sessionManager: SessionManager): String {

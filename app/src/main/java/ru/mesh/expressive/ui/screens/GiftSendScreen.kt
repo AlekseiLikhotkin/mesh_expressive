@@ -12,8 +12,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -202,7 +202,7 @@ fun GiftSendScreen(
                 navigationIcon = {
                     ExpressiveIconButton(tooltipText = "Назад", onClick = { viewModel.closeGiftSend() }) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = "Назад"
                         )
                     }
@@ -218,7 +218,7 @@ fun GiftSendScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Star,
+                                imageVector = Icons.Rounded.Star,
                                 contentDescription = null,
                                 tint = StarGold,
                                 modifier = Modifier.size(16.dp)
@@ -285,7 +285,7 @@ fun GiftSendScreen(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Icon(
-                                imageVector = Icons.Default.Star,
+                                imageVector = Icons.Rounded.Star,
                                 contentDescription = null,
                                 tint = StarGold,
                                 modifier = Modifier.size(22.dp)
@@ -329,7 +329,7 @@ fun GiftSendScreen(
                             Spacer(modifier = Modifier.width(10.dp))
                             Text("Отправка...")
                         } else {
-                            Icon(imageVector = Icons.Default.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(imageVector = Icons.Rounded.Send, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = "Подарить ($giftCost",
@@ -338,7 +338,7 @@ fun GiftSendScreen(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Icon(
-                                imageVector = Icons.Default.Star,
+                                imageVector = Icons.Rounded.Star,
                                 contentDescription = null,
                                 tint = StarGold,
                                 modifier = Modifier.size(16.dp)
@@ -437,7 +437,7 @@ fun GiftSendScreen(
                                         )
                                         Spacer(modifier = Modifier.width(3.dp))
                                         Icon(
-                                            imageVector = Icons.Default.Star,
+                                            imageVector = Icons.Rounded.Star,
                                             contentDescription = null,
                                             tint = StarGold,
                                             modifier = Modifier.size(16.dp)
@@ -498,7 +498,7 @@ fun GiftSendScreen(
                                     label = { Text(category.label) },
                                     shape = PillShape,
                                     leadingIcon = if (isCatSelected) {
-                                        { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
+                                        { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
                                     } else null
                                 )
                             }
@@ -628,12 +628,12 @@ fun GiftSendScreen(
                                 onValueChange = { recipientSearchQuery = it },
                                 placeholder = { Text("Поиск по имени или ID...") },
                                 leadingIcon = {
-                                    Icon(Icons.Default.Search, contentDescription = null)
+                                    Icon(Icons.Rounded.Search, contentDescription = null)
                                 },
                                 trailingIcon = {
                                     if (recipientSearchQuery.isNotEmpty()) {
                                         ExpressiveIconButton(tooltipText = "Очистить", onClick = { recipientSearchQuery = "" }) {
-                                            Icon(Icons.Default.Clear, contentDescription = "Очистить")
+                                            Icon(Icons.Rounded.Clear, contentDescription = "Очистить")
                                         }
                                     }
                                 },
@@ -680,7 +680,7 @@ fun GiftSendScreen(
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Default.Person,
+                                                imageVector = Icons.Rounded.Person,
                                                 contentDescription = null,
                                                 tint = if (isSelfSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onTertiaryContainer,
                                                 modifier = Modifier.size(22.dp)
@@ -820,12 +820,12 @@ fun GiftSendScreen(
                                 label = { Text("Gamification ID получателя") },
                                 placeholder = { Text("Например: AAC10369") },
                                 leadingIcon = {
-                                    Icon(Icons.Default.Person, contentDescription = null)
+                                    Icon(Icons.Rounded.Person, contentDescription = null)
                                 },
                                 trailingIcon = {
                                     if (manualRecipientId.isNotEmpty()) {
                                         ExpressiveIconButton(tooltipText = "Очистить", onClick = { manualRecipientId = "" }) {
-                                            Icon(Icons.Default.Clear, contentDescription = "Очистить")
+                                            Icon(Icons.Rounded.Clear, contentDescription = "Очистить")
                                         }
                                     }
                                 },
@@ -898,7 +898,7 @@ fun GiftSendScreen(
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(
-                                imageVector = if (isAnonymous) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                imageVector = if (isAnonymous) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
                                 contentDescription = null,
                                 tint = if (isAnonymous) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(24.dp)
@@ -939,7 +939,7 @@ fun GiftSendScreen(
             },
             icon = {
                 Icon(
-                    imageVector = if (isSuccessResult) Icons.Default.CheckCircle else Icons.Default.Error,
+                    imageVector = if (isSuccessResult) Icons.Rounded.CheckCircle else Icons.Rounded.Error,
                     contentDescription = null,
                     tint = if (isSuccessResult) ScoreGreen else MaterialTheme.colorScheme.error,
                     modifier = Modifier.size(40.dp)
@@ -1019,7 +1019,7 @@ fun GiftItemCard(
                     )
                 } else {
                     Icon(
-                        imageVector = Icons.Default.CardGiftcard,
+                        imageVector = Icons.Rounded.CardGiftcard,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(44.dp)
@@ -1037,7 +1037,7 @@ fun GiftItemCard(
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                imageVector = Icons.Default.Check,
+                                imageVector = Icons.Rounded.Check,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onPrimary,
                                 modifier = Modifier.size(14.dp)
@@ -1072,7 +1072,7 @@ fun GiftItemCard(
                 )
                 Spacer(modifier = Modifier.width(3.dp))
                 Icon(
-                    imageVector = Icons.Default.Star,
+                    imageVector = Icons.Rounded.Star,
                     contentDescription = null,
                     tint = StarGold,
                     modifier = Modifier.size(15.dp)

@@ -1001,6 +1001,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                                 cachedCandidates = collegeCandidates
                                 dynamicProfileId = firstProfile.id
                                 sessionManager.profileId = dynamicProfileId.toString()
+                                sessionManager.selectedRegionId = RegionRegistry.REGION_MOSCOW_COLLEGE
+                                RegionRegistry.setActiveRegion(RegionRegistry.REGION_MOSCOW_COLLEGE)
                                 applyRoleId(roleIdFor(firstProfile, isCollege = true))
                             }
                         }
@@ -1057,8 +1059,13 @@ class MeshRepository(val sessionManager: SessionManager) {
                     }
                     val probedCollege = probeProfileCandidates(collegeCandidates, dynamicProfileId, isCollege = true)
                     val collegeMobileResp = probedCollege?.first
-                    val resolvedCollegeId = probedCollege?.second ?: dynamicProfileId
-                    if (collegeMobileResp != null && collegeMobileResp.isSuccessful && hasUsableProfileBody(collegeMobileResp)) {
+                    val hasCollegeMobileSuccess = collegeMobileResp != null && collegeMobileResp.isSuccessful && hasUsableProfileBody(collegeMobileResp)
+                    val resolvedCollegeId = if (hasCollegeMobileSuccess) {
+                        probedCollege!!.second
+                    } else {
+                        collegeCandidates.firstOrNull()?.id ?: dynamicProfileId
+                    }
+                    if (hasCollegeMobileSuccess || collegeCandidates.isNotEmpty()) {
                         val matchedRoleId = RegionRegistry.collegeRoleId
                         if (resolvedCollegeId != prevProfileId && resolvedCollegeId > 0L) {
                             dynamicStudentId = 0L
@@ -1067,13 +1074,17 @@ class MeshRepository(val sessionManager: SessionManager) {
                             _studentProfile.value = StudentProfile()
                         }
                         sessionManager.collegeRoleId = matchedRoleId
-                        dynamicProfileId = resolvedCollegeId
-                        sessionManager.profileId = resolvedCollegeId.toString()
+                        if (resolvedCollegeId > 0L) {
+                            dynamicProfileId = resolvedCollegeId
+                            sessionManager.profileId = resolvedCollegeId.toString()
+                        }
                         sessionManager.selectedRegionId = RegionRegistry.REGION_MOSCOW_COLLEGE
-                        mobileProfileResp = collegeMobileResp
+                        if (collegeMobileResp != null) {
+                            mobileProfileResp = collegeMobileResp
+                        }
                         ru.mesh.expressive.util.RegionDiagnosticsLog.log(
                             "COLLEGE_AUTO",
-                            "Auto-switched region to MOSCOW_COLLEGE (profileId=$resolvedCollegeId, role=${RegionRegistry.collegeRoleId}, ${ru.mesh.expressive.data.local.TokenUtils.describeJwtForDiagnostics(curRaw)})"
+                            "Auto-switched region to MOSCOW_COLLEGE (profileId=$resolvedCollegeId, role=${RegionRegistry.collegeRoleId}, mobileOk=$hasCollegeMobileSuccess, ${ru.mesh.expressive.data.local.TokenUtils.describeJwtForDiagnostics(curRaw)})"
                         )
                     } else {
                         sessionManager.collegeRoleId = prevRoleId
@@ -1086,30 +1097,40 @@ class MeshRepository(val sessionManager: SessionManager) {
             }
 
             if (!mobileProfileResp.isSuccessful || mobileProfileResp.body() == null) {
-                try {
-                    val (curRaw, curBearer) = currentRawAndBearer()
-                    val webProfileResp = MeshNetworkClient.familyWebApi.getProfile(
-                        token = curRaw,
-                        profileId = dynamicProfileId,
-                        bearerToken = curBearer,
-                        skipUnauthNotify = "1"
-                    )
-                    if (webProfileResp.isSuccessful && webProfileResp.body() != null) {
-                        if (mobileProfileResp.code() == 401) {
-                            ru.mesh.expressive.util.RegionDiagnosticsLog.log(
-                                "AUTH_PROBE",
-                                "mobile 401 while web 200 (rgn=${RegionRegistry.currentRegion.rgn}, pid=$dynamicProfileId, role=${RegionRegistry.collegeRoleId}, ${ru.mesh.expressive.data.local.TokenUtils.describeJwtForDiagnostics(curRaw)})"
-                            )
-                        }
-                        mobileProfileResp = webProfileResp
-                    } else if (mobileProfileResp.code() == 401 || webProfileResp.code() == 401) {
+                val (curRaw, curBearer) = currentRawAndBearer()
+                if (RegionRegistry.currentRegion.isCollege) {
+                    if (mobileProfileResp.code() == 401) {
                         ru.mesh.expressive.util.RegionDiagnosticsLog.log(
                             "AUTH_PROBE",
-                            "Profile 401 (rgn=${RegionRegistry.currentRegion.rgn}, pid=$dynamicProfileId, role=${RegionRegistry.collegeRoleId}, ${ru.mesh.expressive.data.local.TokenUtils.describeJwtForDiagnostics(curRaw)})"
+                            "College profile 401 (rgn=${RegionRegistry.currentRegion.rgn}, pid=$dynamicProfileId, role=${RegionRegistry.collegeRoleId}, ${ru.mesh.expressive.data.local.TokenUtils.describeJwtForDiagnostics(curRaw)})"
                         )
                         notifyUnauthorized()
                     }
-                } catch (_: Exception) {}
+                } else {
+                    try {
+                        val webProfileResp = MeshNetworkClient.familyWebApi.getProfile(
+                            token = curRaw,
+                            profileId = dynamicProfileId,
+                            bearerToken = curBearer,
+                            skipUnauthNotify = "1"
+                        )
+                        if (webProfileResp.isSuccessful && webProfileResp.body() != null) {
+                            if (mobileProfileResp.code() == 401) {
+                                ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                                    "AUTH_PROBE",
+                                    "mobile 401 while web 200 (rgn=${RegionRegistry.currentRegion.rgn}, pid=$dynamicProfileId, role=${RegionRegistry.collegeRoleId}, ${ru.mesh.expressive.data.local.TokenUtils.describeJwtForDiagnostics(curRaw)})"
+                                )
+                            }
+                            mobileProfileResp = webProfileResp
+                        } else if (mobileProfileResp.code() == 401 || webProfileResp.code() == 401) {
+                            ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                                "AUTH_PROBE",
+                                "Profile 401 (rgn=${RegionRegistry.currentRegion.rgn}, pid=$dynamicProfileId, role=${RegionRegistry.collegeRoleId}, ${ru.mesh.expressive.data.local.TokenUtils.describeJwtForDiagnostics(curRaw)})"
+                            )
+                            notifyUnauthorized()
+                        }
+                    } catch (_: Exception) {}
+                }
             }
 
             val profileResp = mobileProfileResp
@@ -1308,6 +1329,9 @@ class MeshRepository(val sessionManager: SessionManager) {
                 mobileCall(bearer)
             } catch (_: Exception) {
                 null
+            }
+            if (RegionRegistry.currentRegion.isCollege) {
+                return mobileResp ?: mobileCall(bearer)
             }
             if (mobileResp != null && mobileResp.isSuccessful && mobileResp.body() != null) {
                 return mobileResp
@@ -2804,7 +2828,12 @@ class MeshRepository(val sessionManager: SessionManager) {
         var orgId = _studentProfile.value.globalSchoolId
         if (orgId <= 0L) {
             runCatching {
-                val profResp = MeshNetworkClient.familyWebApi.getProfile(bearerToken)
+                val rawToken = token.removePrefix("Bearer ").trim()
+                val profResp = MeshNetworkClient.familyWebApi.getProfile(
+                    token = rawToken,
+                    profileId = profileId,
+                    bearerToken = bearerToken
+                )
                 val child = profResp.body()?.children?.firstOrNull()
                 orgId = child?.school?.globalSchoolId ?: child?.school?.id ?: 0L
                 if (orgId > 0L) {
@@ -5642,9 +5671,14 @@ class MeshRepository(val sessionManager: SessionManager) {
     suspend fun fetchCollegeStudentCard(): ru.mesh.expressive.data.remote.StudentCardDTO? = withContext(Dispatchers.IO) {
         val token = sessionManager.authToken ?: return@withContext null
         val bearer = if (token.startsWith("Bearer ")) token else "Bearer $token"
+        val profileId = sessionManager.profileId.toLongOrNull() ?: 0L
         val studentId = sessionManager.studentId.takeIf { it > 0L } ?: return@withContext null
         runCatching {
-            val resp = MeshNetworkClient.familyMobileApi.getStudentCard(bearer, studentId = studentId)
+            val resp = MeshNetworkClient.familyMobileApi.getStudentCard(
+                token = bearer,
+                profileId = profileId,
+                studentId = studentId
+            )
             if (resp.isSuccessful) resp.body() else null
         }.getOrNull()
     }
@@ -5652,9 +5686,14 @@ class MeshRepository(val sessionManager: SessionManager) {
     suspend fun createCollegeStudentCardQr(): ru.mesh.expressive.data.remote.StudentCardQrDTO? = withContext(Dispatchers.IO) {
         val token = sessionManager.authToken ?: return@withContext null
         val bearer = if (token.startsWith("Bearer ")) token else "Bearer $token"
+        val profileId = sessionManager.profileId.toLongOrNull() ?: 0L
         val studentId = sessionManager.studentId.takeIf { it > 0L } ?: return@withContext null
         runCatching {
-            val resp = MeshNetworkClient.familyMobileApi.createStudentCardQr(bearer, studentId = studentId)
+            val resp = MeshNetworkClient.familyMobileApi.createStudentCardQr(
+                token = bearer,
+                profileId = profileId,
+                studentId = studentId
+            )
             if (resp.isSuccessful) resp.body() else null
         }.getOrNull()
     }

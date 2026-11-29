@@ -13,8 +13,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import ru.mesh.expressive.ui.components.expressiveBounceClick
 import androidx.compose.runtime.*
@@ -95,7 +95,7 @@ fun ClassmatesScreen(viewModel: MeshMainViewModel) {
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.Groups,
+                                        imageVector = Icons.Rounded.Groups,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.onPrimary,
                                         modifier = Modifier.size(30.dp)
@@ -164,7 +164,7 @@ fun ClassmatesScreen(viewModel: MeshMainViewModel) {
                                 )
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.ContentCopy,
+                                    imageVector = Icons.Rounded.ContentCopy,
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -195,7 +195,7 @@ fun ClassmatesScreen(viewModel: MeshMainViewModel) {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Cake,
+                                imageVector = Icons.Rounded.Cake,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onTertiaryContainer,
                                 modifier = Modifier.size(28.dp)
@@ -225,11 +225,11 @@ fun ClassmatesScreen(viewModel: MeshMainViewModel) {
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
                     placeholder = { Text("Поиск одноклассника...") },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
                             ExpressiveIconButton(tooltipText = "Очистить", onClick = { searchQuery = "" }) {
-                                Icon(Icons.Default.Close, contentDescription = "Очистить")
+                                Icon(Icons.Rounded.Close, contentDescription = "Очистить")
                             }
                         }
                     },
@@ -250,7 +250,7 @@ fun ClassmatesScreen(viewModel: MeshMainViewModel) {
                     ExpressiveEmptyState(
                         title = if (isClassmatesLoading || isRefreshing) "Загрузка..." else "Здесь ничего нет",
                         subtitle = subtitleText,
-                        icon = Icons.Default.PeopleOutline
+                        icon = Icons.Rounded.PeopleOutline
                     )
                 }
             } else {
@@ -290,7 +290,7 @@ fun ClassmatesScreen(viewModel: MeshMainViewModel) {
                                         if (classmate.isBirthdayToday) {
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Icon(
-                                                imageVector = Icons.Default.Cake,
+                                                imageVector = Icons.Rounded.Cake,
                                                 contentDescription = null,
                                                 tint = StarGold,
                                                 modifier = Modifier.size(16.dp)
@@ -307,7 +307,7 @@ fun ClassmatesScreen(viewModel: MeshMainViewModel) {
                             }
 
                             Icon(
-                                imageVector = Icons.Default.ChevronRight,
+                                imageVector = Icons.Rounded.ChevronRight,
                                 contentDescription = null,
                                 modifier = Modifier.size(20.dp),
                                 tint = if (classmate.isCurrentUser) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.6f) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
@@ -371,7 +371,7 @@ fun ClassmateDetailBottomSheet(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            imageVector = Icons.Default.Person,
+                            imageVector = Icons.Rounded.Person,
                             contentDescription = null,
                             tint = if (classmate.isCurrentUser) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier.size(22.dp)
@@ -434,7 +434,7 @@ fun ClassmateDetailBottomSheet(
                             }
                         ) {
                             Icon(
-                                Icons.Default.ContentCopy,
+                                Icons.Rounded.ContentCopy,
                                 contentDescription = "Копировать Person ID",
                                 tint = MaterialTheme.colorScheme.primary
                             )
@@ -478,7 +478,7 @@ fun ClassmateDetailBottomSheet(
                             }
                         ) {
                             Icon(
-                                Icons.Default.ContentCopy,
+                                Icons.Rounded.ContentCopy,
                                 contentDescription = "Копировать Gamification ID",
                                 tint = MaterialTheme.colorScheme.primary
                             )
@@ -522,7 +522,7 @@ fun ClassmateDetailBottomSheet(
                             }
                         ) {
                             Icon(
-                                Icons.Default.ContentCopy,
+                                Icons.Rounded.ContentCopy,
                                 contentDescription = "Копировать Profile ID",
                                 tint = MaterialTheme.colorScheme.primary
                             )

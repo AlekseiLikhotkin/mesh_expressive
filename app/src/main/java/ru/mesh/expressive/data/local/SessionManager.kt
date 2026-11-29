@@ -146,6 +146,22 @@ class SessionManager(context: Context) {
         get() = prefs.getString("oauth_client_secret_po", null)
         set(value) = prefs.edit().putString("oauth_client_secret_po", value).apply()
 
+    var oauthClientRegisteredAt: Long
+        get() = prefs.getLong("oauth_client_registered_at", 0L)
+        set(value) = prefs.edit().putLong("oauth_client_registered_at", value).apply()
+
+    var oauthClientRegisteredAtPo: Long
+        get() = prefs.getLong("oauth_client_registered_at_po", 0L)
+        set(value) = prefs.edit().putLong("oauth_client_registered_at_po", value).apply()
+
+    var oauthClientDeviceType: String?
+        get() = prefs.getString("oauth_client_device_type", null)
+        set(value) = prefs.edit().putString("oauth_client_device_type", value).apply()
+
+    var oauthClientDeviceTypePo: String?
+        get() = prefs.getString("oauth_client_device_type_po", null)
+        set(value) = prefs.edit().putString("oauth_client_device_type_po", value).apply()
+
     var oauthCodeVerifier: String?
         get() = prefs.getString("oauth_code_verifier", null)
         set(value) = prefs.edit().putString("oauth_code_verifier", value).apply()
@@ -373,6 +389,65 @@ class SessionManager(context: Context) {
     var isAmoledDark: Boolean
         get() = prefs.getBoolean("is_amoled_dark", false)
         set(value) = prefs.edit().putBoolean("is_amoled_dark", value).apply()
+
+    var dockStyle: String
+        get() = prefs.getString("dock_style", "CONNECTED") ?: "CONNECTED"
+        set(value) = prefs.edit().putString("dock_style", value).apply()
+
+    var dockRightAction: String
+        get() = prefs.getString("dock_right_action", "SETTINGS") ?: "SETTINGS"
+        set(value) = prefs.edit().putString("dock_right_action", value).apply()
+
+    var accentPresetId: String
+        get() {
+            val saved = prefs.getString("accent_preset_id", null)
+            if (!saved.isNullOrBlank()) return saved
+            return if (isMonetEnabled) "MONET" else "MONET"
+        }
+        set(value) = prefs.edit().putString("accent_preset_id", value).apply()
+
+    var customAccentArgb: Int
+        get() = prefs.getInt("custom_accent_argb", 0xFF6750A4.toInt())
+        set(value) = prefs.edit().putInt("custom_accent_argb", value).apply()
+
+    var wallpaperAccentArgb: Int
+        get() = prefs.getInt("wallpaper_accent_argb", 0xFF6750A4.toInt())
+        set(value) = prefs.edit().putInt("wallpaper_accent_argb", value).apply()
+
+    var wallpaperPath: String?
+        get() = prefs.getString("wallpaper_path", null)
+        set(value) {
+            if (value == null) prefs.edit().remove("wallpaper_path").apply()
+            else prefs.edit().putString("wallpaper_path", value).apply()
+        }
+
+    var wallpaperDim: Float
+        get() = prefs.getFloat("wallpaper_dim", 0.35f)
+        set(value) = prefs.edit().putFloat("wallpaper_dim", value).apply()
+
+    var wallpaperBlur: Float
+        get() = prefs.getFloat("wallpaper_blur", 0f)
+        set(value) = prefs.edit().putFloat("wallpaper_blur", value).apply()
+
+    var isTranslucentCards: Boolean
+        get() = prefs.getBoolean("is_translucent_cards", false)
+        set(value) = prefs.edit().putBoolean("is_translucent_cards", value).apply()
+
+    var cardOpacity: Float
+        get() = prefs.getFloat("card_opacity", 0.75f)
+        set(value) = prefs.edit().putFloat("card_opacity", value).apply()
+
+    var dockTabsOrder: String
+        get() = prefs.getString("dock_tabs_order", "DASHBOARD,SCHEDULE,HOMEWORK,MARKS")
+            ?: "DASHBOARD,SCHEDULE,HOMEWORK,MARKS"
+        set(value) = prefs.edit().putString("dock_tabs_order", value).apply()
+
+    var drawerVisibleTabs: String
+        get() = prefs.getString(
+            "drawer_visible_tabs",
+            "MEALS,ATTENDANCE,CLASSMATES,PORTFOLIO,GIFTS,RATING,SETTINGS"
+        ) ?: "MEALS,ATTENDANCE,CLASSMATES,PORTFOLIO,GIFTS,RATING,SETTINGS"
+        set(value) = prefs.edit().putString("drawer_visible_tabs", value).apply()
 
     var studyPeriodMode: String
         get() = prefs.getString("study_period_mode", "AUTO") ?: "AUTO"

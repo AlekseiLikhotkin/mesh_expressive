@@ -11,7 +11,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -31,6 +31,7 @@ import ru.mesh.expressive.ui.components.M3ConnectedButtonGroup
 import ru.mesh.expressive.ui.components.expressiveBounceClick
 import ru.mesh.expressive.ui.theme.*
 import ru.mesh.expressive.ui.components.ExpressiveIconButton
+import ru.mesh.expressive.ui.components.searchHighlight
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
 
 @Composable
@@ -90,6 +91,30 @@ fun HomeworkScreen(viewModel: MeshMainViewModel) {
     }
 
     val totalCount = homeworkList.size
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val pendingHomeworkScrollId by viewModel.pendingHomeworkScrollId.collectAsState()
+    var highlightedHomeworkId by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(pendingHomeworkScrollId, filteredList, filter) {
+        val targetId = pendingHomeworkScrollId ?: return@LaunchedEffect
+        val idx = filteredList.indexOfFirst { it.id == targetId }
+        if (idx >= 0) {
+            highlightedHomeworkId = targetId
+            listState.animateScrollToItem(2 + idx)
+            viewModel.clearPendingHomeworkScrollId()
+        } else if (filter != "Все") {
+            filter = "Все"
+        } else {
+            viewModel.clearPendingHomeworkScrollId()
+        }
+    }
+
+    LaunchedEffect(highlightedHomeworkId) {
+        if (highlightedHomeworkId != null) {
+            kotlinx.coroutines.delay(1600)
+            highlightedHomeworkId = null
+        }
+    }
 
     ExpressivePullToRefreshBox(
         isRefreshing = isRefreshing,
@@ -97,6 +122,7 @@ fun HomeworkScreen(viewModel: MeshMainViewModel) {
         modifier = Modifier.fillMaxSize()
     ) {
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 16.dp),
@@ -182,7 +208,7 @@ fun HomeworkScreen(viewModel: MeshMainViewModel) {
                     ExpressiveEmptyState(
                         title = "Здесь ничего нет",
                         subtitle = emptySubtitle,
-                        icon = if (filter == "Невыполненные") Icons.Default.CheckCircleOutline else Icons.Default.Inbox
+                        icon = if (filter == "Невыполненные") Icons.Rounded.CheckCircleOutline else Icons.Rounded.Inbox
                     )
                 }
             } else {
@@ -193,7 +219,9 @@ fun HomeworkScreen(viewModel: MeshMainViewModel) {
                         MaterialTheme.colorScheme.surfaceContainerLow
 
                     Card(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .searchHighlight(highlightedHomeworkId == hw.id, cornerRadius = 16.dp),
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = hwColor)
                     ) {
@@ -213,7 +241,7 @@ fun HomeworkScreen(viewModel: MeshMainViewModel) {
                                 modifier = Modifier.size(36.dp)
                             ) {
                                 Icon(
-                                    imageVector = if (hw.isDone) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                                    imageVector = if (hw.isDone) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
                                     contentDescription = if (hw.isDone) "Выполнено" else "Отметить",
                                     tint = if (hw.isDone) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                                     modifier = Modifier.size(24.dp)
@@ -289,7 +317,7 @@ fun HomeworkScreen(viewModel: MeshMainViewModel) {
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Default.OpenInNew,
+                                                imageVector = Icons.Rounded.OpenInNew,
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.onSecondaryContainer,
                                                 modifier = Modifier.size(12.dp)

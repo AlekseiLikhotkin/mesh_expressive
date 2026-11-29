@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+import java.util.Locale
 import ru.mesh.expressive.data.local.SessionManager
 import ru.mesh.expressive.data.model.*
 import ru.mesh.expressive.data.remote.GitHubReleaseInfo
@@ -35,6 +36,18 @@ enum class RatingPeriodMode(val title: String) {
     SEMESTER("За полугодие"),
     MONTH("За месяц")
 }
+
+data class DockSearchResult(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val type: String,
+    val targetTab: MainTab,
+    val subjectKey: String? = null,
+    val homeworkId: String? = null,
+    val lessonSubject: String? = null,
+    val settingsTabKey: String? = null
+)
 
 class MeshMainViewModel(
     val repository: MeshRepository,
@@ -112,6 +125,57 @@ class MeshMainViewModel(
 
     private val _isAmoledDark = MutableStateFlow(sessionManager.isAmoledDark)
     val isAmoledDark: StateFlow<Boolean> = _isAmoledDark.asStateFlow()
+
+    private val _dockStyle = MutableStateFlow(sessionManager.dockStyle)
+    val dockStyle: StateFlow<String> = _dockStyle.asStateFlow()
+
+    private val _dockRightAction = MutableStateFlow(sessionManager.dockRightAction)
+    val dockRightAction: StateFlow<String> = _dockRightAction.asStateFlow()
+
+    private val _accentPresetId = MutableStateFlow(sessionManager.accentPresetId)
+    val accentPresetId: StateFlow<String> = _accentPresetId.asStateFlow()
+
+    private val _customAccentArgb = MutableStateFlow(sessionManager.customAccentArgb)
+    val customAccentArgb: StateFlow<Int> = _customAccentArgb.asStateFlow()
+
+    private val _wallpaperAccentArgb = MutableStateFlow(sessionManager.wallpaperAccentArgb)
+    val wallpaperAccentArgb: StateFlow<Int> = _wallpaperAccentArgb.asStateFlow()
+
+    private val _wallpaperPath = MutableStateFlow(sessionManager.wallpaperPath)
+    val wallpaperPath: StateFlow<String?> = _wallpaperPath.asStateFlow()
+
+    private val _wallpaperDim = MutableStateFlow(sessionManager.wallpaperDim)
+    val wallpaperDim: StateFlow<Float> = _wallpaperDim.asStateFlow()
+
+    private val _wallpaperBlur = MutableStateFlow(sessionManager.wallpaperBlur)
+    val wallpaperBlur: StateFlow<Float> = _wallpaperBlur.asStateFlow()
+
+    private val _isTranslucentCards = MutableStateFlow(sessionManager.isTranslucentCards)
+    val isTranslucentCards: StateFlow<Boolean> = _isTranslucentCards.asStateFlow()
+
+    private val _cardOpacity = MutableStateFlow(sessionManager.cardOpacity)
+    val cardOpacity: StateFlow<Float> = _cardOpacity.asStateFlow()
+
+    private val _dockTabs = MutableStateFlow(parseDockTabs(sessionManager.dockTabsOrder))
+    val dockTabs: StateFlow<List<MainTab>> = _dockTabs.asStateFlow()
+
+    private val _drawerVisibleTabs = MutableStateFlow(parseDrawerVisibleTabs(sessionManager.drawerVisibleTabs))
+    val drawerVisibleTabs: StateFlow<Set<MainTab>> = _drawerVisibleTabs.asStateFlow()
+
+    private val _pendingMarkSubjectScroll = MutableStateFlow<String?>(null)
+    val pendingMarkSubjectScroll: StateFlow<String?> = _pendingMarkSubjectScroll.asStateFlow()
+
+    private val _pendingHomeworkScrollId = MutableStateFlow<String?>(null)
+    val pendingHomeworkScrollId: StateFlow<String?> = _pendingHomeworkScrollId.asStateFlow()
+
+    private val _pendingScheduleSubjectScroll = MutableStateFlow<String?>(null)
+    val pendingScheduleSubjectScroll: StateFlow<String?> = _pendingScheduleSubjectScroll.asStateFlow()
+
+    private val _pendingSettingsTab = MutableStateFlow<String?>(null)
+    val pendingSettingsTab: StateFlow<String?> = _pendingSettingsTab.asStateFlow()
+
+    private val _pendingSettingsCardKey = MutableStateFlow<String?>(null)
+    val pendingSettingsCardKey: StateFlow<String?> = _pendingSettingsCardKey.asStateFlow()
 
     private val _studyPeriodMode = MutableStateFlow(sessionManager.studyPeriodMode)
     val studyPeriodMode: StateFlow<String> = _studyPeriodMode.asStateFlow()
@@ -529,6 +593,9 @@ class MeshMainViewModel(
     }
 
     init {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            ru.mesh.expressive.ui.theme.prewarmPresetSchemes()
+        }
         viewModelScope.launch {
             repository.unauthorizedEvent.collect {
                 triggerTokenRefresh()
@@ -775,6 +842,397 @@ class MeshMainViewModel(
     fun toggleAmoledDark(enabled: Boolean) {
         sessionManager.isAmoledDark = enabled
         _isAmoledDark.value = enabled
+    }
+
+    fun setDockStyle(style: String) {
+        val normalized = if (style == "CAPSULE") "CAPSULE" else "CONNECTED"
+        sessionManager.dockStyle = normalized
+        _dockStyle.value = normalized
+    }
+
+    fun setDockRightAction(action: String) {
+        val normalized = when (action) {
+            "SETTINGS", "SEARCH", "DRAWER", "NONE" -> action
+            else -> "SETTINGS"
+        }
+        sessionManager.dockRightAction = normalized
+        _dockRightAction.value = normalized
+    }
+
+    fun setAccentPreset(id: String, customArgb: Int? = null) {
+        sessionManager.accentPresetId = id
+        _accentPresetId.value = id
+        sessionManager.isMonetEnabled = (id == "MONET")
+        if (customArgb != null) {
+            sessionManager.customAccentArgb = customArgb
+            _customAccentArgb.value = customArgb
+        }
+    }
+
+    fun setWallpaper(path: String?) {
+        sessionManager.wallpaperPath = path
+        _wallpaperPath.value = path
+        if (!path.isNullOrBlank()) {
+            val extracted = ru.mesh.expressive.ui.theme.extractWallpaperSeedColor(path)
+            if (extracted != null) {
+                val argb = android.graphics.Color.argb(
+                    (extracted.alpha * 255f + 0.5f).toInt().coerceIn(0, 255),
+                    (extracted.red * 255f + 0.5f).toInt().coerceIn(0, 255),
+                    (extracted.green * 255f + 0.5f).toInt().coerceIn(0, 255),
+                    (extracted.blue * 255f + 0.5f).toInt().coerceIn(0, 255)
+                )
+                sessionManager.wallpaperAccentArgb = argb
+                _wallpaperAccentArgb.value = argb
+            }
+        } else if (_accentPresetId.value == ru.mesh.expressive.ui.theme.ACCENT_WALLPAPER_ID) {
+            setAccentPreset(ru.mesh.expressive.ui.theme.ACCENT_MONET_ID)
+        }
+    }
+
+    fun setWallpaperDim(dim: Float) {
+        val clamped = dim.coerceIn(0f, 0.9f)
+        sessionManager.wallpaperDim = clamped
+        _wallpaperDim.value = clamped
+    }
+
+    fun setWallpaperBlur(blur: Float) {
+        val clamped = blur.coerceIn(0f, 50f)
+        sessionManager.wallpaperBlur = clamped
+        _wallpaperBlur.value = clamped
+    }
+
+    fun toggleTranslucentCards(enabled: Boolean) {
+        sessionManager.isTranslucentCards = enabled
+        _isTranslucentCards.value = enabled
+    }
+
+    fun setCardOpacity(alpha: Float) {
+        val clamped = alpha.coerceIn(0.35f, 1f)
+        sessionManager.cardOpacity = clamped
+        _cardOpacity.value = clamped
+    }
+
+    fun setDockTabs(tabs: List<MainTab>) {
+        val sanitized = tabs.filter { it != MainTab.AUTH }.distinct().take(5)
+        if (sanitized.size < 2) return
+        sessionManager.dockTabsOrder = sanitized.joinToString(",") { it.name }
+        _dockTabs.value = sanitized
+    }
+
+    fun resetDockTabs() {
+        val defaults = DEFAULT_DOCK_TABS
+        sessionManager.dockTabsOrder = defaults.joinToString(",") { it.name }
+        _dockTabs.value = defaults
+    }
+
+    fun toggleDrawerTabVisibility(tab: MainTab, visible: Boolean) {
+        if (tab == MainTab.AUTH) return
+        if (tab == MainTab.SETTINGS && !visible) return
+        val updated = _drawerVisibleTabs.value.toMutableSet().apply {
+            if (visible) add(tab) else remove(tab)
+            add(MainTab.SETTINGS)
+        }
+        sessionManager.drawerVisibleTabs = updated.joinToString(",") { it.name }
+        _drawerVisibleTabs.value = updated
+    }
+
+    fun clearPendingMarkSubjectScroll() { _pendingMarkSubjectScroll.value = null }
+    fun clearPendingHomeworkScrollId() { _pendingHomeworkScrollId.value = null }
+    fun clearPendingScheduleSubjectScroll() { _pendingScheduleSubjectScroll.value = null }
+    fun clearPendingSettingsTab() { _pendingSettingsTab.value = null }
+    fun clearPendingSettingsCardKey() { _pendingSettingsCardKey.value = null }
+
+    fun navigateFromSearch(result: DockSearchResult) {
+        when {
+            result.subjectKey != null -> {
+                setMarksViewMode(MarksViewMode.BY_SUBJECT)
+                _pendingMarkSubjectScroll.value = result.subjectKey
+                selectTab(MainTab.MARKS)
+            }
+            result.homeworkId != null -> {
+                _pendingHomeworkScrollId.value = result.homeworkId
+                selectTab(MainTab.HOMEWORK)
+            }
+            result.lessonSubject != null -> {
+                _pendingScheduleSubjectScroll.value = result.lessonSubject
+                selectTab(MainTab.SCHEDULE)
+            }
+            result.settingsTabKey != null -> {
+                _pendingSettingsTab.value = result.settingsTabKey
+                _pendingSettingsCardKey.value = result.id
+                selectTab(MainTab.SETTINGS)
+            }
+            else -> selectTab(result.targetTab)
+        }
+    }
+
+    private fun fixEnToRuLayout(input: String): String {
+        val en = "qwertyuiop[]asdfghjkl;'zxcvbnm,."
+        val ru = "йцукенгшщзхъфывапролджэячсмитьбю"
+        val sb = StringBuilder(input.length)
+        for (ch in input) {
+            val idx = en.indexOf(ch)
+            sb.append(if (idx >= 0) ru[idx] else ch)
+        }
+        return sb.toString()
+    }
+
+    private fun damerauLevenshtein(a: String, b: String): Int {
+        val n = a.length
+        val m = b.length
+        if (n == 0) return m
+        if (m == 0) return n
+        val dp = Array(n + 1) { IntArray(m + 1) }
+        for (i in 0..n) dp[i][0] = i
+        for (j in 0..m) dp[0][j] = j
+        for (i in 1..n) {
+            for (j in 1..m) {
+                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                var v = minOf(
+                    dp[i - 1][j] + 1,
+                    dp[i][j - 1] + 1,
+                    dp[i - 1][j - 1] + cost
+                )
+                if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) {
+                    v = minOf(v, dp[i - 2][j - 2] + cost)
+                }
+                dp[i][j] = v
+            }
+        }
+        return dp[n][m]
+    }
+
+    /**
+     * Returns match rank (lower is better; null = no match). Supports exact, prefix, substring,
+     * QWERTY layout correction, and Damerau-Levenshtein distance up to 3 edits.
+     */
+    private fun fuzzyScore(rawQuery: String, vararg fields: String): Int? {
+        val q = rawQuery.trim().lowercase()
+        if (q.isEmpty()) return null
+        val qRu = fixEnToRuLayout(q)
+        val queries = if (qRu != q) listOf(q, qRu) else listOf(q)
+        var best: Int? = null
+
+        for (field in fields) {
+            val f = field.lowercase().trim()
+            if (f.isEmpty()) continue
+            val words = f.split(' ', ',', '.', ';', ':', '(', ')', '-', '—', '/')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+
+            for (variant in queries) {
+                if (f == variant) return 0
+                if (f.startsWith(variant) || words.any { it.startsWith(variant) }) {
+                    best = minOf(best ?: Int.MAX_VALUE, 1)
+                    continue
+                }
+                if (f.contains(variant)) {
+                    best = minOf(best ?: Int.MAX_VALUE, 2)
+                    continue
+                }
+                if (variant.length >= 2) {
+                    val maxAllowed = when {
+                        variant.length <= 3 -> 1
+                        variant.length <= 5 -> 2
+                        else -> 3
+                    }
+                    for (w in words) {
+                        val candidateSlice = if (w.length > variant.length + 2) w.take(variant.length + 1) else w
+                        val dFull = damerauLevenshtein(variant, w)
+                        val dPref = damerauLevenshtein(variant, candidateSlice)
+                        val d = minOf(dFull, dPref)
+                        if (d <= maxAllowed) {
+                            best = minOf(best ?: Int.MAX_VALUE, 3 + d)
+                        }
+                    }
+                    if (f.length <= variant.length + 4) {
+                        val dWhole = damerauLevenshtein(variant, f)
+                        if (dWhole <= maxAllowed) {
+                            best = minOf(best ?: Int.MAX_VALUE, 3 + dWhole)
+                        }
+                    }
+                }
+            }
+        }
+        return best
+    }
+
+    fun searchApp(query: String): List<DockSearchResult> {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) return emptyList()
+
+        val scored = mutableListOf<Pair<Int, DockSearchResult>>()
+
+        val tabEntries = listOf(
+            Triple(MainTab.DASHBOARD, "Главная", "Дашборд, сводка, сегодня"),
+            Triple(MainTab.SCHEDULE, "Расписание", "Уроки, звонки, кабинет"),
+            Triple(MainTab.HOMEWORK, "Домашние задания", "ДЗ, задания, тесты"),
+            Triple(MainTab.MARKS, "Оценки", "Успеваемость, средний балл, GPA"),
+            Triple(MainTab.EXAMS, "Экзамены", "ЕГЭ, ОГЭ, подготовка"),
+            Triple(MainTab.GIFTS, "Награды и подарки", "Звезды, квесты, магазин"),
+            Triple(MainTab.RATING, "Рейтинг", "Класс, топ, лидеры"),
+            Triple(MainTab.CLASSMATES, "Одноклассники", "Класс, ученики, дни рождения"),
+            Triple(MainTab.ATTENDANCE, "Посещаемость", "Пропуски, вход, школа"),
+            Triple(MainTab.MEALS, "Питание", "Столовая, баланс, буфет"),
+            Triple(MainTab.PORTFOLIO, "Портфолио", "Достижения, грамоты, олимпиады"),
+            Triple(MainTab.SETTINGS, "Настройки", "Оформление, тема, профиль, обои")
+        )
+        for ((tab, title, keywords) in tabEntries) {
+            val score = fuzzyScore(q, title, keywords)
+            if (score != null) {
+                scored.add(
+                    score * 10 to DockSearchResult(
+                        id = "tab_${tab.name}",
+                        title = title,
+                        subtitle = keywords,
+                        type = "TAB",
+                        targetTab = tab
+                    )
+                )
+            }
+        }
+
+        for (summary in subjectSummaries.value) {
+            val score = fuzzyScore(q, summary.subject, "средний балл оценка ${summary.subject}")
+            if (score != null) {
+                val gpa = summary.getEffectiveAverage(_showWeightedGpa.value)
+                val subtitle = if (gpa > 0.0) {
+                    String.format(Locale.US, "Средний балл: %.2f", gpa)
+                } else {
+                    "Нет оценок"
+                }
+                scored.add(
+                    (score * 10 + 1) to DockSearchResult(
+                        id = "subj_${summary.subjectId}_${summary.subject}",
+                        title = summary.subject,
+                        subtitle = subtitle,
+                        type = "SUBJECT",
+                        targetTab = MainTab.MARKS,
+                        subjectKey = summary.subject
+                    )
+                )
+            }
+        }
+
+        val todayIso = java.time.LocalDate.now().toString()
+        for (hw in homeworkList.value) {
+            val rawTarget = hw.rawTargetDate.substringBefore("T").trim()
+            val rawDue = hw.rawDueDate.substringBefore("T").trim()
+            val effIso = rawTarget.ifBlank { rawDue }
+            if (effIso.isNotBlank() && effIso < todayIso) continue
+            val labelDate = (hw.targetDate + " " + hw.dueDate).lowercase()
+            if (effIso.isBlank() && (labelDate.contains("вчера") || labelDate.contains("позавчера"))) continue
+
+            val score = fuzzyScore(q, hw.subject, hw.description, "домашнее задание дз")
+            if (score != null) {
+                val desc = hw.description.trim().replace('\n', ' ')
+                scored.add(
+                    (score * 10 + 2) to DockSearchResult(
+                        id = "hw_${hw.id}",
+                        title = hw.subject.ifBlank { "Домашнее задание" },
+                        subtitle = if (desc.length > 72) desc.take(72) + "..." else desc,
+                        type = "HOMEWORK",
+                        targetTab = MainTab.HOMEWORK,
+                        homeworkId = hw.id
+                    )
+                )
+            }
+        }
+
+        val uniqueLessons = (scheduleToday.value + scheduleTomorrow.value).distinctBy { it.subject }
+        for (lesson in uniqueLessons) {
+            val score = fuzzyScore(q, lesson.subject, lesson.room, lesson.teacherName)
+            if (score != null) {
+                val roomPart = if (lesson.room.isNotBlank()) " • каб. ${lesson.room}" else ""
+                scored.add(
+                    (score * 10 + 3) to DockSearchResult(
+                        id = "lesson_${lesson.id}_${lesson.subject}",
+                        title = "Урок: ${lesson.subject}",
+                        subtitle = "${lesson.startTime}–${lesson.endTime}$roomPart",
+                        type = "SCHEDULE",
+                        targetTab = MainTab.SCHEDULE,
+                        lessonSubject = lesson.subject
+                    )
+                )
+            }
+        }
+
+        data class SettingEntry(val id: String, val title: String, val subtitle: String, val tabKey: String)
+        val settingsEntries = listOf(
+            SettingEntry("cfg_theme", "Тема и цвета", "Оформление, Monet, акцентная палитра", "APPEARANCE"),
+            SettingEntry("cfg_wallpaper", "Обои и прозрачность", "Фон экрана, затемнение, размытие, плашки", "APPEARANCE"),
+            SettingEntry("cfg_dock", "Нижняя панель (Dock)", "Стиль панели, вкладки, кнопка действия", "APPEARANCE"),
+            SettingEntry("cfg_drawer", "Боковое меню", "Скрытие и показ разделов меню", "APPEARANCE"),
+            SettingEntry("cfg_notify", "Уведомления об оценках", "Новые оценки, точки, дни рождения", "NOTIFICATIONS"),
+            SettingEntry("cfg_gpa", "Средний балл и округление", "Пороги оценок, цель GPA, взвешенный балл", "STUDY"),
+            SettingEntry("cfg_updates", "Обновления приложения", "Проверка новой версии на GitHub", "GENERAL")
+        )
+        for (entry in settingsEntries) {
+            val score = fuzzyScore(q, entry.title, entry.subtitle)
+            if (score != null) {
+                scored.add(
+                    (score * 10 + 4) to DockSearchResult(
+                        id = entry.id,
+                        title = entry.title,
+                        subtitle = entry.subtitle,
+                        type = "SETTINGS",
+                        targetTab = MainTab.SETTINGS,
+                        settingsTabKey = entry.tabKey
+                    )
+                )
+            }
+        }
+
+        return scored
+            .sortedBy { it.first }
+            .map { it.second }
+            .distinctBy { it.id }
+            .take(16)
+    }
+
+    private fun parseDockTabs(raw: String): List<MainTab> {
+        val parsed = raw.split(",")
+            .mapNotNull { name ->
+                val trimmed = name.trim()
+                if (trimmed.isEmpty()) null
+                else runCatching { MainTab.valueOf(trimmed) }.getOrNull()
+            }
+            .filter { it != MainTab.AUTH }
+            .distinct()
+            .take(5)
+        return if (parsed.size >= 2) parsed else DEFAULT_DOCK_TABS
+    }
+
+    private fun parseDrawerVisibleTabs(raw: String): Set<MainTab> {
+        val parsed = raw.split(",")
+            .mapNotNull { name ->
+                val trimmed = name.trim()
+                if (trimmed.isEmpty()) null
+                else runCatching { MainTab.valueOf(trimmed) }.getOrNull()
+            }
+            .filter { it != MainTab.AUTH }
+            .toMutableSet()
+        if (parsed.isEmpty()) return DEFAULT_DRAWER_TABS
+        parsed.add(MainTab.SETTINGS)
+        return parsed
+    }
+
+    companion object {
+        private val DEFAULT_DOCK_TABS = listOf(
+            MainTab.DASHBOARD,
+            MainTab.SCHEDULE,
+            MainTab.HOMEWORK,
+            MainTab.MARKS
+        )
+        private val DEFAULT_DRAWER_TABS = setOf(
+            MainTab.MEALS,
+            MainTab.ATTENDANCE,
+            MainTab.CLASSMATES,
+            MainTab.PORTFOLIO,
+            MainTab.GIFTS,
+            MainTab.RATING,
+            MainTab.SETTINGS
+        )
     }
 
     fun setStudyPeriodMode(mode: String) {

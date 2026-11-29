@@ -23,9 +23,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.foundation.border
@@ -135,28 +135,54 @@ class MainActivity : ComponentActivity() {
 
             val enableSpringPhysics by mainViewModel.enableSpringPhysics.collectAsState()
             val hapticFeedbackEnabled by mainViewModel.hapticFeedbackEnabled.collectAsState()
+            val accentPresetId by mainViewModel.accentPresetId.collectAsState()
+            val customAccentArgb by mainViewModel.customAccentArgb.collectAsState()
+            val wallpaperAccentArgb by mainViewModel.wallpaperAccentArgb.collectAsState()
+            val wallpaperPath by mainViewModel.wallpaperPath.collectAsState()
+            val wallpaperDim by mainViewModel.wallpaperDim.collectAsState()
+            val wallpaperBlur by mainViewModel.wallpaperBlur.collectAsState()
+            val isTranslucentCards by mainViewModel.isTranslucentCards.collectAsState()
+            val cardOpacity by mainViewModel.cardOpacity.collectAsState()
 
-            MeshExpressiveTheme(
-                darkTheme = useDarkTheme,
-                dynamicColor = isMonetEnabled,
-                amoledDark = isAmoledDark
-            ) {
-                CompositionLocalProvider(
-                    ru.mesh.expressive.ui.components.LocalSpringPhysicsEnabled provides enableSpringPhysics,
-                    ru.mesh.expressive.ui.components.LocalHapticFeedbackEnabled provides hapticFeedbackEnabled
+            ru.mesh.expressive.ui.components.ThemeRevealHost {
+                MeshExpressiveTheme(
+                    darkTheme = useDarkTheme,
+                    dynamicColor = isMonetEnabled,
+                    amoledDark = isAmoledDark,
+                    accentId = accentPresetId,
+                    customAccentArgb = customAccentArgb,
+                    wallpaperAccentArgb = wallpaperAccentArgb,
+                    translucentCards = isTranslucentCards,
+                    cardAlpha = cardOpacity,
+                    hasWallpaper = !wallpaperPath.isNullOrBlank()
                 ) {
-                    Surface(
-                        modifier = Modifier.fillMaxSize(),
-                        color = MaterialTheme.colorScheme.background
+                    CompositionLocalProvider(
+                        ru.mesh.expressive.ui.components.LocalSpringPhysicsEnabled provides enableSpringPhysics,
+                        ru.mesh.expressive.ui.components.LocalHapticFeedbackEnabled provides hapticFeedbackEnabled
                     ) {
-                        MeshMainApp(
-                            viewModel = mainViewModel,
-                            isMonetEnabled = isMonetEnabled,
-                            onToggleMonet = {
-                                isMonetEnabled = it
-                                sessionManager.isMonetEnabled = it
+                        Surface(
+                            modifier = Modifier.fillMaxSize(),
+                            color = MaterialTheme.colorScheme.background
+                        ) {
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                if (!wallpaperPath.isNullOrBlank()) {
+                                    ru.mesh.expressive.ui.components.WallpaperBackground(
+                                        wallpaperPath = wallpaperPath,
+                                        dimAlpha = wallpaperDim,
+                                        blurRadius = wallpaperBlur,
+                                        isDarkTheme = useDarkTheme
+                                    )
+                                }
+                                MeshMainApp(
+                                    viewModel = mainViewModel,
+                                    isMonetEnabled = isMonetEnabled,
+                                    onToggleMonet = {
+                                        isMonetEnabled = it
+                                        sessionManager.isMonetEnabled = it
+                                    }
+                                )
                             }
-                        )
+                        }
                     }
                 }
             }
@@ -196,26 +222,28 @@ fun MeshMainApp(
     var frozenPrevTab by remember { mutableStateOf<MainTab?>(null) }
     val density = LocalDensity.current
 
-    // Dock tabs that support horizontal swipe gestures
-    val dockTabs = remember {
-        listOf(
-            MainTab.DASHBOARD,
-            MainTab.SCHEDULE,
-            MainTab.HOMEWORK,
-            MainTab.MARKS
-        )
-    }
+    val dockTabs by viewModel.dockTabs.collectAsState()
+    val dockStyle by viewModel.dockStyle.collectAsState()
+    val dockRightAction by viewModel.dockRightAction.collectAsState()
+    val drawerVisibleTabs by viewModel.drawerVisibleTabs.collectAsState()
+    var isSearchOpen by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
 
-    val initialDockIndex = remember {
+    val initialDockIndex = remember(dockTabs) {
         val savedTabStr = viewModel.sessionManager.startTab
         val savedTab = try { MainTab.valueOf(savedTabStr) } catch (_: Exception) { MainTab.DASHBOARD }
         val idx = dockTabs.indexOf(savedTab)
         if (idx >= 0) idx else 0
-    }
+    }.coerceIn(0, (dockTabs.size - 1).coerceAtLeast(0))
     val pagerState = rememberPagerState(
         initialPage = initialDockIndex,
         pageCount = { dockTabs.size }
     )
+
+    androidx.activity.compose.BackHandler(enabled = isSearchOpen) {
+        isSearchOpen = false
+        searchQuery = ""
+    }
 
     androidx.activity.compose.PredictiveBackHandler(
         enabled = drawerState.isOpen || isGiftSendActive || isCalculatorActive || canNavigateBack
@@ -291,7 +319,7 @@ fun MeshMainApp(
     var isDockClickAnimating by remember { mutableStateOf(false) }
 
     // Sync pager when currentTab changes (e.g. from drawer or external navigation)
-    LaunchedEffect(currentTab) {
+    LaunchedEffect(currentTab, dockTabs) {
         val targetIndex = dockTabs.indexOf(currentTab)
         if (targetIndex >= 0 && pagerState.currentPage != targetIndex && !isDockClickAnimating) {
             pagerState.scrollToPage(targetIndex)
@@ -318,29 +346,39 @@ fun MeshMainApp(
 
     val schoolServices = remember {
         listOf(
-            DrawerEntry(MainTab.MEALS, "Питание «Москвёнок»", Icons.Default.Restaurant),
-            DrawerEntry(MainTab.ATTENDANCE, "Посещаемость и ЕМИАС", Icons.Default.CheckCircle),
-            DrawerEntry(MainTab.CLASSMATES, "Мой класс", Icons.Default.Groups)
+            DrawerEntry(MainTab.MEALS, "Питание «Москвёнок»", Icons.Rounded.Restaurant),
+            DrawerEntry(MainTab.ATTENDANCE, "Посещаемость и ЕМИАС", Icons.Rounded.CheckCircle),
+            DrawerEntry(MainTab.CLASSMATES, "Мой класс", Icons.Rounded.Groups)
         )
     }
 
     val achievementServices = remember {
         listOf(
-            DrawerEntry(MainTab.PORTFOLIO, "Портфолио и Экзамены", Icons.Default.MilitaryTech),
-            DrawerEntry(MainTab.GIFTS, "Подарки и Звёзды", Icons.Default.CardGiftcard),
-            DrawerEntry(MainTab.RATING, "Рейтинг успеваемости", Icons.Default.EmojiEvents)
+            DrawerEntry(MainTab.PORTFOLIO, "Портфолио и Экзамены", Icons.Rounded.MilitaryTech),
+            DrawerEntry(MainTab.GIFTS, "Подарки и Звёзды", Icons.Rounded.CardGiftcard),
+            DrawerEntry(MainTab.RATING, "Рейтинг успеваемости", Icons.Rounded.EmojiEvents)
         )
     }
 
     val systemServices = remember(viewModel.isLoggedIn) {
         listOf(
-            DrawerEntry(MainTab.SETTINGS, "Настройки", Icons.Default.Settings),
-            DrawerEntry(MainTab.AUTH, if (viewModel.isLoggedIn) "Сменить аккаунт" else "Вход mos.ru", Icons.Default.AccountCircle)
+            DrawerEntry(MainTab.SETTINGS, "Настройки", Icons.Rounded.Settings),
+            DrawerEntry(MainTab.AUTH, if (viewModel.isLoggedIn) "Сменить аккаунт" else "Вход mos.ru", Icons.Rounded.AccountCircle)
         )
     }
 
-    val allScrubEntries = remember(schoolServices, achievementServices, systemServices) {
-        schoolServices + achievementServices + systemServices
+    val filteredSchoolServices = remember(schoolServices, drawerVisibleTabs) {
+        schoolServices.filter { it.tab in drawerVisibleTabs }
+    }
+    val filteredAchievementServices = remember(achievementServices, drawerVisibleTabs) {
+        achievementServices.filter { it.tab in drawerVisibleTabs }
+    }
+    val filteredSystemServices = remember(systemServices, drawerVisibleTabs) {
+        systemServices.filter { it.tab == MainTab.AUTH || it.tab == MainTab.SETTINGS || it.tab in drawerVisibleTabs }
+    }
+
+    val allScrubEntries = remember(filteredSchoolServices, filteredAchievementServices, filteredSystemServices) {
+        filteredSchoolServices + filteredAchievementServices + filteredSystemServices
     }
 
     var isScrubbing by remember { mutableStateOf(false) }
@@ -432,7 +470,7 @@ fun MeshMainApp(
                                     },
                                     navigationIcon = {
                                         IconButton(onClick = {}) {
-                                            Icon(Icons.Default.Menu, contentDescription = null)
+                                            Icon(Icons.Rounded.Menu, contentDescription = null)
                                         }
                                     },
                                     colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
@@ -621,55 +659,60 @@ fun MeshMainApp(
 
                             Spacer(modifier = Modifier.height(10.dp))
 
-                            // Category: Школьные сервисы
-                            Text(
-                                text = "ШКОЛЬНЫЕ СЕРВИСЫ",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(start = 24.dp, top = 8.dp, bottom = 4.dp)
-                            )
-                            schoolServices.forEach { entry ->
-                                DrawerMenuItem(
-                                    icon = entry.icon,
-                                    label = entry.label,
-                                    isSelected = currentTab == entry.tab,
-                                    modifier = Modifier.onGloballyPositioned { coords ->
-                                        itemYMap[entry.tab] = coords.boundsInRoot().top + coords.size.height / 2f
-                                    },
-                                    onClick = {
-                                        viewModel.selectTab(entry.tab)
-                                        coroutineScope.launch { drawerState.close() }
-                                    }
+                            if (filteredSchoolServices.isNotEmpty()) {
+                                // Category: Школьные сервисы
+                                Text(
+                                    text = "ШКОЛЬНЫЕ СЕРВИСЫ",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(start = 24.dp, top = 8.dp, bottom = 4.dp)
                                 )
+                                filteredSchoolServices.forEach { entry ->
+                                    DrawerMenuItem(
+                                        icon = entry.icon,
+                                        label = entry.label,
+                                        isSelected = currentTab == entry.tab,
+                                        modifier = Modifier.onGloballyPositioned { coords ->
+                                            itemYMap[entry.tab] = coords.boundsInRoot().top + coords.size.height / 2f
+                                        },
+                                        onClick = {
+                                            viewModel.selectTab(entry.tab)
+                                            coroutineScope.launch { drawerState.close() }
+                                        }
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.height(8.dp))
                             }
 
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            // Category: Активность и награды
-                            Text(
-                                text = "АКТИВНОСТЬ И НАГРАДЫ",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(start = 24.dp, top = 8.dp, bottom = 4.dp)
-                            )
-                            achievementServices.forEach { entry ->
-                                DrawerMenuItem(
-                                    icon = entry.icon,
-                                    label = entry.label,
-                                    isSelected = currentTab == entry.tab,
-                                    modifier = Modifier.onGloballyPositioned { coords ->
-                                        itemYMap[entry.tab] = coords.boundsInRoot().top + coords.size.height / 2f
-                                    },
-                                    onClick = {
-                                        viewModel.selectTab(entry.tab)
-                                        coroutineScope.launch { drawerState.close() }
-                                    }
+                            if (filteredAchievementServices.isNotEmpty()) {
+                                // Category: Активность и награды
+                                Text(
+                                    text = "АКТИВНОСТЬ И НАГРАДЫ",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(start = 24.dp, top = 8.dp, bottom = 4.dp)
                                 )
+                                filteredAchievementServices.forEach { entry ->
+                                    DrawerMenuItem(
+                                        icon = entry.icon,
+                                        label = entry.label,
+                                        isSelected = currentTab == entry.tab,
+                                        modifier = Modifier.onGloballyPositioned { coords ->
+                                            itemYMap[entry.tab] = coords.boundsInRoot().top + coords.size.height / 2f
+                                        },
+                                        onClick = {
+                                            viewModel.selectTab(entry.tab)
+                                            coroutineScope.launch { drawerState.close() }
+                                        }
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.height(12.dp))
                             }
 
-                            Spacer(modifier = Modifier.height(12.dp))
                             HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp))
                             Spacer(modifier = Modifier.height(4.dp))
 
@@ -681,7 +724,7 @@ fun MeshMainApp(
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.padding(start = 24.dp, top = 8.dp, bottom = 4.dp)
                             )
-                            systemServices.forEach { entry ->
+                            filteredSystemServices.forEach { entry ->
                                 DrawerMenuItem(
                                     icon = entry.icon,
                                     label = entry.label,
@@ -798,7 +841,7 @@ fun MeshMainApp(
                                     onClick = { coroutineScope.launch { drawerState.open() } },
                                     modifier = Modifier.onGloballyPositioned { menuTargetRect = it.boundsInRoot() }
                                 ) {
-                                    Icon(Icons.Default.Menu, contentDescription = "Меню")
+                                    Icon(Icons.Rounded.Menu, contentDescription = "Меню")
                                 }
                             },
                             actions = {
@@ -814,7 +857,7 @@ fun MeshMainApp(
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Icon(
-                                                Icons.Default.CloudOff,
+                                                Icons.Rounded.CloudOff,
                                                 contentDescription = null,
                                                 modifier = Modifier.size(13.dp),
                                                 tint = MaterialTheme.colorScheme.onErrorContainer
@@ -857,7 +900,7 @@ fun MeshMainApp(
                                             )
                                         } else {
                                             Icon(
-                                                imageVector = Icons.Default.AccountCircle,
+                                                imageVector = Icons.Rounded.AccountCircle,
                                                 contentDescription = "Профиль",
                                                 tint = MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier.size(26.dp)
@@ -899,7 +942,7 @@ fun MeshMainApp(
                         beyondBoundsPageCount = 3,
                         modifier = Modifier.fillMaxSize()
                     ) { page ->
-                        when (dockTabs[page]) {
+                        when (dockTabs.getOrNull(page)) {
                             MainTab.DASHBOARD -> DashboardScreen(
                                 viewModel = viewModel,
                                 onNavigate = { viewModel.selectTab(it) }
@@ -907,6 +950,19 @@ fun MeshMainApp(
                             MainTab.SCHEDULE -> ScheduleScreen(viewModel = viewModel)
                             MainTab.HOMEWORK -> HomeworkScreen(viewModel = viewModel)
                             MainTab.MARKS -> MarksScreen(viewModel = viewModel)
+                            MainTab.EXAMS -> PortfolioScreen(viewModel = viewModel, initialTabIndex = 3)
+                            MainTab.PORTFOLIO -> PortfolioScreen(viewModel = viewModel)
+                            MainTab.GIFTS -> GiftsScreen(viewModel = viewModel)
+                            MainTab.CLASSMATES -> ClassmatesScreen(viewModel = viewModel)
+                            MainTab.RATING -> RatingScreen(viewModel = viewModel)
+                            MainTab.ATTENDANCE -> AttendanceScreen(viewModel = viewModel)
+                            MainTab.MEALS -> MealsScreen(viewModel = viewModel)
+                            MainTab.SETTINGS -> SettingsScreen(
+                                viewModel = viewModel,
+                                isMonetEnabled = isMonetEnabled,
+                                onToggleMonet = onToggleMonet,
+                                onNavigateToAuth = { viewModel.selectTab(MainTab.AUTH) }
+                            )
                             else -> {}
                         }
                     }
@@ -949,22 +1005,101 @@ fun MeshMainApp(
                 if (currentTab != MainTab.AUTH) {
                     val isHaptic = ru.mesh.expressive.ui.components.LocalHapticFeedbackEnabled.current
                     val haptic = LocalHapticFeedback.current
-                    ExpressiveFloatingDock(
-                        currentTab = currentTab,
-                        onTabSelected = { tab ->
-                            if (isHaptic) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            viewModel.selectTab(tab)
-                            val targetIndex = dockTabs.indexOf(tab)
-                            if (targetIndex >= 0 && pagerState.currentPage != targetIndex) {
-                                coroutineScope.launch {
-                                    pagerState.scrollToPage(targetIndex)
-                                }
+                    val onDockTabSelected: (MainTab) -> Unit = { tab ->
+                        if (isHaptic) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        viewModel.selectTab(tab)
+                        val targetIndex = dockTabs.indexOf(tab)
+                        if (targetIndex >= 0 && pagerState.currentPage != targetIndex) {
+                            coroutineScope.launch {
+                                pagerState.scrollToPage(targetIndex)
+                            }
+                        }
+                    }
+                    androidx.compose.animation.AnimatedContent(
+                        targetState = isSearchOpen,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                        transitionSpec = {
+                            if (targetState) {
+                                (fadeIn(spring(dampingRatio = 1.0f, stiffness = 1600f)) +
+                                    slideInVertically(spring(dampingRatio = 0.9f, stiffness = 700f)) { it / 2 } +
+                                    androidx.compose.animation.scaleIn(initialScale = 0.92f, animationSpec = spring(dampingRatio = 0.9f, stiffness = 700f))) togetherWith
+                                    (fadeOut(spring(dampingRatio = 1.0f, stiffness = 1600f)) +
+                                        slideOutVertically(spring(dampingRatio = 0.9f, stiffness = 700f)) { it / 3 } +
+                                        androidx.compose.animation.scaleOut(targetScale = 0.94f, animationSpec = spring(dampingRatio = 0.9f, stiffness = 700f)))
+                            } else {
+                                (fadeIn(spring(dampingRatio = 1.0f, stiffness = 1600f)) +
+                                    slideInVertically(spring(dampingRatio = 0.9f, stiffness = 700f)) { it / 3 } +
+                                    androidx.compose.animation.scaleIn(initialScale = 0.94f, animationSpec = spring(dampingRatio = 0.9f, stiffness = 700f))) togetherWith
+                                    (fadeOut(spring(dampingRatio = 1.0f, stiffness = 1600f)) +
+                                        slideOutVertically(spring(dampingRatio = 0.9f, stiffness = 700f)) { it / 2 } +
+                                        androidx.compose.animation.scaleOut(targetScale = 0.92f, animationSpec = spring(dampingRatio = 0.9f, stiffness = 700f)))
                             }
                         },
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .onGloballyPositioned { dockTargetRect = it.boundsInRoot() }
-                    )
+                        label = "dock_search_morph"
+                    ) { searchActive ->
+                        if (searchActive) {
+                            val searchResults = remember(searchQuery) {
+                                viewModel.searchApp(searchQuery).map { r ->
+                                    ru.mesh.expressive.ui.components.DockSearchResultMinimal(
+                                        id = r.id,
+                                        title = r.title,
+                                        subtitle = r.subtitle,
+                                        targetTab = r.targetTab,
+                                        icon = ru.mesh.expressive.ui.components.mainTabMeta(r.targetTab).first,
+                                        payload = r
+                                    )
+                                }
+                            }
+                            ru.mesh.expressive.ui.components.DockSearchBar(
+                                query = searchQuery,
+                                onQueryChange = { searchQuery = it },
+                                results = searchResults,
+                                onResultClick = { result ->
+                                    isSearchOpen = false
+                                    searchQuery = ""
+                                    val fullResult = result.payload as? ru.mesh.expressive.ui.viewmodel.DockSearchResult
+                                    if (fullResult != null) {
+                                        viewModel.navigateFromSearch(fullResult)
+                                        val idx = dockTabs.indexOf(fullResult.targetTab)
+                                        if (idx >= 0 && pagerState.currentPage != idx) {
+                                            coroutineScope.launch { pagerState.scrollToPage(idx) }
+                                        }
+                                    } else {
+                                        onDockTabSelected(result.targetTab)
+                                    }
+                                },
+                                onDismiss = {
+                                    isSearchOpen = false
+                                    searchQuery = ""
+                                }
+                            )
+                        } else if (dockStyle == "CAPSULE") {
+                            ru.mesh.expressive.ui.components.ExpressiveCapsuleDock(
+                                currentTab = currentTab,
+                                tabs = dockTabs,
+                                onTabSelected = onDockTabSelected,
+                                rightAction = dockRightAction,
+                                onRightActionClick = {
+                                    when (dockRightAction) {
+                                        "SETTINGS" -> viewModel.selectTab(MainTab.SETTINGS)
+                                        "SEARCH" -> {
+                                            searchQuery = ""
+                                            isSearchOpen = true
+                                        }
+                                        "DRAWER" -> coroutineScope.launch { drawerState.open() }
+                                    }
+                                },
+                                modifier = Modifier.onGloballyPositioned { dockTargetRect = it.boundsInRoot() }
+                            )
+                        } else {
+                            ExpressiveFloatingDock(
+                                currentTab = currentTab,
+                                tabs = dockTabs,
+                                onTabSelected = onDockTabSelected,
+                                modifier = Modifier.onGloballyPositioned { dockTargetRect = it.boundsInRoot() }
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1193,18 +1328,18 @@ fun DrawerMenuItem(
 fun ExpressiveFloatingDock(
     currentTab: MainTab,
     onTabSelected: (MainTab) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    tabs: List<MainTab> = listOf(MainTab.DASHBOARD, MainTab.SCHEDULE, MainTab.HOMEWORK, MainTab.MARKS)
 ) {
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
-    val tabs = remember {
-        listOf(
-            Triple(MainTab.DASHBOARD, Icons.Filled.Home to Icons.Outlined.Home, "Главная"),
-            Triple(MainTab.SCHEDULE, Icons.Filled.CalendarToday to Icons.Outlined.CalendarToday, "Уроки"),
-            Triple(MainTab.HOMEWORK, Icons.Filled.EditNote to Icons.Outlined.EditNote, "ДЗ"),
-            Triple(MainTab.MARKS, Icons.Filled.Grade to Icons.Outlined.Grade, "Оценки")
-        )
+    val tabEntries = remember(tabs) {
+        tabs.map { tab ->
+            val (activeIcon, inactiveIcon, label) = ru.mesh.expressive.ui.components.mainTabMeta(tab)
+            Triple(tab, activeIcon to inactiveIcon, label)
+        }
     }
+    val tabEntriesState by rememberUpdatedState(tabEntries)
 
     val currentTabState by rememberUpdatedState(currentTab)
     val onTabSelectedState by rememberUpdatedState(onTabSelected)
@@ -1229,7 +1364,7 @@ fun ExpressiveFloatingDock(
                 .onGloballyPositioned { coords ->
                     dockWidth = coords.size.width.toFloat()
                 }
-                .pointerInput(Unit) {
+                .pointerInput(tabEntries.size) {
                     val dragThresholdPx = density.run { 10.dp.toPx() }
                     awaitPointerEventScope {
                         while (true) {
@@ -1253,10 +1388,11 @@ fun ExpressiveFloatingDock(
 
                                 if (dragActive) {
                                     change.consume()
-                                    if (dockWidth > 0f) {
-                                        val slotWidth = dockWidth / tabs.size.toFloat()
-                                        val slotIndex = (change.position.x / slotWidth).toInt().coerceIn(0, tabs.lastIndex)
-                                        val targetTab = tabs[slotIndex].first
+                                    val entries = tabEntriesState
+                                    if (dockWidth > 0f && entries.isNotEmpty()) {
+                                        val slotWidth = dockWidth / entries.size.toFloat()
+                                        val slotIndex = (change.position.x / slotWidth).toInt().coerceIn(0, entries.lastIndex)
+                                        val targetTab = entries[slotIndex].first
                                         if (targetTab != currentTabState) {
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             onTabSelectedState(targetTab)
@@ -1274,10 +1410,10 @@ fun ExpressiveFloatingDock(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            tabs.forEachIndexed { index, (tab, icons, label) ->
+            tabEntries.forEachIndexed { index, (tab, icons, label) ->
                 val isSelected = currentTab == tab
                 val isFirst = index == 0
-                val isLast = index == tabs.lastIndex
+                val isLast = index == tabEntries.lastIndex
 
                 val segmentWeight by animateFloatAsState(
                     targetValue = if (isSelected) 2.1f else 1f,
@@ -1455,16 +1591,16 @@ fun ExpressiveDockRedesignPreview() {
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Icon(Icons.Filled.CalendarToday, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(20.dp))
+                                    Icon(Icons.Rounded.CalendarToday, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(20.dp))
                                     Text("Расписание", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
                                 }
                             }
                             IconButton(onClick = {}) {
-                                Icon(Icons.Outlined.Home, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Icon(Icons.Rounded.Home, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Box {
                                 IconButton(onClick = {}) {
-                                    Icon(Icons.Outlined.EditNote, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Icon(Icons.Rounded.EditNote, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 Box(
                                     modifier = Modifier
@@ -1476,7 +1612,7 @@ fun ExpressiveDockRedesignPreview() {
                                 )
                             }
                             IconButton(onClick = {}) {
-                                Icon(Icons.Outlined.Grade, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Icon(Icons.Rounded.Grade, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -1506,10 +1642,10 @@ fun ExpressiveDockRedesignPreview() {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             val items = listOf(
-                                Triple("Главная", Icons.Outlined.Home, false),
-                                Triple("Уроки", Icons.Filled.CalendarToday, true),
-                                Triple("ДЗ", Icons.Outlined.EditNote, false),
-                                Triple("Оценки", Icons.Outlined.Grade, false)
+                                Triple("Главная", Icons.Rounded.Home, false),
+                                Triple("Уроки", Icons.Rounded.CalendarToday, true),
+                                Triple("ДЗ", Icons.Rounded.EditNote, false),
+                                Triple("Оценки", Icons.Rounded.Grade, false)
                             )
                             items.forEach { (label, icon, active) ->
                                 Column(
@@ -1568,7 +1704,7 @@ fun ExpressiveDockRedesignPreview() {
                             color = MaterialTheme.colorScheme.surfaceContainerHigh
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Outlined.Home, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
+                                Icon(Icons.Rounded.Home, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
                             }
                         }
                         // Активный таб — полная пилюля в primary + onPrimary (расширенный)
@@ -1585,7 +1721,7 @@ fun ExpressiveDockRedesignPreview() {
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.Center
                             ) {
-                                Icon(Icons.Filled.CalendarToday, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(20.dp))
+                                Icon(Icons.Rounded.CalendarToday, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(20.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text("Уроки", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary, maxLines = 1)
                             }
@@ -1599,7 +1735,7 @@ fun ExpressiveDockRedesignPreview() {
                             color = MaterialTheme.colorScheme.surfaceContainerHigh
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Outlined.EditNote, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
+                                Icon(Icons.Rounded.EditNote, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
                                 Surface(
                                     shape = CircleShape,
                                     color = MaterialTheme.colorScheme.error,
@@ -1623,7 +1759,7 @@ fun ExpressiveDockRedesignPreview() {
                             color = MaterialTheme.colorScheme.surfaceContainerHigh
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Outlined.Grade, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
+                                Icon(Icons.Rounded.Grade, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
                             }
                         }
                     }

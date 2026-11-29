@@ -4,8 +4,8 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -44,7 +44,7 @@ fun ExpressiveSwitch(
                 label = "switchThumbIcon"
             ) { isChecked ->
                 Icon(
-                    imageVector = if (isChecked) Icons.Filled.Check else Icons.Filled.Close,
+                    imageVector = if (isChecked) Icons.Rounded.Check else Icons.Rounded.Close,
                     contentDescription = null,
                     modifier = Modifier.size(SwitchDefaults.IconSize)
                 )

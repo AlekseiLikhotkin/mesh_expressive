@@ -4,7 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Inbox
+import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -20,7 +20,7 @@ import ru.mesh.expressive.ui.theme.ExpressiveCardShape
 fun ExpressiveEmptyState(
     title: String = "Здесь ничего нет",
     subtitle: String = "Данные пока отсутствуют или сервер не вернул записей",
-    icon: ImageVector = Icons.Default.Inbox,
+    icon: ImageVector = Icons.Rounded.Inbox,
     modifier: Modifier = Modifier
 ) {
     Card(

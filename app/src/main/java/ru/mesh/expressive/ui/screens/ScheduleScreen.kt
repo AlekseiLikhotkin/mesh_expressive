@@ -18,7 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -38,6 +38,7 @@ import ru.mesh.expressive.data.model.AttendanceType
 import ru.mesh.expressive.data.model.LessonScheduleItem
 import ru.mesh.expressive.ui.components.ExpressivePullToRefreshBox
 import ru.mesh.expressive.ui.components.expressiveBounceClick
+import ru.mesh.expressive.ui.components.searchHighlight
 import ru.mesh.expressive.ui.theme.*
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
 
@@ -185,12 +186,51 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
         }
     }
 
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val pendingScheduleSubjectScroll by viewModel.pendingScheduleSubjectScroll.collectAsState()
+    var highlightedLessonSubject by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(pendingScheduleSubjectScroll, scheduleToday, scheduleTomorrow, selectedDayIndex) {
+        val targetSubj = pendingScheduleSubjectScroll ?: return@LaunchedEffect
+        val inToday = scheduleToday.indexOfFirst { it.subject.equals(targetSubj, ignoreCase = true) }
+        val inTomorrow = scheduleTomorrow.indexOfFirst { it.subject.equals(targetSubj, ignoreCase = true) }
+        if (inToday >= 0 && selectedDayIndex != todayDayOfWeekIndex) {
+            userManuallySelectedDay = true
+            weekOffset = 0
+            selectedDayIndex = todayDayOfWeekIndex
+            return@LaunchedEffect
+        } else if (inToday < 0 && inTomorrow >= 0 && selectedDayIndex != (todayDayOfWeekIndex + 1).coerceAtMost(5)) {
+            userManuallySelectedDay = true
+            weekOffset = 0
+            selectedDayIndex = (todayDayOfWeekIndex + 1).coerceAtMost(5)
+            return@LaunchedEffect
+        }
+        val idx = when {
+            inToday >= 0 && selectedDayIndex == todayDayOfWeekIndex -> inToday
+            inTomorrow >= 0 -> inTomorrow
+            else -> -1
+        }
+        if (idx >= 0) {
+            highlightedLessonSubject = targetSubj
+            listState.animateScrollToItem(1 + idx)
+        }
+        viewModel.clearPendingScheduleSubjectScroll()
+    }
+
+    LaunchedEffect(highlightedLessonSubject) {
+        if (highlightedLessonSubject != null) {
+            kotlinx.coroutines.delay(1600)
+            highlightedLessonSubject = null
+        }
+    }
+
     ExpressivePullToRefreshBox(
         isRefreshing = isRefreshing,
         onRefresh = { viewModel.refreshData() },
         modifier = Modifier.fillMaxSize()
     ) {
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 16.dp),
@@ -220,7 +260,7 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
                                 modifier = Modifier.padding(start = 2.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.CalendarToday,
+                                    imageVector = Icons.Rounded.CalendarToday,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(15.dp)
@@ -242,7 +282,7 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
                                     modifier = Modifier.size(28.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.ChevronLeft,
+                                        imageVector = Icons.Rounded.ChevronLeft,
                                         contentDescription = "Предыдущая неделя",
                                         modifier = Modifier.size(18.dp),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant
@@ -256,7 +296,7 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
                                     modifier = Modifier.size(28.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.ChevronRight,
+                                        imageVector = Icons.Rounded.ChevronRight,
                                         contentDescription = "Следующая неделя",
                                         modifier = Modifier.size(18.dp),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant
@@ -425,7 +465,7 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
                     ru.mesh.expressive.ui.components.ExpressiveEmptyState(
                         title = "Здесь ничего нет",
                         subtitle = "На выбранный день уроков в расписании нет",
-                        icon = Icons.Default.CalendarToday
+                        icon = Icons.Rounded.CalendarToday
                     )
                 }
             } else {
@@ -437,6 +477,7 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
                     DetailedLessonCard(
                         lesson = lesson,
                         isCompact = isCompactSchedule,
+                        isHighlighted = highlightedLessonSubject?.equals(lesson.subject, ignoreCase = true) == true,
                         onClick = { viewModel.openLessonDetails(lesson) }
                     )
                 }
@@ -458,6 +499,7 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
 fun DetailedLessonCard(
     lesson: LessonScheduleItem,
     isCompact: Boolean = false,
+    isHighlighted: Boolean = false,
     onClick: (() -> Unit)? = null
 ) {
     val isControlWork = lesson.isControlWork ||
@@ -471,6 +513,7 @@ fun DetailedLessonCard(
         Card(
             modifier = Modifier
                 .fillMaxWidth()
+                .searchHighlight(isHighlighted, cornerRadius = 14.dp)
                 .clip(compactShape)
                 .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
             shape = compactShape,
@@ -589,6 +632,7 @@ fun DetailedLessonCard(
         Card(
             modifier = Modifier
                 .fillMaxWidth()
+                .searchHighlight(isHighlighted, cornerRadius = 20.dp)
                 .clip(ExpressiveCardShape)
                 .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
             shape = ExpressiveCardShape,

@@ -14,10 +14,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -184,7 +184,7 @@ fun UpdateAvailableDialog(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        imageVector = Icons.Default.SystemUpdate,
+                        imageVector = Icons.Rounded.SystemUpdate,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.size(28.dp)
@@ -298,7 +298,7 @@ fun UpdateAvailableDialog(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Security,
+                                imageVector = Icons.Rounded.Security,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onTertiaryContainer,
                                 modifier = Modifier.size(18.dp)
@@ -342,9 +342,9 @@ fun UpdateAvailableDialog(
             ) {
                 Icon(
                     imageVector = when {
-                        needsPermission -> Icons.Default.Security
-                        !releaseInfo.apkDownloadUrl.isNullOrBlank() -> Icons.Default.Download
-                        else -> Icons.AutoMirrored.Filled.ArrowForward
+                        needsPermission -> Icons.Rounded.Security
+                        !releaseInfo.apkDownloadUrl.isNullOrBlank() -> Icons.Rounded.Download
+                        else -> Icons.AutoMirrored.Rounded.ArrowForward
                     },
                     contentDescription = null,
                     modifier = Modifier.size(16.dp)
