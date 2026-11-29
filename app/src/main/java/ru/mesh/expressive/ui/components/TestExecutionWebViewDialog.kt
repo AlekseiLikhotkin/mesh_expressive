@@ -246,10 +246,12 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                                     override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                                         isPageLoading = true
                                         loadErrorText = null
+                                        view?.evaluateJavascript(buildCdzNetworkHookJs(), null)
                                     }
 
                                     override fun onPageFinished(view: WebView?, url: String?) {
                                         isPageLoading = false
+                                        view?.evaluateJavascript(buildCdzNetworkHookJs(), null)
                                     }
 
                                     override fun onReceivedHttpError(
@@ -516,9 +518,10 @@ private suspend fun handleCdzExtractedPayload(
 
     val imageDescriptors = root.optJSONArray("images") ?: JSONArray()
     val pageUrl = root.optString("url").ifBlank { fallbackUrl }
-    val preparedImages = withContext(Dispatchers.IO) {
+    val imagePrepResult = withContext(Dispatchers.IO) {
         prepareCdzImagesForClipboard(context, imageDescriptors, pageUrl)
     }
+    val preparedImages = imagePrepResult.prepared
 
     val title = root.optString("title").ifBlank { fallbackTitle }
     val tasksGsonArray = tasksArr?.let {
@@ -528,49 +531,60 @@ private suspend fun handleCdzExtractedPayload(
         title = title,
         tasks = tasksGsonArray,
         rawText = rawText,
-        copiedImagesCount = preparedImages.size
+        copiedImagesCount = preparedImages.size,
+        failedImageLinks = imagePrepResult.failedLinks
     )
 
     withContext(Dispatchers.Main) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         // Gboard отображает историю сверху вниз (самый свежий клип наверху).
-        // Поэтому сначала копируем картинки, а текст с промптом — строго последним.
+        // Поэтому сначала копируем картинки с паузой для индексации в истории буфера,
+        // а текст с промптом — строго последним.
         for (idx in preparedImages.indices) {
             val img = preparedImages[idx]
             try {
                 clipboard.setPrimaryClip(
                     ClipData.newUri(context.contentResolver, "ЦДЗ изображение ${idx + 1}", img.uri)
                 )
-                delay(220L)
+                delay(350L)
             } catch (_: Exception) {
             }
         }
         if (preparedImages.isNotEmpty()) {
-            delay(250L)
+            delay(350L)
         }
         clipboard.setPrimaryClip(ClipData.newPlainText("ЦДЗ задания", formattedText))
 
         val taskCount = tasksArr?.length() ?: 0
+        val failedCount = imagePrepResult.failedLinks.size
         val toastMsg = when {
             preparedImages.isNotEmpty() && taskCount > 0 ->
-                "Скопировано заданий: $taskCount, картинок: ${preparedImages.size} (текст выше картинки)"
+                "Скопировано заданий: $taskCount, фото: ${preparedImages.size}. Текст в буфере, фото — в истории буфера"
             preparedImages.isNotEmpty() ->
-                "Скопированы текст и картинок: ${preparedImages.size} (текст выше картинки)"
+                "Текст и фото (${preparedImages.size}) скопированы. Фото — в истории буфера"
+            failedCount > 0 && taskCount > 0 ->
+                "Скопировано заданий: $taskCount (фото не скачались: $failedCount, ссылки в тексте)"
             taskCount > 0 ->
                 "Скопировано заданий: $taskCount и промпт"
             else ->
                 "Текст заданий и промпт скопированы"
         }
-        Toast.makeText(context, toastMsg, Toast.LENGTH_SHORT).show()
+        val toastDuration = if (preparedImages.isNotEmpty() || failedCount > 0) Toast.LENGTH_LONG else Toast.LENGTH_SHORT
+        Toast.makeText(context, toastMsg, toastDuration).show()
     }
 }
+
+private data class PreparedCdzImagesResult(
+    val prepared: List<PreparedCdzImage>,
+    val failedLinks: List<Pair<String, String>>
+)
 
 private fun prepareCdzImagesForClipboard(
     context: Context,
     imagesArray: JSONArray,
     refererUrl: String
-): List<PreparedCdzImage> {
-    if (imagesArray.length() == 0) return emptyList()
+): PreparedCdzImagesResult {
+    if (imagesArray.length() == 0) return PreparedCdzImagesResult(emptyList(), emptyList())
     val dir = File(context.cacheDir, "cdz_clipboard").apply {
         mkdirs()
         // Чистим устаревшие временные изображения (> 1 часа)
@@ -579,14 +593,17 @@ private fun prepareCdzImagesForClipboard(
     }
 
     val result = mutableListOf<PreparedCdzImage>()
+    val failedLinks = mutableListOf<Pair<String, String>>()
     val cookieManager = runCatching { CookieManager.getInstance() }.getOrNull()
     val limit = minOf(imagesArray.length(), 8)
     val stamp = System.currentTimeMillis()
+    val browserUa = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
 
     for (i in 0 until limit) {
         val item = imagesArray.optJSONObject(i) ?: continue
         val dataUrl = item.optString("dataUrl", "")
         val url = item.optString("url", "")
+        val tag = item.optString("tag", "Изображение ${i + 1}").ifBlank { "Изображение ${i + 1}" }
 
         var bytes: ByteArray? = null
         var ext = "png"
@@ -600,16 +617,23 @@ private fun prepareCdzImagesForClipboard(
 
         if (bytes == null && (url.startsWith("http://") || url.startsWith("https://"))) {
             try {
-                val cookies = cookieManager?.getCookie(url)
+                val cookies = listOfNotNull(
+                    cookieManager?.getCookie(url)?.takeIf { it.isNotBlank() },
+                    cookieManager?.getCookie(refererUrl)?.takeIf { it.isNotBlank() },
+                    cookieManager?.getCookie("https://uchebnik.mos.ru")?.takeIf { it.isNotBlank() },
+                    cookieManager?.getCookie("https://school.mos.ru")?.takeIf { it.isNotBlank() }
+                ).firstOrNull()
                 val reqBuilder = Request.Builder()
                     .url(url)
                     .header("Referer", refererUrl)
+                    .header("User-Agent", browserUa)
+                    .header("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")
                 if (!cookies.isNullOrBlank()) {
                     reqBuilder.header("Cookie", cookies)
                 }
                 cdzImageOkHttpClient.newCall(reqBuilder.build()).execute().use { resp ->
-                    if (resp.isSuccessful) {
-                        val contentType = resp.header("Content-Type").orEmpty().lowercase()
+                    val contentType = resp.header("Content-Type").orEmpty().lowercase()
+                    if (resp.isSuccessful && !contentType.contains("text/html")) {
                         ext = mimeToExt(contentType, fallbackUrl = url)
                         bytes = resp.body?.bytes()
                     }
@@ -619,17 +643,22 @@ private fun prepareCdzImagesForClipboard(
         }
 
         val finalBytes = bytes
+        var saved = false
         if (finalBytes != null && finalBytes.isNotEmpty()) {
             val file = File(dir, "cdz_img_${stamp}_${i + 1}.$ext")
             try {
                 file.writeBytes(finalBytes)
                 val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
                 result.add(PreparedCdzImage(uri = uri, fileName = file.name))
+                saved = true
             } catch (_: Exception) {
             }
         }
+        if (!saved && (url.startsWith("http://") || url.startsWith("https://"))) {
+            failedLinks.add(tag to url)
+        }
     }
-    return result
+    return PreparedCdzImagesResult(prepared = result, failedLinks = failedLinks)
 }
 
 private fun mimeToExt(mime: String, fallbackUrl: String = ""): String {
@@ -701,7 +730,8 @@ internal fun formatStructuredCdzText(
     title: String,
     tasks: com.google.gson.JsonArray?,
     rawText: String,
-    copiedImagesCount: Int
+    copiedImagesCount: Int,
+    failedImageLinks: List<Pair<String, String>> = emptyList()
 ): String {
     val sb = StringBuilder()
     if (title.isNotBlank()) {
@@ -890,8 +920,16 @@ internal fun formatStructuredCdzText(
         sb.appendLine(rawText.trim())
     }
 
+    if (failedImageLinks.isNotEmpty()) {
+        sb.appendLine()
+        sb.appendLine("Ссылки на изображения (не удалось прикрепить в буфер):")
+        failedImageLinks.forEach { (tag, url) ->
+            sb.appendLine("- $tag: $url")
+        }
+    }
+
     sb.appendLine()
-    sb.appendLine("Реши все задания выше${if (copiedImagesCount > 0) " (прикреплённое изображение есть в буфере обмена — обязательно учитывай его)" else ""}.")
+    sb.appendLine("Реши все задания выше${if (copiedImagesCount > 0) " (прикреплённое изображение есть в буфере обмена — обязательно учитывай его; вставь фото из истории буфера клавиатуры)" else ""}.")
     sb.appendLine("Укажи номер каждого задания и только готовый ответ (без букв вариантов и без пояснений):")
     sb.appendLine("- для выбора одного/нескольких вариантов: 1) точный текст правильного ответа (не букву)")
     sb.appendLine("- для сопоставления/пропусков/таблицы/порядка/ввода: 2) точный готовый ответ по номерам.")
@@ -913,6 +951,89 @@ private fun formatOptionElement(opt: com.google.gson.JsonElement?): String {
     } else {
         runCatching { opt.asString }.getOrDefault("").trim()
     }
+}
+
+private fun buildCdzNetworkHookJs(): String {
+    return """
+        (function() {
+            if (window.__meshFetchHooked) return;
+            window.__meshFetchHooked = true;
+
+            function hasChallengeTasks(obj) {
+                if (!obj || typeof obj !== 'object') return false;
+                if (Array.isArray(obj.challenge_test_groups) && obj.challenge_test_groups.length > 0) return true;
+                if (Array.isArray(obj.test_groups) && obj.test_groups.length > 0) return true;
+                if (Array.isArray(obj.groups) && obj.groups.length > 0) return true;
+                if (Array.isArray(obj.challenge_tasks) && obj.challenge_tasks.length > 0) return true;
+                if (Array.isArray(obj.tasks) && obj.tasks.length > 0) return true;
+                return false;
+            }
+
+            function tryCaptureChallengePayload(url, rawText) {
+                try {
+                    if (!rawText || typeof rawText !== 'string') return;
+                    var trimmed = rawText.trim();
+                    if (trimmed.charAt(0) !== '{' && trimmed.charAt(0) !== '[') return;
+                    var u = String(url || '');
+                    var isChallengeApi = u.indexOf('/webtests/exam/rest/secure/challenge/') !== -1 ||
+                        u.indexOf('/exam/rest/secure/challenge/') !== -1 ||
+                        u.indexOf('/challenge/') !== -1;
+                    if (!isChallengeApi && trimmed.indexOf('challenge_test_groups') === -1) return;
+                    var parsed = JSON.parse(trimmed);
+                    if (hasChallengeTasks(parsed)) {
+                        window.__meshCapturedChallengeJson = parsed;
+                        window.__meshCapturedChallengeUrl = u;
+                    }
+                } catch (e) {}
+            }
+
+            if (typeof window.fetch === 'function') {
+                var origFetch = window.fetch;
+                window.fetch = function(input, init) {
+                    var reqUrl = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+                    return origFetch.apply(this, arguments).then(function(response) {
+                        try {
+                            var respUrl = (response && response.url) ? response.url : reqUrl;
+                            if (respUrl && respUrl.indexOf('/challenge/') !== -1 && response && response.clone) {
+                                response.clone().text().then(function(txt) {
+                                    tryCaptureChallengePayload(respUrl, txt);
+                                }).catch(function() {});
+                            }
+                        } catch (e) {}
+                        return response;
+                    });
+                };
+            }
+
+            if (window.XMLHttpRequest && XMLHttpRequest.prototype) {
+                var origOpen = XMLHttpRequest.prototype.open;
+                var origSend = XMLHttpRequest.prototype.send;
+                XMLHttpRequest.prototype.open = function(method, url) {
+                    this.__meshReqUrl = url ? String(url) : '';
+                    return origOpen.apply(this, arguments);
+                };
+                XMLHttpRequest.prototype.send = function() {
+                    var xhr = this;
+                    if (!xhr.__meshLoadHooked) {
+                        xhr.__meshLoadHooked = true;
+                        xhr.addEventListener('load', function() {
+                            try {
+                                var respUrl = xhr.responseURL || xhr.__meshReqUrl || '';
+                                if (respUrl && respUrl.indexOf('/challenge/') !== -1) {
+                                    if (xhr.responseType === '' || xhr.responseType === 'text') {
+                                        tryCaptureChallengePayload(respUrl, xhr.responseText);
+                                    } else if (xhr.responseType === 'json' && xhr.response) {
+                                        tryCaptureChallengePayload(respUrl, JSON.stringify(xhr.response));
+                                    }
+                                }
+                            } catch (e) {}
+                        });
+                    }
+                    return origSend.apply(this, arguments);
+                };
+            }
+        })();
+    """.trimIndent()
 }
 
 private fun buildCdzExtractionJs(nonce: String): String {
@@ -1202,7 +1323,11 @@ private fun buildCdzExtractionJs(nonce: String): String {
             }
 
             function buildStructuredTask(t, idx, groupTitle) {
-                var num = (t.taskNum !== undefined && t.taskNum !== null && String(t.taskNum).length > 0) ? String(t.taskNum) : String(idx + 1);
+                var num = (t.taskNum !== undefined && t.taskNum !== null && String(t.taskNum).length > 0)
+                    ? String(t.taskNum)
+                    : ((t.task_order !== undefined && t.task_order !== null && Number(t.task_order) > 0)
+                        ? String(t.task_order)
+                        : String(idx + 1));
                 var ans = t.answer || {};
                 var aType = ans.type || t.answerType || '';
                 var targetTags = [];
@@ -1373,9 +1498,55 @@ private fun buildCdzExtractionJs(nonce: String): String {
                 return null;
             }
 
+            function extractTasksFromCapturedObject(obj) {
+                if (!obj || typeof obj !== 'object') return [];
+                var out = [];
+                var groups = obj.challenge_test_groups || obj.test_groups || obj.groups;
+                if (Array.isArray(groups) && groups.length > 0) {
+                    var seq = 0;
+                    for (var gIdx = 0; gIdx < groups.length; gIdx++) {
+                        var g = groups[gIdx];
+                        if (!g) continue;
+                        var gTitle = g.title || g.name || '';
+                        if (!gTitle && g.test_group_num !== undefined && g.test_group_num !== null) {
+                            gTitle = 'Блок ' + g.test_group_num;
+                        }
+                        gTitle = gTitle ? stripHtml(gTitle) : '';
+                        var gTasks = g.challenge_tasks || g.tasks || [];
+                        if (Array.isArray(gTasks)) {
+                            for (var tIdx = 0; tIdx < gTasks.length; tIdx++) {
+                                var t = gTasks[tIdx];
+                                if (!t) continue;
+                                out.push(buildStructuredTask(t, seq, gTitle));
+                                seq++;
+                            }
+                        }
+                    }
+                } else {
+                    var flatTasks = obj.challenge_tasks || obj.tasks;
+                    if (Array.isArray(flatTasks) && flatTasks.length > 0) {
+                        for (var ti = 0; ti < flatTasks.length; ti++) {
+                            if (flatTasks[ti]) out.push(buildStructuredTask(flatTasks[ti], ti, ''));
+                        }
+                    }
+                }
+                return out;
+            }
+
             var tasks = [];
             var source = 'none';
-            var store = findReduxStore();
+            try {
+                var captured = window.__meshCapturedChallengeJson;
+                if (typeof captured === 'string') {
+                    captured = JSON.parse(captured);
+                }
+                if (captured) {
+                    tasks = extractTasksFromCapturedObject(captured);
+                    if (tasks.length > 0) source = 'api_intercept';
+                }
+            } catch (e) {}
+
+            var store = tasks.length === 0 ? findReduxStore() : null;
             if (store) {
                 try {
                     var state = store.getState();

@@ -54,6 +54,11 @@ object TokenUtils {
             .distinct()
     }
 
+    fun extractSub(token: String?): String? {
+        val obj = decodeJwtPayloadJson(token) ?: return null
+        return obj.optString("sub", "").trim().takeIf { it.isNotEmpty() }
+    }
+
     fun extractPersonGuid(token: String?): String? {
         val obj = decodeJwtPayloadJson(token) ?: return null
         val keys = listOf("person_id", "person_guid", "contingent_guid", "personId", "sub")

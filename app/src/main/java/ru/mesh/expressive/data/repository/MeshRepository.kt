@@ -3880,6 +3880,14 @@ class MeshRepository(val sessionManager: SessionManager) {
                     )
                 }.distinctBy { "${it.uuid}_${it.purpose}_${it.selectedMode}_${it.homeworkEntryStudentId ?: 0L}" }
 
+                val region = RegionRegistry.currentRegion
+                val baseSchoolUrl = region.apiSchoolUrl.trimEnd('/')
+                val launcherPath = if (region.isMoscowRegion || region.isGosuslugiProvider) {
+                    "/api/launcher/v1/launch"
+                } else {
+                    "/api/materials/launcher/v1/launch"
+                }
+
                 val hwDetailedMap = mutableMapOf<String, DetailedMaterialItem>()
                 val lessonDetailedMap = mutableMapOf<String, DetailedMaterialItem>()
                 if (reqItems.isNotEmpty() && !bearerToken.isNullOrBlank()) {
@@ -3888,8 +3896,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                         val matResp = MeshNetworkClient.materialsApi.getAdditionalMaterials(
                             token = bearerToken,
                             profileId = dynamicProfileId,
-                            subsystem = RegionRegistry.currentRegion.mesSubsystem,
-                            globalRoleId = RegionRegistry.collegeRoleId,
+                            subsystem = region.mesSubsystem,
+                            globalRoleId = resolveMaterialsGlobalRoleId(region),
                             body = matReq
                         )
                         if (matResp.isSuccessful) {
@@ -3904,14 +3912,6 @@ class MeshRepository(val sessionManager: SessionManager) {
                             }
                         }
                     } catch (_: Exception) {}
-                }
-
-                val region = RegionRegistry.currentRegion
-                val baseSchoolUrl = region.apiSchoolUrl.trimEnd('/')
-                val launcherPath = if (region.isMoscowRegion || region.isGosuslugiProvider) {
-                    "/api/launcher/v1/launch"
-                } else {
-                    "/api/materials/launcher/v1/launch"
                 }
 
                 val lrsWorkIds = rawMaterialEntries.mapNotNull { (_, isHw, hwIds) ->
@@ -3986,14 +3986,18 @@ class MeshRepository(val sessionManager: SessionManager) {
                         )
 
                         if (isTest) {
-                            val launchHwEntryId = hwIds.second ?: hwIds.first
-                            val partnerLaunchUrl = if (isHw && launchHwEntryId != null && !mat.uuid.isNullOrBlank() && !bearerToken.isNullOrBlank()) {
-                                fetchHomeworkLaunchUrl(
-                                    materialUuid = mat.uuid,
-                                    homeworkEntryId = launchHwEntryId,
-                                    bearerToken = bearerToken,
-                                    profileId = dynamicProfileId
-                                )
+                            val materialUuid = detailed?.uuid?.takeIf { it.isNotBlank() }
+                                ?: mat.uuid?.takeIf { it.isNotBlank() }
+                            val launchHwEntryIds = listOfNotNull(hwIds.second, hwIds.first).distinct()
+                            val partnerLaunchUrl = if (isHw && !materialUuid.isNullOrBlank() && !bearerToken.isNullOrBlank()) {
+                                launchHwEntryIds.firstNotNullOfOrNull { entryId ->
+                                    fetchHomeworkLaunchUrl(
+                                        materialUuid = materialUuid,
+                                        homeworkEntryId = entryId,
+                                        bearerToken = bearerToken,
+                                        profileId = dynamicProfileId
+                                    )
+                                }
                             } else null
 
                             val rawLink = detailed?.urls?.find { it.type == "launch" }?.url
@@ -4004,19 +4008,15 @@ class MeshRepository(val sessionManager: SessionManager) {
                                 ?: mat.urls?.find { it.type == "player" }?.url
                                 ?: mat.urls?.firstOrNull { !it.url.isNullOrBlank() }?.url
 
-                            val rewritten = rawLink?.let {
-                                if (region.isGosuslugiProvider) it else RegionRegistry.rewriteUrl(it)
-                            }
-                            val finalUrl = when {
-                                !partnerLaunchUrl.isNullOrBlank() -> partnerLaunchUrl
-                                !rewritten.isNullOrBlank() && rewritten.contains("/launcher/") -> rewritten
-                                !rewritten.isNullOrBlank() && !region.isGosuslugiProvider ->
-                                    "$baseSchoolUrl$launcherPath?activity_url=${java.net.URLEncoder.encode(rewritten, "UTF-8")}"
-                                !rewritten.isNullOrBlank() -> rewritten
-                                !mat.uuid.isNullOrBlank() -> "$baseSchoolUrl$launcherPath?activity_url=${java.net.URLEncoder.encode("https://uchebnik.mos.ru/cms/materials/${mat.uuid}/launch", "UTF-8")}"
-                                mat.id != null -> "$baseSchoolUrl$launcherPath?activity_url=${java.net.URLEncoder.encode("https://uchebnik.mos.ru/cms/materials/${mat.id}/launch", "UTF-8")}"
-                                else -> null
-                            }
+                            val finalUrl = resolveMaterialLaunchUrl(
+                                region = region,
+                                baseSchoolUrl = baseSchoolUrl,
+                                launcherPath = launcherPath,
+                                partnerLaunchUrl = partnerLaunchUrl,
+                                rawLink = rawLink,
+                                materialUuid = materialUuid,
+                                materialId = mat.id
+                            )
 
                             val matTitle = detailed?.title?.takeIf { it.isNotBlank() }
                                 ?: mat.title?.takeIf { it.isNotBlank() }
@@ -4163,7 +4163,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                 token = bearerToken,
                 profileId = profileId,
                 subsystem = region.mesSubsystem,
-                globalRoleId = RegionRegistry.collegeRoleId,
+                globalRoleId = resolveMaterialsGlobalRoleId(region),
                 body = AdditionalMaterialsRequest(materials = reqItems)
             )
             if (matResp.isSuccessful) {
@@ -4208,9 +4208,10 @@ class MeshRepository(val sessionManager: SessionManager) {
                                 )
 
                                 if (isTest) {
-                                    val partnerLaunchUrl = if (hwEntryId != null && !dMat.uuid.isNullOrBlank()) {
+                                    val materialUuid = dMat.uuid?.takeIf { it.isNotBlank() }
+                                    val partnerLaunchUrl = if (hwEntryId != null && !materialUuid.isNullOrBlank()) {
                                         fetchHomeworkLaunchUrl(
-                                            materialUuid = dMat.uuid,
+                                            materialUuid = materialUuid,
                                             homeworkEntryId = hwEntryId,
                                             bearerToken = bearerToken,
                                             profileId = profileId
@@ -4220,16 +4221,15 @@ class MeshRepository(val sessionManager: SessionManager) {
                                         ?: dMat.urls?.find { it.type == "player" }?.url
                                         ?: dMat.urls?.find { it.type == "view" }?.url
                                         ?: dMat.urls?.firstOrNull { !it.url.isNullOrBlank() }?.url
-                                    val rewritten = rawLink?.let { RegionRegistry.rewriteUrl(it) }
-                                    val finalUrl = when {
-                                        !partnerLaunchUrl.isNullOrBlank() -> partnerLaunchUrl
-                                        !rewritten.isNullOrBlank() && rewritten.contains("/launcher/") -> rewritten
-                                        !rewritten.isNullOrBlank() ->
-                                            "$baseSchoolUrl$launcherPath?activity_url=${java.net.URLEncoder.encode(rewritten, "UTF-8")}"
-                                        !dMat.uuid.isNullOrBlank() ->
-                                            "$baseSchoolUrl$launcherPath?activity_url=${java.net.URLEncoder.encode("https://uchebnik.mos.ru/cms/materials/${dMat.uuid}/launch", "UTF-8")}"
-                                        else -> null
-                                    }
+                                    val finalUrl = resolveMaterialLaunchUrl(
+                                        region = region,
+                                        baseSchoolUrl = baseSchoolUrl,
+                                        launcherPath = launcherPath,
+                                        partnerLaunchUrl = partnerLaunchUrl,
+                                        rawLink = rawLink,
+                                        materialUuid = materialUuid,
+                                        materialId = null
+                                    )
                                     val lrsStatus = dMat.uuid?.let { lrsResultsMap[it] }
                                     testMaterials.add(
                                         LessonMaterialItem(
@@ -4265,6 +4265,43 @@ class MeshRepository(val sessionManager: SessionManager) {
                 }
             }
         } catch (_: Exception) {}
+
+        if (testMaterials.isEmpty() && fileMaterials.isEmpty()) {
+            refs.filter { it.selectedMode.equals("execute", ignoreCase = true) }.forEach { ref ->
+                val hwEntryId = ref.homeworkEntryStudentId ?: homework.homeworkEntryStudentId
+                val partnerLaunchUrl = if (hwEntryId != null && ref.uuid.isNotBlank()) {
+                    fetchHomeworkLaunchUrl(
+                        materialUuid = ref.uuid,
+                        homeworkEntryId = hwEntryId,
+                        bearerToken = bearerToken,
+                        profileId = profileId
+                    )
+                } else null
+                val finalUrl = resolveMaterialLaunchUrl(
+                    region = region,
+                    baseSchoolUrl = baseSchoolUrl,
+                    launcherPath = launcherPath,
+                    partnerLaunchUrl = partnerLaunchUrl,
+                    rawLink = null,
+                    materialUuid = ref.uuid,
+                    materialId = null
+                )
+                val lrsStatus = lrsResultsMap[ref.uuid]
+                if (!finalUrl.isNullOrBlank()) {
+                    testMaterials.add(
+                        LessonMaterialItem(
+                            title = "Тестовое задание",
+                            typeName = "Тест",
+                            url = finalUrl,
+                            isFile = false,
+                            isDone = lrsStatus?.isDone == true,
+                            needsReview = lrsStatus?.needsReview == true,
+                            resultScoreText = lrsStatus?.scoreText
+                        )
+                    )
+                }
+            }
+        }
 
         fileMaterials.distinctBy { "${it.title}_${it.url}" } to testMaterials.distinctBy { "${it.title}_${it.url}" }
     }
@@ -4338,6 +4375,43 @@ class MeshRepository(val sessionManager: SessionManager) {
         sessionManager.cachedHomeworkList = updated
     }
 
+    private fun resolveMaterialsGlobalRoleId(region: RegionConfig): String =
+        if (region.isCollege) RegionRegistry.collegeRoleId
+        else if (RegionRegistry.collegeRoleId == "2") "2"
+        else "1"
+
+    private fun resolveMaterialLaunchUrl(
+        region: RegionConfig,
+        baseSchoolUrl: String,
+        launcherPath: String,
+        partnerLaunchUrl: String?,
+        rawLink: String?,
+        materialUuid: String?,
+        materialId: Long?
+    ): String? {
+        if (!partnerLaunchUrl.isNullOrBlank()) return partnerLaunchUrl
+        val normalizedRaw = rawLink?.trim()?.takeIf { it.isNotBlank() }?.let { link ->
+            when {
+                link.startsWith("//") -> "https:$link"
+                link.startsWith("/cms/") || link.startsWith("/exam/") || link.startsWith("/catalogue") ->
+                    "https://uchebnik.mos.ru$link"
+                region.isGosuslugiProvider -> link
+                else -> RegionRegistry.rewriteUrl(link)
+            }
+        }
+        return when {
+            !normalizedRaw.isNullOrBlank() && normalizedRaw.contains("/launcher/v1/launch") -> normalizedRaw
+            !normalizedRaw.isNullOrBlank() && !region.isGosuslugiProvider ->
+                "$baseSchoolUrl$launcherPath?activity_url=${java.net.URLEncoder.encode(normalizedRaw, "UTF-8")}"
+            !normalizedRaw.isNullOrBlank() -> normalizedRaw
+            !materialUuid.isNullOrBlank() ->
+                "$baseSchoolUrl$launcherPath?activity_url=${java.net.URLEncoder.encode("https://uchebnik.mos.ru/cms/materials/$materialUuid/launch", "UTF-8")}"
+            materialId != null ->
+                "$baseSchoolUrl$launcherPath?activity_url=${java.net.URLEncoder.encode("https://uchebnik.mos.ru/cms/materials/$materialId/launch", "UTF-8")}"
+            else -> null
+        }
+    }
+
     private fun fetchHomeworkLaunchUrl(
         materialUuid: String,
         homeworkEntryId: Long,
@@ -4347,7 +4421,7 @@ class MeshRepository(val sessionManager: SessionManager) {
         return try {
             val region = RegionRegistry.currentRegion
             if (region.isGosuslugiProvider) return null
-            val cacheKey = "${region.rgn}_${materialUuid}_$homeworkEntryId"
+            val cacheKey = "${region.rgn}_${profileId}_${materialUuid}_$homeworkEntryId"
             val nowMs = System.currentTimeMillis()
             val cached = launchUrlCache[cacheKey]
             if (cached != null && nowMs - cached.second < 300_000L) {
@@ -4358,42 +4432,67 @@ class MeshRepository(val sessionManager: SessionManager) {
             val encodedMaterialId = java.net.URLEncoder.encode(materialUuid, "UTF-8")
             val url = "$baseSchoolUrl/${region.ejApiPrefix}/partners/v1/homeworks/launch?material_id=$encodedMaterialId&homework_entry_id=$homeworkEntryId"
             val rawToken = bearerToken.removePrefix("Bearer ").trim()
-            val request = okhttp3.Request.Builder()
-                .url(url)
-                .addHeader("Authorization", "Bearer $rawToken")
-                .addHeader("Profile-Id", profileId.toString())
-                .addHeader("x-mes-subsystem", region.mesSubsystem)
-                .addHeader("client-type", "diary-mobile")
-                .get()
-                .build()
+            val pidCandidates = listOfNotNull(
+                profileId.takeIf { it > 0L }?.toString(),
+                sessionManager.studentId.takeIf { it > 0L }?.toString(),
+                ru.mesh.expressive.data.local.TokenUtils.extractSub(rawToken)
+            ).distinct().ifEmpty { listOf(profileId.toString()) }
 
-            MeshNetworkClient.noRedirectOkHttpClient.newCall(request).execute().use { response ->
-                val location = response.header("Location")?.trim()
-                val rawBody = response.body?.string()?.trim().orEmpty()
-                val jsonUrl = if (rawBody.startsWith("{")) {
-                    runCatching {
-                        val obj = com.google.gson.JsonParser.parseString(rawBody).asJsonObject
-                        obj.get("url")?.takeIf { !it.isJsonNull }?.asString
-                            ?: obj.get("link")?.takeIf { !it.isJsonNull }?.asString
-                    }.getOrNull()?.trim()
-                } else null
-                val resolvedJsonUrl = resolveLaunchUrlCandidate(jsonUrl, baseSchoolUrl)
-                val resolvedBodyUrl = if (rawBody.startsWith("{")) null else resolveLaunchUrlCandidate(rawBody, baseSchoolUrl)
-                val resolvedLocation = resolveLaunchUrlCandidate(location, baseSchoolUrl)
-                val resolved = resolvedJsonUrl ?: resolvedBodyUrl ?: resolvedLocation
-                if (!resolved.isNullOrBlank()) {
-                    launchUrlCache[cacheKey] = resolved to nowMs
-                } else {
-                    ru.mesh.expressive.util.RegionDiagnosticsLog.log(
-                        "CDZ_LAUNCH",
-                        "HTTP ${response.code} for homework_entry_id=$homeworkEntryId (${rawBody.take(160)})"
-                    )
-                    if (response.code == 401) {
-                        notifyUnauthorized()
+            var lastCode = 0
+            var lastBody = ""
+            for (pid in pidCandidates) {
+                val request = okhttp3.Request.Builder()
+                    .url(url)
+                    .addHeader("Authorization", "Bearer $rawToken")
+                    .addHeader("Auth-Token", rawToken)
+                    .addHeader("Profile-Id", pid)
+                    .addHeader("x-mes-subsystem", region.mesSubsystem)
+                    .addHeader("client-type", "diary-mobile")
+                    .addHeader("x-mes-role", "student")
+                    .get()
+                    .build()
+
+                MeshNetworkClient.noRedirectOkHttpClient.newCall(request).execute().use { response ->
+                    lastCode = response.code
+                    val location = response.header("Location")?.trim()
+                    val rawBody = response.body?.string()?.trim().orEmpty()
+                    lastBody = rawBody
+                    val jsonUrl = if (rawBody.startsWith("{")) {
+                        runCatching {
+                            val obj = com.google.gson.JsonParser.parseString(rawBody).asJsonObject
+                            obj.get("url")?.takeIf { !it.isJsonNull }?.asString
+                                ?: obj.get("link")?.takeIf { !it.isJsonNull }?.asString
+                        }.getOrNull()?.trim()
+                    } else null
+                    val resolvedJsonUrl = resolveLaunchUrlCandidate(jsonUrl, baseSchoolUrl)
+                    val resolvedBodyUrl = if (rawBody.startsWith("{")) null else resolveLaunchUrlCandidate(rawBody, baseSchoolUrl)
+                    val resolvedLocation = resolveLaunchUrlCandidate(location, baseSchoolUrl)
+                    val resolved = resolvedJsonUrl ?: resolvedBodyUrl ?: resolvedLocation
+                    if (!resolved.isNullOrBlank()) {
+                        launchUrlCache[cacheKey] = resolved to nowMs
+                        return resolved
+                    }
+                    val isAuthRetryable = response.code == 401 ||
+                        response.code == 403 ||
+                        rawBody.contains("access_denied", ignoreCase = true)
+                    if (!isAuthRetryable) {
+                        ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                            "CDZ_LAUNCH",
+                            "HTTP ${response.code} for homework_entry_id=$homeworkEntryId (${rawBody.take(160)})"
+                        )
+                        return null
                     }
                 }
-                resolved
             }
+
+            ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                "CDZ_LAUNCH",
+                "HTTP $lastCode for homework_entry_id=$homeworkEntryId (${lastBody.take(160)})"
+            )
+            if (lastCode == 401) {
+                notifyUnauthorized()
+            }
+            null
         } catch (_: Exception) {
             null
         }

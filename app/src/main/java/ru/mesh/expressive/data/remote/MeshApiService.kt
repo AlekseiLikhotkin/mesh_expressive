@@ -1194,13 +1194,19 @@ object MeshNetworkClient {
             reqChanged = true
         }
 
+        if (path.contains("/partners/v1/homeworks/launch") && request.header("x-mes-role") == null) {
+            reqBuilder.addHeader("x-mes-role", "student")
+            reqChanged = true
+        }
+
         val authHeader = request.header("Authorization")
-        // В официальных бандлах (dnevnik / college_mesh) для /api/family/mobile/ и /api/profeducation/{core,eventcalendar,ispp,partners}
+        // В официальных бандлах (dnevnik / college_mesh) для /api/family/mobile/ и /api/profeducation/{core,eventcalendar,ispp}
         // флаг isOldAuthNeed=false: передаётся только Authorization: Bearer без Auth-Token.
         val needsAuthToken = path.contains("/acl/") ||
             path.startsWith("/api/family/web/") ||
             path.startsWith("/api/family/materials/") ||
             path.startsWith("/api/ej/") ||
+            path.startsWith("/api/profeducation/partners/") ||
             path.startsWith("/api/avatarmanagement/") ||
             (region.isCollege && isFamilyMobilePath && (forceAuthTokenHeader == "1" || RegionRegistry.collegeForceAuthToken))
         if (needsAuthToken &&

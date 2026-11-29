@@ -370,6 +370,42 @@ fun RatingScreen(viewModel: MeshMainViewModel) {
                     }
                 }
 
+                val hasAnonymousPeersOnly = currentRanks.any { !it.isCurrentUser } &&
+                    currentRanks.filter { !it.isCurrentUser }.all {
+                        it.displayName.isBlank() ||
+                            it.displayName.startsWith("Ученик ") ||
+                            it.displayName == "Одноклассник"
+                    }
+                if (hasAnonymousPeersOnly) {
+                    item {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = ExpressiveCardShape,
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Info,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = "Имена одноклассников недоступны: сервер вашего региона не передаёт данные профиля учеников.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+
                 itemsIndexed(currentRanks) { index, rankItem ->
                     val isMe = rankItem.isCurrentUser
                     Card(
