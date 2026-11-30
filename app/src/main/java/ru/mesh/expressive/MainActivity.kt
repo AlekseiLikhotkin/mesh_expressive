@@ -352,6 +352,7 @@ fun MeshMainApp(
             DrawerEntry(MainTab.MEALS, "Питание «Москвёнок»", Icons.Rounded.Restaurant),
             DrawerEntry(MainTab.ATTENDANCE, "Посещаемость и ЕМИАС", Icons.Rounded.CheckCircle),
             DrawerEntry(MainTab.CLASSMATES, "Мой класс", Icons.Rounded.Groups),
+            DrawerEntry(MainTab.CIRCLES, "Кружки и секции", Icons.Rounded.Explore),
             DrawerEntry(MainTab.SOFT_SKILLS, "Учебные навыки", Icons.Rounded.Psychology),
             DrawerEntry(MainTab.EVENTS_FEED, "Лента событий", Icons.Rounded.Notifications)
         )
@@ -389,7 +390,7 @@ fun MeshMainApp(
             if (entry.tab == MainTab.EVENTS_FEED) {
                 eventsFeedPlacement == "DRAWER" && !isGosuslugiProvider
             } else {
-                entry.tab in drawerVisibleTabs && !(entry.tab == MainTab.SOFT_SKILLS && isGosuslugiProvider)
+                entry.tab in drawerVisibleTabs && !((entry.tab == MainTab.SOFT_SKILLS || entry.tab == MainTab.CIRCLES) && isGosuslugiProvider)
             }
         }
     }
@@ -894,6 +895,7 @@ fun MeshMainApp(
                                         MainTab.PORTFOLIO -> "Портфолио и Экзамены"
                                         MainTab.GIFTS -> "Подарки и Звезды"
                                         MainTab.CLASSMATES -> "Мой класс"
+                                        MainTab.CIRCLES -> "Кружки и секции"
                                         MainTab.SOFT_SKILLS -> "Учебные навыки"
                                         MainTab.RATING -> "Рейтинг"
                                         MainTab.ATTENDANCE -> "Посещаемость"
@@ -1066,6 +1068,7 @@ fun MeshMainApp(
                             MainTab.PORTFOLIO -> PortfolioScreen(viewModel = viewModel)
                             MainTab.GIFTS -> GiftsScreen(viewModel = viewModel)
                             MainTab.CLASSMATES -> ClassmatesScreen(viewModel = viewModel)
+                            MainTab.CIRCLES -> CirclesScreen(viewModel = viewModel)
                             MainTab.SOFT_SKILLS -> SoftSkillsScreen(viewModel = viewModel)
                             MainTab.RATING -> RatingScreen(viewModel = viewModel)
                             MainTab.ATTENDANCE -> AttendanceScreen(viewModel = viewModel)
@@ -1100,6 +1103,7 @@ fun MeshMainApp(
                             MainTab.PORTFOLIO -> PortfolioScreen(viewModel = viewModel)
                             MainTab.GIFTS -> GiftsScreen(viewModel = viewModel)
                             MainTab.CLASSMATES -> ClassmatesScreen(viewModel = viewModel)
+                            MainTab.CIRCLES -> CirclesScreen(viewModel = viewModel)
                             MainTab.SOFT_SKILLS -> SoftSkillsScreen(viewModel = viewModel)
                             MainTab.RATING -> RatingScreen(viewModel = viewModel)
                             MainTab.ATTENDANCE -> AttendanceScreen(viewModel = viewModel)
@@ -1158,7 +1162,18 @@ fun MeshMainApp(
                         label = "dock_search_morph"
                     ) { searchActive ->
                         if (searchActive) {
-                            val searchResults = remember(searchQuery) {
+                            val liveCircles by viewModel.circleSearchResults.collectAsState()
+                            val liveAeGroups by viewModel.aeGroups.collectAsState()
+                            LaunchedEffect(searchQuery) {
+                                val trimmed = searchQuery.trim()
+                                val cleanedId = trimmed.removePrefix("#").removePrefix("id:").removePrefix("ID:").trim()
+                                val isNumericId = cleanedId.toLongOrNull() != null && cleanedId.length >= 4
+                                if (trimmed.length >= 3 || isNumericId) {
+                                    kotlinx.coroutines.delay(350)
+                                    viewModel.searchCircles(trimmed)
+                                }
+                            }
+                            val searchResults = remember(searchQuery, liveCircles, liveAeGroups) {
                                 viewModel.searchApp(searchQuery).map { r ->
                                     ru.mesh.expressive.ui.components.DockSearchResultMinimal(
                                         id = r.id,
@@ -1382,6 +1397,7 @@ private fun tabTitle(tab: MainTab): String = when (tab) {
     MainTab.PORTFOLIO -> "Портфолио и Экзамены"
     MainTab.GIFTS -> "Звезды и подарки"
     MainTab.CLASSMATES -> "Мой класс"
+    MainTab.CIRCLES -> "Кружки и секции"
     MainTab.SOFT_SKILLS -> "Учебные навыки"
     MainTab.RATING -> "Рейтинг класса"
     MainTab.ATTENDANCE -> "Посещаемость и справки"
@@ -1412,6 +1428,7 @@ private fun TabScreenContent(
         MainTab.PORTFOLIO -> PortfolioScreen(viewModel = viewModel)
         MainTab.GIFTS -> GiftsScreen(viewModel = viewModel)
         MainTab.CLASSMATES -> ClassmatesScreen(viewModel = viewModel)
+        MainTab.CIRCLES -> CirclesScreen(viewModel = viewModel)
         MainTab.SOFT_SKILLS -> SoftSkillsScreen(viewModel = viewModel)
         MainTab.RATING -> RatingScreen(viewModel = viewModel)
         MainTab.ATTENDANCE -> AttendanceScreen(viewModel = viewModel)

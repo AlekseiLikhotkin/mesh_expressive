@@ -1208,6 +1208,7 @@ fun SettingsScreen(
                 add(MainTab.MEALS)
                 add(MainTab.ATTENDANCE)
                 add(MainTab.CLASSMATES)
+                if (!isGosuslugiProvider) add(MainTab.CIRCLES)
                 if (!isGosuslugiProvider) add(MainTab.SOFT_SKILLS)
                 add(MainTab.PORTFOLIO)
                 add(MainTab.GIFTS)

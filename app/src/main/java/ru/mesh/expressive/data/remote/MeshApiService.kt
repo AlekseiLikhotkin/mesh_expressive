@@ -1110,6 +1110,8 @@ object MeshNetworkClient {
     private const val BASE_RATING = "https://school.mos.ru/api/ej/rating/v1/"
     private const val BASE_MEALS = "https://school.mos.ru/api/food/meals/v3/"
     private const val BASE_SOFT_SKILLS = "https://school.mos.ru/api/soft_skills/v1/"
+    private const val BASE_CIRCLES = "https://school.mos.ru/api/circles/family/v1/"
+    private const val BASE_ADDITIONAL_EDUCATION = "https://school.mos.ru/api/additional_education/v1/"
 
     private object SkipUnauthNotifyTag
 
@@ -1496,6 +1498,24 @@ object MeshNetworkClient {
             .create(MeshSoftSkillsApi::class.java)
     }
 
+    val circlesApi: MeshCirclesApi by lazy {
+        Retrofit.Builder()
+            .baseUrl(BASE_CIRCLES)
+            .client(okHttpClient)
+            .addConverterFactory(GsonConverterFactory.create(gson))
+            .build()
+            .create(MeshCirclesApi::class.java)
+    }
+
+    val additionalEducationApi: MeshAdditionalEducationApi by lazy {
+        Retrofit.Builder()
+            .baseUrl(BASE_ADDITIONAL_EDUCATION)
+            .client(okHttpClient)
+            .addConverterFactory(GsonConverterFactory.create(gson))
+            .build()
+            .create(MeshAdditionalEducationApi::class.java)
+    }
+
     fun <T> createSchoolService(serviceClass: Class<T>): T =
         Retrofit.Builder()
             .baseUrl("https://school.mos.ru/")
@@ -1661,4 +1681,33 @@ interface MeshSoftSkillsApi {
         @Header("aid") aid: Long? = null,
         @Path("id") surveyId: Long
     ): Response<okhttp3.ResponseBody>
+}
+
+interface MeshCirclesApi {
+    @POST("circles")
+    suspend fun searchCircles(
+        @Header("Authorization") token: String,
+        @Header("Auth-Token") authToken: String,
+        @Header("x-mes-subsystem") subsystem: String = "familymp",
+        @Body body: CircleSearchRequest
+    ): Response<CircleSearchResponse>
+
+    @GET("circles/ids")
+    suspend fun getCirclesByIds(
+        @Header("Authorization") token: String,
+        @Header("Auth-Token") authToken: String,
+        @Header("x-mes-subsystem") subsystem: String = "familymp",
+        @Query("ids") ids: Long,
+        @Query("excludeScheduleSlots") excludeScheduleSlots: Boolean = false
+    ): Response<CircleSearchResponse>
+}
+
+interface MeshAdditionalEducationApi {
+    @GET("ae_groups")
+    suspend fun getAeGroups(
+        @Header("Auth-Token") authToken: String,
+        @Header("x-mes-subsystem") subsystem: String = "familymp",
+        @Header("client-type") clientType: String = "mobile",
+        @Query("student_id") studentId: Long
+    ): Response<com.google.gson.JsonElement>
 }

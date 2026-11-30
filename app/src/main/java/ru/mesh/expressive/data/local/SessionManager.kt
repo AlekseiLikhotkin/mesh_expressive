@@ -453,8 +453,8 @@ class SessionManager(context: Context) {
     var drawerVisibleTabs: String
         get() = prefs.getString(
             "drawer_visible_tabs",
-            "MEALS,ATTENDANCE,CLASSMATES,SOFT_SKILLS,PORTFOLIO,GIFTS,RATING,SETTINGS"
-        ) ?: "MEALS,ATTENDANCE,CLASSMATES,SOFT_SKILLS,PORTFOLIO,GIFTS,RATING,SETTINGS"
+            "MEALS,ATTENDANCE,CLASSMATES,CIRCLES,SOFT_SKILLS,PORTFOLIO,GIFTS,RATING,SETTINGS"
+        ) ?: "MEALS,ATTENDANCE,CLASSMATES,CIRCLES,SOFT_SKILLS,PORTFOLIO,GIFTS,RATING,SETTINGS"
         set(value) = prefs.edit().putString("drawer_visible_tabs", value).apply()
 
     var migratedSoftSkillsDrawerV1: Boolean
@@ -464,6 +464,10 @@ class SessionManager(context: Context) {
     var migratedCollegeDrawerV1: Boolean
         get() = prefs.getBoolean("migrated_college_drawer_v1", false)
         set(value) = prefs.edit().putBoolean("migrated_college_drawer_v1", value).apply()
+
+    var migratedCirclesDrawerV1: Boolean
+        get() = prefs.getBoolean("migrated_circles_drawer_v1", false)
+        set(value) = prefs.edit().putBoolean("migrated_circles_drawer_v1", value).apply()
 
     var studyPeriodMode: String
         get() = prefs.getString("study_period_mode", "AUTO") ?: "AUTO"

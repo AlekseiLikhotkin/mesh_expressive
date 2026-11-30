@@ -283,14 +283,54 @@ fun HomeworkContent(
                     )
                 ) {
                     Column(modifier = Modifier.padding(18.dp)) {
-                        Text(
-                            text = "Домашние задания",
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Домашние задания",
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (tomorrowHomeworkList.isNotEmpty()) {
+                                Surface(
+                                    onClick = {
+                                        val dateLabel = nextSchoolDayInfo.targetReadable.ifBlank { "завтра" }
+                                        val formatted = buildString {
+                                            appendLine("ДЗ на $dateLabel:")
+                                            tomorrowHomeworkList.forEachIndexed { idx, hw ->
+                                                val status = if (hw.isDone) "[выполнено] " else ""
+                                                val desc = hw.description.trim().ifBlank { "Без описания" }
+                                                appendLine("${idx + 1}. ${hw.subject}: $status$desc")
+                                            }
+                                        }.trimEnd()
+                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                        clipboard?.setPrimaryClip(ClipData.newPlainText("ДЗ на $dateLabel", formatted))
+                                        copiedTomorrow = true
+                                        Toast.makeText(context, "ДЗ на $dateLabel скопировано", Toast.LENGTH_SHORT).show()
+                                    },
+                                    shape = PillShape,
+                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f)
+                                ) {
+                                    Box(
+                                        modifier = Modifier.size(36.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = if (copiedTomorrow) Icons.Rounded.CheckCircleOutline else Icons.Rounded.ContentCopy,
+                                            contentDescription = "Скопировать ДЗ на завтра",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
 
-                        if (tomorrowPendingCount > 0 || cdzPendingCount > 0 || tomorrowHomeworkList.isNotEmpty()) {
+                        if (tomorrowPendingCount > 0 || cdzPendingCount > 0) {
                             Spacer(modifier = Modifier.height(12.dp))
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -341,46 +381,6 @@ fun HomeworkContent(
                                             )
                                             Text(
                                                 text = "ЦДЗ: $cdzPendingCount",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
-                                        }
-                                    }
-                                }
-                                if (tomorrowHomeworkList.isNotEmpty()) {
-                                    Surface(
-                                        onClick = {
-                                            val dateLabel = nextSchoolDayInfo.targetReadable.ifBlank { "завтра" }
-                                            val formatted = buildString {
-                                                appendLine("ДЗ на $dateLabel:")
-                                                tomorrowHomeworkList.forEachIndexed { idx, hw ->
-                                                    val status = if (hw.isDone) "[выполнено] " else ""
-                                                    val desc = hw.description.trim().ifBlank { "Без описания" }
-                                                    appendLine("${idx + 1}. ${hw.subject}: $status$desc")
-                                                }
-                                            }.trimEnd()
-                                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                            clipboard?.setPrimaryClip(ClipData.newPlainText("ДЗ на $dateLabel", formatted))
-                                            copiedTomorrow = true
-                                            Toast.makeText(context, "ДЗ на $dateLabel скопировано", Toast.LENGTH_SHORT).show()
-                                        },
-                                        shape = PillShape,
-                                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = if (copiedTomorrow) Icons.Rounded.CheckCircleOutline else Icons.Rounded.ContentCopy,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(14.dp)
-                                            )
-                                            Text(
-                                                text = if (copiedTomorrow) "Скопировано" else "Скопировать на завтра",
                                                 style = MaterialTheme.typography.labelMedium,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = MaterialTheme.colorScheme.onSurface

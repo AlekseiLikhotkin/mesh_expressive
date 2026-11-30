@@ -1617,3 +1617,113 @@ data class FeedEventItem(
     val controlFormName: String? = null,
     val preparedForDate: String? = null
 )
+
+data class CircleSearchLimit(
+    @SerializedName("minValue") val minValue: Int = 1,
+    @SerializedName("maxValue") val maxValue: Int = 25
+)
+
+data class CircleSearchRequest(
+    @SerializedName("searchString") val searchString: String? = null,
+    @SerializedName("searchResultLimit") val searchResultLimit: CircleSearchLimit = CircleSearchLimit(1, 25),
+    @SerializedName("isOpen") val isOpen: Boolean? = null,
+    @SerializedName("excludeScheduleSlots") val excludeScheduleSlots: Boolean = false
+)
+
+data class CircleSearchResponse(
+    @SerializedName("searchState") val searchState: Int = 0,
+    @SerializedName("searchMessage") val searchMessage: String? = null,
+    @SerializedName("totalRowCount") val totalRowCount: Int = 0,
+    @SerializedName("countOfMatchesToCondition") val countOfMatchesToCondition: Int = 0,
+    @SerializedName("searchResItems") val searchResItems: List<CircleItem> = emptyList()
+)
+
+data class CircleAgeRange(
+    @SerializedName("minValue") val minValue: Int? = null,
+    @SerializedName("maxValue") val maxValue: Int? = null
+)
+
+data class CircleResourceContact(
+    @SerializedName("name") val name: String? = null,
+    @SerializedName("position") val position: String? = null,
+    @SerializedName("phone") val phone: String? = null,
+    @SerializedName("email") val email: String? = null
+)
+
+data class CircleOrganization(
+    @SerializedName("name") val name: String? = null,
+    @SerializedName("inn") val inn: String? = null
+)
+
+data class CircleAddress(
+    @SerializedName("fullAddress") val fullAddress: String? = null
+)
+
+data class CirclePlaceService(
+    @SerializedName("placeServiceId") val placeServiceId: Long? = null,
+    @SerializedName("name") val name: String? = null,
+    @SerializedName("address") val address: CircleAddress? = null
+)
+
+data class CircleLearnSchedule(
+    @SerializedName("scheduleString") val scheduleString: String? = null
+)
+
+data class CircleServiceClass(
+    @SerializedName("serviceClassId") val serviceClassId: Long? = null,
+    @SerializedName("serviceClassCode") val serviceClassCode: String? = null,
+    @SerializedName("serviceClassName") val serviceClassName: String? = null,
+    @SerializedName("teacher") val teacher: String? = null,
+    @SerializedName("learnSchedule") val learnSchedule: List<CircleLearnSchedule> = emptyList()
+)
+
+data class CircleSlot(
+    @SerializedName("slotId") val slotId: String? = null,
+    @SerializedName("volume") val volume: Int? = null,
+    @SerializedName("volumeUsed") val volumeUsed: Int? = null,
+    @SerializedName("serviceClass") val serviceClass: CircleServiceClass? = null
+)
+
+data class CirclePayment(
+    @SerializedName("sumPerPeriod") val sumPerPeriod: Double? = null,
+    @SerializedName("sumPerLesson") val sumPerLesson: Double? = null
+)
+
+data class CircleDuration(
+    @SerializedName("years") val years: Int? = null,
+    @SerializedName("months") val months: Int? = null,
+    @SerializedName("weeks") val weeks: Int? = null,
+    @SerializedName("days") val days: Int? = null
+)
+
+data class CircleItem(
+    @SerializedName("serviceId") val serviceId: Long = 0L,
+    @SerializedName("isOpen") val isOpen: Boolean = false,
+    @SerializedName("classificatorName") val classificatorName: String? = null,
+    @SerializedName("programmShortName") val programmShortName: String? = null,
+    @SerializedName("programmService") val programmService: String? = null,
+    @SerializedName("description") val description: String? = null,
+    @SerializedName("educationType") val educationType: String? = null,
+    @SerializedName("programmLevel") val programmLevel: String? = null,
+    @SerializedName("typeFinancing") val typeFinancing: Int = 0,
+    @SerializedName("financingDescription") val financingDescription: String? = null,
+    @SerializedName("scheduleOfService") val scheduleOfService: String? = null,
+    @SerializedName("availablePlaces") val availablePlaces: Int = 0,
+    @SerializedName("ageMale") val ageMale: CircleAgeRange? = null,
+    @SerializedName("ageFemale") val ageFemale: CircleAgeRange? = null,
+    @SerializedName("organizationResourceType") val contacts: List<CircleResourceContact> = emptyList(),
+    @SerializedName("organization") val organization: CircleOrganization? = null,
+    @SerializedName("placeService") val placeService: CirclePlaceService? = null,
+    @SerializedName("slots") val slots: List<CircleSlot> = emptyList(),
+    @SerializedName("payment") val payment: CirclePayment? = null,
+    @SerializedName("duration") val duration: CircleDuration? = null
+)
+
+data class AeGroupItem(
+    val id: Long = 0L,
+    val name: String = "",
+    val organizationName: String = "",
+    val address: String = "",
+    val teacherName: String = "",
+    val scheduleText: String = ""
+)

@@ -25,7 +25,7 @@ import ru.mesh.expressive.data.repository.AutoCompleteResult
 import ru.mesh.expressive.data.repository.MeshRepository
 
 enum class MainTab {
-    DASHBOARD, SCHEDULE, HOMEWORK, MARKS, EXAMS, GIFTS, RATING, CLASSMATES, SOFT_SKILLS, ATTENDANCE, MEALS, PORTFOLIO, GRADEBOOK, STUDENT_CARD, EVENTS_FEED, SETTINGS, AUTH
+    DASHBOARD, SCHEDULE, HOMEWORK, MARKS, EXAMS, GIFTS, RATING, CLASSMATES, CIRCLES, SOFT_SKILLS, ATTENDANCE, MEALS, PORTFOLIO, GRADEBOOK, STUDENT_CARD, EVENTS_FEED, SETTINGS, AUTH
 }
 
 enum class DashboardDay {
@@ -51,7 +51,9 @@ data class DockSearchResult(
     val subjectKey: String? = null,
     val homeworkId: String? = null,
     val lessonSubject: String? = null,
-    val settingsTabKey: String? = null
+    val settingsTabKey: String? = null,
+    val circleQuery: String? = null,
+    val circleId: Long? = null
 )
 
 class MeshMainViewModel(
@@ -209,6 +211,17 @@ class MeshMainViewModel(
 
     private val _pendingSettingsTab = MutableStateFlow<String?>(null)
     val pendingSettingsTab: StateFlow<String?> = _pendingSettingsTab.asStateFlow()
+
+    private val _pendingCircleSearchQuery = MutableStateFlow<String?>(null)
+    val pendingCircleSearchQuery: StateFlow<String?> = _pendingCircleSearchQuery.asStateFlow()
+
+    private val _pendingCircleSelectId = MutableStateFlow<Long?>(null)
+    val pendingCircleSelectId: StateFlow<Long?> = _pendingCircleSelectId.asStateFlow()
+
+    val aeGroups: StateFlow<List<AeGroupItem>> = repository.aeGroups
+    val circleSearchResults: StateFlow<List<CircleItem>> = repository.circleSearchResults
+    val isCircleSearching: StateFlow<Boolean> = repository.isCircleSearching
+    val circleSearchError: StateFlow<String?> = repository.circleSearchError
 
     private val _pendingSettingsCardKey = MutableStateFlow<String?>(null)
     val pendingSettingsCardKey: StateFlow<String?> = _pendingSettingsCardKey.asStateFlow()
@@ -829,8 +842,30 @@ class MeshMainViewModel(
                 loadSoftSkills()
             } else if (tab == MainTab.STUDENT_CARD && collegeStudentCard.value == null && !isCollegeStudentCardLoading.value) {
                 loadCollegeStudentCard()
+            } else if (tab == MainTab.CIRCLES && !isCircleSearching.value) {
+                refreshCircles()
             }
         }
+    }
+
+    fun refreshCircles() {
+        viewModelScope.launch {
+            repository.refreshAeGroups()
+            if (circleSearchResults.value.isEmpty() && _pendingCircleSearchQuery.value.isNullOrBlank()) {
+                repository.searchCircles("", onlyOpen = true)
+            }
+        }
+    }
+
+    fun searchCircles(query: String, onlyOpen: Boolean? = null) {
+        viewModelScope.launch {
+            repository.searchCircles(query, onlyOpen)
+        }
+    }
+
+    fun clearPendingCircleSearch() {
+        _pendingCircleSearchQuery.value = null
+        _pendingCircleSelectId.value = null
     }
 
     fun loadSoftSkills(academicYearId: Long? = null, periodId: Long? = null) {
@@ -1125,6 +1160,15 @@ class MeshMainViewModel(
                 _pendingSettingsCardKey.value = result.id
                 selectTab(MainTab.SETTINGS)
             }
+            result.targetTab == MainTab.CIRCLES && (result.circleId != null || !result.circleQuery.isNullOrBlank()) -> {
+                val queryStr = result.circleQuery ?: result.circleId?.toString()
+                _pendingCircleSearchQuery.value = queryStr
+                _pendingCircleSelectId.value = result.circleId
+                selectTab(MainTab.CIRCLES)
+                if (!queryStr.isNullOrBlank()) {
+                    searchCircles(queryStr)
+                }
+            }
             else -> selectTab(result.targetTab)
         }
     }
@@ -1235,6 +1279,7 @@ class MeshMainViewModel(
             Triple(MainTab.GIFTS, "Награды и подарки", "Звезды, квесты, магазин"),
             Triple(MainTab.RATING, "Рейтинг", "Класс, топ, лидеры"),
             Triple(MainTab.CLASSMATES, "Одноклассники", "Класс, ученики, дни рождения"),
+            Triple(MainTab.CIRCLES, "Кружки и секции", "Кружки, секции, доп образование, занятия, id кружка, спорт, программирование"),
             Triple(MainTab.SOFT_SKILLS, "Учебные навыки", "SoftSkills, самооценка, учитель, дисциплина, деанон"),
             Triple(MainTab.ATTENDANCE, "Посещаемость", "Пропуски, вход, школа"),
             Triple(MainTab.MEALS, "Питание", "Столовая, баланс, буфет"),
@@ -1358,6 +1403,89 @@ class MeshMainViewModel(
             }
         }
 
+        val cleanedDigits = query.trim().removePrefix("#").removePrefix("id:").removePrefix("ID:").trim()
+        val numericId = cleanedDigits.toLongOrNull()?.takeIf { it > 0L }
+
+        if (!isGosuslugiProvider) {
+            for (group in aeGroups.value) {
+                val idMatch = group.id > 0L && (group.id.toString() == cleanedDigits || group.id.toString().contains(cleanedDigits))
+                val score = if (idMatch) 0 else fuzzyScore(q, group.name, group.organizationName, group.teacherName)
+                if (score != null) {
+                    scored.add(
+                        (score * 10 + 1) to DockSearchResult(
+                            id = "ae_group_${group.id}_${group.name}",
+                            title = group.name,
+                            subtitle = listOfNotNull(
+                                if (group.id > 0L) "Мой кружок · ID ${group.id}" else "Мой кружок",
+                                group.scheduleText.takeIf { it.isNotBlank() },
+                                group.organizationName.takeIf { it.isNotBlank() }
+                            ).joinToString(" · "),
+                            type = "CIRCLE",
+                            targetTab = MainTab.CIRCLES,
+                            circleQuery = if (group.id > 0L) group.id.toString() else group.name,
+                            circleId = group.id.takeIf { it > 0L }
+                        )
+                    )
+                }
+            }
+
+            for (circle in circleSearchResults.value) {
+                val idStr = circle.serviceId.toString()
+                val title = circle.programmShortName?.takeIf { it.isNotBlank() }
+                    ?: circle.classificatorName?.takeIf { it.isNotBlank() }
+                    ?: "Кружок #$idStr"
+                val idExact = numericId != null && circle.serviceId == numericId
+                val idPrefix = cleanedDigits.isNotBlank() && idStr.contains(cleanedDigits)
+                val score = when {
+                    idExact -> 0
+                    idPrefix -> 1
+                    else -> fuzzyScore(q, title, circle.classificatorName.orEmpty(), circle.organization?.name.orEmpty())
+                }
+                if (score != null) {
+                    scored.add(
+                        (score * 10 + 2) to DockSearchResult(
+                            id = "circle_${circle.serviceId}",
+                            title = title,
+                            subtitle = listOfNotNull(
+                                "ID ${circle.serviceId}",
+                                circle.organization?.name,
+                                circle.financingDescription?.takeIf { it.isNotBlank() }
+                            ).joinToString(" · "),
+                            type = "CIRCLE",
+                            targetTab = MainTab.CIRCLES,
+                            circleQuery = idStr,
+                            circleId = circle.serviceId
+                        )
+                    )
+                }
+            }
+
+            if (numericId != null) {
+                scored.add(
+                    8 to DockSearchResult(
+                        id = "circle_lookup_id_$numericId",
+                        title = "Найти кружок по ID $numericId",
+                        subtitle = "Поиск в каталоге кружков и секций МЭШ",
+                        type = "CIRCLE",
+                        targetTab = MainTab.CIRCLES,
+                        circleQuery = numericId.toString(),
+                        circleId = numericId
+                    )
+                )
+            } else if (query.trim().length >= 3) {
+                scored.add(
+                    38 to DockSearchResult(
+                        id = "circle_lookup_text_${query.trim().lowercase()}",
+                        title = "Искать «${query.trim()}» в кружках",
+                        subtitle = "Каталог кружков и секций МЭШ",
+                        type = "CIRCLE",
+                        targetTab = MainTab.CIRCLES,
+                        circleQuery = query.trim()
+                    )
+                )
+            }
+        }
+
         return scored
             .sortedBy { it.first }
             .map { it.second }
@@ -1399,6 +1527,11 @@ class MeshMainViewModel(
             sessionManager.migratedCollegeDrawerV1 = true
             sessionManager.drawerVisibleTabs = parsed.joinToString(",") { it.name }
         }
+        if (!sessionManager.migratedCirclesDrawerV1) {
+            parsed.add(MainTab.CIRCLES)
+            sessionManager.migratedCirclesDrawerV1 = true
+            sessionManager.drawerVisibleTabs = parsed.joinToString(",") { it.name }
+        }
         parsed.add(MainTab.SETTINGS)
         return parsed
     }
@@ -1414,6 +1547,7 @@ class MeshMainViewModel(
             MainTab.MEALS,
             MainTab.ATTENDANCE,
             MainTab.CLASSMATES,
+            MainTab.CIRCLES,
             MainTab.SOFT_SKILLS,
             MainTab.PORTFOLIO,
             MainTab.GIFTS,

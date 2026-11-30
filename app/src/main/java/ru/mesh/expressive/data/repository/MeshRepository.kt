@@ -801,6 +801,18 @@ class MeshRepository(val sessionManager: SessionManager) {
     private val _isEventsFeedLoading = MutableStateFlow(false)
     val isEventsFeedLoading: StateFlow<Boolean> = _isEventsFeedLoading.asStateFlow()
 
+    private val _aeGroups = MutableStateFlow<List<AeGroupItem>>(emptyList())
+    val aeGroups: StateFlow<List<AeGroupItem>> = _aeGroups.asStateFlow()
+
+    private val _circleSearchResults = MutableStateFlow<List<CircleItem>>(emptyList())
+    val circleSearchResults: StateFlow<List<CircleItem>> = _circleSearchResults.asStateFlow()
+
+    private val _isCircleSearching = MutableStateFlow(false)
+    val isCircleSearching: StateFlow<Boolean> = _isCircleSearching.asStateFlow()
+
+    private val _circleSearchError = MutableStateFlow<String?>(null)
+    val circleSearchError: StateFlow<String?> = _circleSearchError.asStateFlow()
+
     private val _unauthorizedEvent = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val unauthorizedEvent: kotlinx.coroutines.flow.SharedFlow<Unit> = _unauthorizedEvent.asSharedFlow()
 
@@ -1136,6 +1148,136 @@ class MeshRepository(val sessionManager: SessionManager) {
         } catch (_: Exception) {
         } finally {
             _isEventsFeedLoading.value = false
+        }
+    }
+
+    suspend fun refreshAeGroups() = withContext(Dispatchers.IO) {
+        try {
+            val rawToken = sessionManager.authToken?.removePrefix("Bearer ")?.trim().orEmpty()
+            val studentId = sessionManager.studentId.takeIf { it > 0L }
+                ?: _studentProfile.value.id.toLongOrNull()?.takeIf { it > 0L }
+                ?: return@withContext
+            if (rawToken.isBlank()) return@withContext
+            val resp = MeshNetworkClient.additionalEducationApi.getAeGroups(
+                authToken = rawToken,
+                studentId = studentId
+            )
+            if (resp.isSuccessful) {
+                val root = resp.body()
+                val arr = when {
+                    root == null || root.isJsonNull -> null
+                    root.isJsonArray -> root.asJsonArray
+                    root.isJsonObject -> root.asJsonObject.getAsJsonArray("items")
+                        ?: root.asJsonObject.getAsJsonArray("groups")
+                        ?: root.asJsonObject.getAsJsonArray("payload")
+                    else -> null
+                }
+                val items = mutableListOf<AeGroupItem>()
+                arr?.forEach { elem ->
+                    if (!elem.isJsonObject) return@forEach
+                    val obj = elem.asJsonObject
+                    fun str(vararg keys: String): String {
+                        for (k in keys) {
+                            val v = obj.get(k)
+                            if (v != null && !v.isJsonNull) {
+                                val s = v.asString.trim()
+                                if (s.isNotBlank()) return s
+                            }
+                        }
+                        return ""
+                    }
+                    val id = obj.get("id")?.takeIf { !it.isJsonNull }?.asLong
+                        ?: obj.get("group_id")?.takeIf { !it.isJsonNull }?.asLong
+                        ?: 0L
+                    val name = str("name", "title", "group_name", "association_name")
+                    if (name.isNotBlank() || id > 0L) {
+                        items.add(
+                            AeGroupItem(
+                                id = id,
+                                name = name.ifBlank { "Группа #$id" },
+                                organizationName = str("organization_name", "school_name"),
+                                address = str("address"),
+                                teacherName = str("teacher_name", "teacher"),
+                                scheduleText = str("schedule", "schedule_string")
+                            )
+                        )
+                    }
+                }
+                _aeGroups.value = items
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    suspend fun searchCircles(
+        rawQuery: String,
+        onlyOpen: Boolean? = null
+    ): List<CircleItem> = withContext(Dispatchers.IO) {
+        _isCircleSearching.value = true
+        _circleSearchError.value = null
+        try {
+            val rawToken = sessionManager.authToken?.removePrefix("Bearer ")?.trim().orEmpty()
+            if (rawToken.isBlank()) {
+                _circleSearchError.value = "Требуется авторизация"
+                return@withContext emptyList()
+            }
+            val bearerToken = "Bearer $rawToken"
+            val trimmed = rawQuery.trim()
+            val cleanedIdText = trimmed
+                .removePrefix("#")
+                .removePrefix("id:")
+                .removePrefix("ID:")
+                .trim()
+            val numericId = cleanedIdText.toLongOrNull()?.takeIf { it > 0L }
+
+            val combined = LinkedHashMap<Long, CircleItem>()
+
+            if (numericId != null) {
+                val byIdResp = runCatching {
+                    MeshNetworkClient.circlesApi.getCirclesByIds(
+                        token = bearerToken,
+                        authToken = rawToken,
+                        ids = numericId,
+                        excludeScheduleSlots = false
+                    )
+                }.getOrNull()
+                if (byIdResp?.isSuccessful == true) {
+                    byIdResp.body()?.searchResItems?.forEach { item ->
+                        combined[item.serviceId] = item
+                    }
+                }
+            }
+
+            if (numericId == null || cleanedIdText.length <= 5) {
+                val textResp = runCatching {
+                    MeshNetworkClient.circlesApi.searchCircles(
+                        token = bearerToken,
+                        authToken = rawToken,
+                        body = CircleSearchRequest(
+                            searchString = trimmed.takeIf { it.isNotBlank() },
+                            searchResultLimit = CircleSearchLimit(1, 25),
+                            isOpen = onlyOpen ?: if (trimmed.isBlank()) true else null,
+                            excludeScheduleSlots = false
+                        )
+                    )
+                }.getOrNull()
+                if (textResp?.isSuccessful == true) {
+                    textResp.body()?.searchResItems?.forEach { item ->
+                        combined.putIfAbsent(item.serviceId, item)
+                    }
+                } else if (combined.isEmpty() && textResp != null) {
+                    _circleSearchError.value = "Ошибка поиска кружков (${textResp.code()})"
+                }
+            }
+
+            val resultList = combined.values.toList()
+            _circleSearchResults.value = resultList
+            resultList
+        } catch (e: Exception) {
+            _circleSearchError.value = e.message ?: "Не удалось загрузить кружки"
+            emptyList()
+        } finally {
+            _isCircleSearching.value = false
         }
     }
 

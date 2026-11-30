@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DynamicFeed
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Menu
@@ -124,6 +125,7 @@ fun mainTabMeta(tab: MainTab): Triple<ImageVector, ImageVector, String> {
         MainTab.GIFTS -> Triple(Icons.Rounded.CardGiftcard, Icons.Rounded.CardGiftcard, "Подарки")
         MainTab.RATING -> Triple(Icons.Rounded.EmojiEvents, Icons.Rounded.EmojiEvents, "Рейтинг")
         MainTab.CLASSMATES -> Triple(Icons.Rounded.Groups, Icons.Rounded.Groups, "Класс")
+        MainTab.CIRCLES -> Triple(Icons.Rounded.Explore, Icons.Rounded.Explore, "Кружки")
         MainTab.SOFT_SKILLS -> Triple(Icons.Rounded.Psychology, Icons.Rounded.Psychology, "Навыки")
         MainTab.ATTENDANCE -> Triple(Icons.Rounded.CheckCircle, Icons.Rounded.CheckCircle, "Визиты")
         MainTab.MEALS -> Triple(Icons.Rounded.Restaurant, Icons.Rounded.Restaurant, "Питание")
