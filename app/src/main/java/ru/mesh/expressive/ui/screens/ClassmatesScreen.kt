@@ -109,17 +109,21 @@ fun ClassmatesScreen(viewModel: MeshMainViewModel) {
                                 }
                                 Spacer(modifier = Modifier.width(14.dp))
                                 Column {
+                                    val safeClassName = (profile.className as String?).orEmpty()
+                                    val safeSchoolName = (profile.schoolName as String?).orEmpty()
                                     Text(
-                                        text = "Класс ${profile.className}",
+                                        text = if (safeClassName.isNotBlank()) "Класс $safeClassName" else "Мой класс",
                                         style = MaterialTheme.typography.titleLarge,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer
                                     )
-                                    Text(
-                                        text = profile.schoolName,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                                    )
+                                    if (safeSchoolName.isNotBlank()) {
+                                        Text(
+                                            text = safeSchoolName,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                        )
+                                    }
                                 }
                             }
 

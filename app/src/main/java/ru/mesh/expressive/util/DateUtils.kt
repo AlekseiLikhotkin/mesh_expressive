@@ -43,7 +43,7 @@ object DateUtils {
             val diffDays = TimeUnit.MILLISECONDS.toDays(diffMillis)
 
             val dayMonthFormat = SimpleDateFormat("d MMMM", Locale("ru"))
-            val fullFormat = SimpleDateFormat("d MMMM yyyy", Locale("ru"))
+            val fullFormat = SimpleDateFormat("EEE, d MMMM yyyy", Locale("ru"))
 
             when (diffDays) {
                 0L -> "Сегодня, ${dayMonthFormat.format(date)}"
@@ -51,7 +51,9 @@ object DateUtils {
                 2L -> "Позавчера, ${dayMonthFormat.format(date)}"
                 -1L -> "Завтра, ${dayMonthFormat.format(date)}"
                 -2L -> "Послезавтра, ${dayMonthFormat.format(date)}"
-                else -> fullFormat.format(date)
+                else -> fullFormat.format(date).replaceFirstChar {
+                    if (it.isLowerCase()) it.titlecase(Locale("ru")) else it.toString()
+                }
             }
         } catch (_: Exception) {
             isoDateOrDateStr

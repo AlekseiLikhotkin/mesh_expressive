@@ -862,27 +862,143 @@ class MeshRepository(val sessionManager: SessionManager) {
         sessionManager.cachedProfile?.let { _studentProfile.value = it }
     }
 
+    private fun deduplicateDayLessons(lessons: List<LessonScheduleItem>): List<LessonScheduleItem> {
+        if (lessons.size <= 1) return lessons
+        val seenIds = mutableSetOf<String>()
+        val seenSlots = mutableSetOf<String>()
+        val result = mutableListOf<LessonScheduleItem>()
+        for (l in lessons) {
+            val idKey = l.id.trim()
+            if (idKey.isNotEmpty() && !idKey.startsWith("ev_") && !seenIds.add(idKey)) {
+                continue
+            }
+            val slotKey = "${l.startTime.trim()}|${l.endTime.trim()}|${l.subject.trim().lowercase()}|${l.homework.orEmpty().trim()}"
+            if (l.startTime.isNotBlank() && !seenSlots.add(slotKey)) {
+                continue
+            }
+            result.add(l)
+        }
+        return result.mapIndexed { idx, item ->
+            if (item.lessonNumber == idx + 1) item else item.copy(lessonNumber = idx + 1)
+        }
+    }
+
+    private fun syncMarksIntoSchedule(
+        summaries: List<SubjectSummary>,
+        todayStr: String,
+        tomorrowStr: String
+    ) {
+        val marksById = summaries
+            .flatMap { it.marks }
+            .filter { it.id.isNotBlank() }
+            .associateBy { it.id }
+        if (marksById.isEmpty()) return
+
+        var changed = false
+        val updatedWeek = _weekSchedule.value.mapValues { (_, lessons) ->
+            lessons.map { lesson ->
+                val updatedMarksList = lesson.marks.map { lm ->
+                    val fresh = marksById[lm.id]
+                    if (fresh != null && (fresh.value != lm.value || fresh.rawValue != lm.rawValue || fresh.isPoint != lm.isPoint)) {
+                        changed = true
+                        lm.copy(
+                            value = fresh.value,
+                            rawValue = fresh.rawValue,
+                            isPoint = fresh.isPoint,
+                            pointDate = fresh.pointDate,
+                            isPointCorrected = fresh.isPointCorrected,
+                            hasCorrection = fresh.hasCorrection
+                        )
+                    } else lm
+                }
+                val primaryId = lesson.markId?.toString()
+                val freshPrimary = primaryId?.let { marksById[it] } ?: updatedMarksList.firstOrNull()
+                if (freshPrimary != null && (freshPrimary.value != (lesson.mark ?: 0) || freshPrimary.rawValue != lesson.rawMark || freshPrimary.isPoint != lesson.isPoint)) {
+                    changed = true
+                    lesson.copy(
+                        mark = if (freshPrimary.isPoint) null else freshPrimary.value.takeIf { it > 0 },
+                        rawMark = freshPrimary.rawValue,
+                        isPoint = freshPrimary.isPoint,
+                        pointDate = freshPrimary.pointDate,
+                        marks = updatedMarksList
+                    )
+                } else if (updatedMarksList != lesson.marks) {
+                    lesson.copy(marks = updatedMarksList)
+                } else {
+                    lesson
+                }
+            }
+        }
+        if (changed) {
+            _weekSchedule.value = updatedWeek
+            sessionManager.cachedWeekSchedule = updatedWeek
+            _scheduleToday.value = updatedWeek[todayStr].orEmpty()
+            _scheduleTomorrow.value = updatedWeek[tomorrowStr].orEmpty()
+            sessionManager.cachedScheduleToday = _scheduleToday.value
+            sessionManager.cachedScheduleTomorrow = _scheduleTomorrow.value
+        }
+    }
+
+    private fun mergeScheduleWeekAndCache(
+        eventMap: Map<String, List<LessonScheduleItem>>,
+        todayStr: String,
+        tomorrowStr: String
+    ) {
+        if (eventMap.isEmpty()) return
+        val cutoffStr = java.time.LocalDate.now().minusDays(21).toString()
+        val merged = _weekSchedule.value
+            .filterKeys { it >= cutoffStr }
+            .toMutableMap()
+        eventMap.forEach { (dateKey, lessons) ->
+            merged[dateKey] = deduplicateDayLessons(lessons)
+        }
+        _weekSchedule.value = merged
+        sessionManager.cachedWeekSchedule = merged
+        _scheduleToday.value = merged[todayStr].orEmpty()
+        _scheduleTomorrow.value = merged[tomorrowStr].orEmpty()
+        sessionManager.cachedScheduleToday = _scheduleToday.value
+        sessionManager.cachedScheduleTomorrow = _scheduleTomorrow.value
+    }
+
     fun loadCachedData() {
+        val todayDate = java.time.LocalDate.now()
+        val todayStr = todayDate.toString()
+        val tomorrowStr = todayDate.plusDays(1).toString()
+        val cutoffStr = todayDate.minusDays(21).toString()
+
         sessionManager.cachedProfile?.let { _studentProfile.value = it }
         sessionManager.cachedWeekSchedule?.let { cachedWeek ->
-            val normalizedWeek = cachedWeek.mapValues { (_, lessons) ->
-                lessons.map { l ->
+            val normalizedWeek = cachedWeek
+                .filterKeys { it >= cutoffStr }
+                .mapValues { (_, lessons) ->
+                    deduplicateDayLessons(lessons).map { l ->
+                        val (nFiles, nTests) = partitionTestAndFileMaterials(l.fileMaterials, l.testMaterials)
+                        l.copy(fileMaterials = nFiles, testMaterials = nTests)
+                    }
+                }
+            _weekSchedule.value = normalizedWeek
+        }
+        val weekFromCache = _weekSchedule.value
+        if (weekFromCache.containsKey(todayStr)) {
+            _scheduleToday.value = weekFromCache[todayStr].orEmpty()
+        } else {
+            sessionManager.cachedScheduleToday?.let { today ->
+                val validToday = today.filter { it.date.isBlank() || it.date == todayStr }
+                _scheduleToday.value = deduplicateDayLessons(validToday).map { l ->
                     val (nFiles, nTests) = partitionTestAndFileMaterials(l.fileMaterials, l.testMaterials)
                     l.copy(fileMaterials = nFiles, testMaterials = nTests)
                 }
             }
-            _weekSchedule.value = normalizedWeek
         }
-        sessionManager.cachedScheduleToday?.let { today ->
-            _scheduleToday.value = today.map { l ->
-                val (nFiles, nTests) = partitionTestAndFileMaterials(l.fileMaterials, l.testMaterials)
-                l.copy(fileMaterials = nFiles, testMaterials = nTests)
-            }
-        }
-        sessionManager.cachedScheduleTomorrow?.let { tomorrow ->
-            _scheduleTomorrow.value = tomorrow.map { l ->
-                val (nFiles, nTests) = partitionTestAndFileMaterials(l.fileMaterials, l.testMaterials)
-                l.copy(fileMaterials = nFiles, testMaterials = nTests)
+        if (weekFromCache.containsKey(tomorrowStr)) {
+            _scheduleTomorrow.value = weekFromCache[tomorrowStr].orEmpty()
+        } else {
+            sessionManager.cachedScheduleTomorrow?.let { tomorrow ->
+                val validTomorrow = tomorrow.filter { it.date.isBlank() || it.date == tomorrowStr }
+                _scheduleTomorrow.value = deduplicateDayLessons(validTomorrow).map { l ->
+                    val (nFiles, nTests) = partitionTestAndFileMaterials(l.fileMaterials, l.testMaterials)
+                    l.copy(fileMaterials = nFiles, testMaterials = nTests)
+                }
             }
         }
         sessionManager.cachedHomeworkList?.let { cachedHw ->
@@ -1018,10 +1134,15 @@ class MeshRepository(val sessionManager: SessionManager) {
         if (first.code() == 401) {
             val refreshRes = gosuslugiAuth.refreshSession()
             if (refreshRes.isSuccess) {
-                return call()
-            } else {
-                notifyUnauthorized()
+                val second = call()
+                if (second.code() != 401) return second
             }
+            val esiaRes = gosuslugiAuth.refreshSession(forceEsiaRefresh = true)
+            if (esiaRes.isSuccess) {
+                val third = call()
+                if (third.code() != 401) return third
+            }
+            notifyUnauthorized()
         }
         return first
     }
@@ -1632,14 +1753,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                         }
                     }
                     if (eventMap.isNotEmpty()) {
-                        val merged = _weekSchedule.value.toMutableMap()
-                        merged.putAll(eventMap)
-                        _weekSchedule.value = merged
-                        sessionManager.cachedWeekSchedule = merged
-                        _scheduleToday.value = merged[todayStr].orEmpty()
-                        _scheduleTomorrow.value = merged[tomorrowStr].orEmpty()
-                        sessionManager.cachedScheduleToday = _scheduleToday.value
-                        sessionManager.cachedScheduleTomorrow = _scheduleTomorrow.value
+                        mergeScheduleWeekAndCache(eventMap, todayStr, tomorrowStr)
                     }
                 }
             } else if (activeGuid.isNotBlank()) {
@@ -1679,7 +1793,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                         val firstMark = ev.marks?.firstOrNull()
                         val rawMarkStr = firstMark?.value?.trim()
                         val isPt = firstMark?.isPoint == true || rawMarkStr?.endsWith(".") == true || rawMarkStr == "."
-                        val markVal = rawMarkStr?.removeSuffix(".")?.toIntOrNull()
+                        val markVal = rawMarkStr?.removeSuffix(".")?.removeSuffix("*")?.trim()?.toIntOrNull()
                         val markW = firstMark?.weight ?: 1.0
 
                         val currentDayLessons = eventMap.getOrPut(dateKey) { mutableListOf() }
@@ -1746,14 +1860,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                     }
 
                     if (eventMap.isNotEmpty()) {
-                        val merged = _weekSchedule.value.toMutableMap()
-                        merged.putAll(eventMap)
-                        _weekSchedule.value = merged
-                        sessionManager.cachedWeekSchedule = merged
-                        _scheduleToday.value = merged[todayStr].orEmpty()
-                        _scheduleTomorrow.value = merged[tomorrowStr].orEmpty()
-                        sessionManager.cachedScheduleToday = _scheduleToday.value
-                        sessionManager.cachedScheduleTomorrow = _scheduleTomorrow.value
+                        mergeScheduleWeekAndCache(eventMap, todayStr, tomorrowStr)
                     }
                 }
             }
@@ -1848,7 +1955,9 @@ class MeshRepository(val sessionManager: SessionManager) {
                             date = dateAssigned,
                             dueDate = formattedDueDate,
                             isDone = item.isDone == true,
-                            hasDigitalTest = parsedHasDigitalTest,
+                            hasDigitalTest = parsedHasDigitalTest ||
+                                item.description?.contains("ЦДЗ", ignoreCase = true) == true ||
+                                item.description?.contains("uchebnik.mos.ru", ignoreCase = true) == true,
                             createdAt = dateAssigned,
                             attachments = item.attachments.orEmpty().map { a ->
                                 val baseSchoolUrl = RegionRegistry.currentRegion.apiSchoolUrl.trimEnd('/')
@@ -2205,6 +2314,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                                 ctx, sessionManager, oldSummaries, summaries
                             )
                         }
+                        syncMarksIntoSchedule(summaries, todayStr, tomorrowStr)
                     }
                 } else if (rawMarksMap.isNotEmpty()) {
                     val rawMarks = rawMarksMap.values.toList()
@@ -2255,6 +2365,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                                 ctx, sessionManager, oldSummaries, summaries
                             )
                         }
+                        syncMarksIntoSchedule(summaries, todayStr, tomorrowStr)
                     }
                 }
             }
@@ -4685,16 +4796,19 @@ class MeshRepository(val sessionManager: SessionManager) {
         materialUuid: String,
         homeworkEntryId: Long,
         bearerToken: String,
-        profileId: Long
+        profileId: Long,
+        bypassCache: Boolean = false
     ): String? {
         return try {
             val region = RegionRegistry.currentRegion
             if (region.isGosuslugiProvider) return null
             val cacheKey = "${region.rgn}_${profileId}_${materialUuid}_$homeworkEntryId"
             val nowMs = System.currentTimeMillis()
-            val cached = launchUrlCache[cacheKey]
-            if (cached != null && nowMs - cached.second < 300_000L) {
-                return cached.first
+            if (!bypassCache) {
+                val cached = launchUrlCache[cacheKey]
+                if (cached != null && nowMs - cached.second < 300_000L) {
+                    return cached.first
+                }
             }
 
             val baseSchoolUrl = region.apiSchoolUrl.trimEnd('/')
@@ -4781,7 +4895,11 @@ class MeshRepository(val sessionManager: SessionManager) {
         }
     }
 
-    suspend fun resolveTestLaunchUrl(rawUrl: String): String = withContext(Dispatchers.IO) {
+    suspend fun resolveTestLaunchUrl(
+        rawUrl: String,
+        homeworkEntryId: Long? = null,
+        materialUuid: String? = null
+    ): String = withContext(Dispatchers.IO) {
         if (RegionRegistry.currentRegion.isGosuslugiProvider && rawUrl.startsWith("http")) {
             val mdmId = sessionManager.epguMdmId?.takeIf { it.isNotBlank() }
             if (mdmId != null) {
@@ -4805,6 +4923,33 @@ class MeshRepository(val sessionManager: SessionManager) {
                 }.getOrNull()
                 val signed = extResp?.body()?.externalLink?.takeIf { it.isNotBlank() }
                 if (signed != null) return@withContext signed
+            }
+        }
+        if (!RegionRegistry.currentRegion.isGosuslugiProvider) {
+            val decodedUrl = runCatching { java.net.URLDecoder.decode(rawUrl, "UTF-8") }.getOrDefault(rawUrl)
+            val resolvedEntryId = homeworkEntryId?.takeIf { it > 0L }
+                ?: Regex("""homework_entry_id=(\d+)""").find(decodedUrl)?.groupValues?.getOrNull(1)?.toLongOrNull()
+            val resolvedMaterialUuid = materialUuid?.takeIf { it.isNotBlank() }
+                ?: Regex("""/cms/materials/([0-9a-fA-F-]{8,})""").find(decodedUrl)?.groupValues?.getOrNull(1)
+                ?: Regex("""material_id=([0-9a-fA-F-]{8,})""").find(decodedUrl)?.groupValues?.getOrNull(1)
+            if (resolvedEntryId != null && resolvedEntryId > 0L && !resolvedMaterialUuid.isNullOrBlank()) {
+                val token = sessionManager.authToken?.removePrefix("Bearer ")?.trim().orEmpty()
+                val pid = sessionManager.profileId?.toLongOrNull()?.takeIf { it > 0L }
+                    ?: sessionManager.studentId.takeIf { it > 0L }
+                    ?: _studentProfile.value.id.toLongOrNull()?.takeIf { it > 0L }
+                    ?: 0L
+                if (token.isNotBlank() && pid > 0L) {
+                    val freshUrl = fetchHomeworkLaunchUrl(
+                        materialUuid = resolvedMaterialUuid,
+                        homeworkEntryId = resolvedEntryId,
+                        bearerToken = "Bearer $token",
+                        profileId = pid,
+                        bypassCache = true
+                    )
+                    if (!freshUrl.isNullOrBlank()) {
+                        return@withContext freshUrl
+                    }
+                }
             }
         }
         // Официальный клиент открывает /api/launcher/v1/launch и /api/materials/launcher/v1/launch
@@ -4941,7 +5086,7 @@ class MeshRepository(val sessionManager: SessionManager) {
     private suspend fun fetchGosuslugiRemoteDataInternal() = withContext(Dispatchers.IO) {
         try {
             _epguSyncError.value = null
-            if (sessionManager.epguSessionId.isNullOrBlank() || sessionManager.epguAccessToken.isNullOrBlank()) {
+            if ((sessionManager.epguSessionId?.trim()?.length ?: 0) < 8 || sessionManager.epguAccessToken.isNullOrBlank()) {
                 val refreshRes = gosuslugiAuth.refreshSession()
                 if (refreshRes.isFailure) {
                     notifyUnauthorized()
@@ -5443,7 +5588,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                     val firstMark = ev.marks?.firstOrNull()
                     val rawMarkStr = firstMark?.value?.trim()
                     val isPt = firstMark?.isPoint == true || rawMarkStr?.endsWith(".") == true || rawMarkStr == "."
-                    val markVal = rawMarkStr?.removeSuffix(".")?.toIntOrNull()
+                    val markVal = rawMarkStr?.removeSuffix(".")?.removeSuffix("*")?.trim()?.toIntOrNull()
                     val markW = firstMark?.weight ?: 1.0
 
                     val currentDayLessons = eventMap.getOrPut(dateKey) { mutableListOf() }

@@ -3,20 +3,32 @@ package ru.mesh.expressive.ui.components
 import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.util.Base64
 import android.webkit.*
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.OpenInBrowser
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material3.*
@@ -24,6 +36,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -41,6 +54,9 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
+import ru.mesh.expressive.ui.theme.ExpressiveBottomSheetShape
+import ru.mesh.expressive.ui.theme.MeshExpressiveTheme
+import ru.mesh.expressive.ui.theme.expressiveSheetSegmentShape
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
 import java.io.File
 import java.util.UUID
@@ -63,6 +79,7 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
         var loadErrorText by remember(targetUrl) { mutableStateOf<String?>(null) }
         val coroutineScope = rememberCoroutineScope()
         val pendingNonceRef = remember { java.util.concurrent.atomic.AtomicReference<String?>(null) }
+        var pendingCdzExport by remember { mutableStateOf<PendingCdzExportData?>(null) }
 
         Dialog(
             onDismissRequest = { viewModel.closeTestExecution() },
@@ -167,7 +184,10 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                                                     context = ctx,
                                                     rawPayloadJson = payloadJson,
                                                     fallbackTitle = activeTitle.orEmpty(),
-                                                    fallbackUrl = targetUrl
+                                                    fallbackUrl = targetUrl,
+                                                    onShowDestinationSheet = { exportData ->
+                                                        pendingCdzExport = exportData
+                                                    }
                                                 )
                                             }
                                         }
@@ -431,6 +451,46 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                 }
             }
         }
+
+        pendingCdzExport?.let { exportData ->
+            CdzImageDestinationSheet(
+                imagesCount = exportData.preparedImages.size,
+                taskCount = exportData.taskCount,
+                onDismiss = { pendingCdzExport = null },
+                onSaveToGallery = {
+                    pendingCdzExport = null
+                    coroutineScope.launch {
+                        val savedCount = withContext(Dispatchers.IO) {
+                            saveCdzImagesToGallery(context, exportData.preparedImages)
+                        }
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("ЦДЗ задания", exportData.formattedText))
+                        val msg = if (savedCount > 0) {
+                            "Сохранено в галерею: $savedCount фото. Текст промпта скопирован"
+                        } else {
+                            "Не удалось сохранить фото, текст промпта скопирован"
+                        }
+                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                    }
+                },
+                onCopyToClipboardHistory = {
+                    pendingCdzExport = null
+                    coroutineScope.launch {
+                        copyCdzImagesAndTextToClipboard(context, exportData)
+                    }
+                },
+                onCopyTextOnly = {
+                    pendingCdzExport = null
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("ЦДЗ задания", exportData.formattedText))
+                    Toast.makeText(
+                        context,
+                        if (exportData.taskCount > 0) "Скопировано заданий: ${exportData.taskCount} (только текст)" else "Текст заданий скопирован",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            )
+        }
     }
 }
 
@@ -479,6 +539,13 @@ private data class PreparedCdzImage(
     val fileName: String
 )
 
+private data class PendingCdzExportData(
+    val formattedText: String,
+    val taskCount: Int,
+    val preparedImages: List<PreparedCdzImage>,
+    val failedCount: Int
+)
+
 private val cdzImageOkHttpClient: OkHttpClient by lazy {
     OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -490,7 +557,8 @@ private suspend fun handleCdzExtractedPayload(
     context: Context,
     rawPayloadJson: String?,
     fallbackTitle: String,
-    fallbackUrl: String
+    fallbackUrl: String,
+    onShowDestinationSheet: (PendingCdzExportData) -> Unit
 ) {
     if (rawPayloadJson.isNullOrBlank() || rawPayloadJson == "null") {
         withContext(Dispatchers.Main) {
@@ -535,14 +603,48 @@ private suspend fun handleCdzExtractedPayload(
         copiedImagesCount = preparedImages.size,
         failedImageLinks = imagePrepResult.failedLinks
     )
+    val taskCount = tasksArr?.length() ?: 0
+    val failedCount = imagePrepResult.failedLinks.size
+
+    if (preparedImages.isNotEmpty()) {
+        withContext(Dispatchers.Main) {
+            onShowDestinationSheet(
+                PendingCdzExportData(
+                    formattedText = formattedText,
+                    taskCount = taskCount,
+                    preparedImages = preparedImages,
+                    failedCount = failedCount
+                )
+            )
+        }
+        return
+    }
 
     withContext(Dispatchers.Main) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        // Gboard отображает историю сверху вниз (самый свежий клип наверху).
-        // Поэтому сначала копируем картинки с паузой для индексации в истории буфера,
-        // а текст с промптом — строго последним.
-        for (idx in preparedImages.indices) {
-            val img = preparedImages[idx]
+        clipboard.setPrimaryClip(ClipData.newPlainText("ЦДЗ задания", formattedText))
+
+        val toastMsg = when {
+            failedCount > 0 && taskCount > 0 ->
+                "Скопировано заданий: $taskCount (фото не скачались: $failedCount, ссылки в тексте)"
+            taskCount > 0 ->
+                "Скопировано заданий: $taskCount и промпт"
+            else ->
+                "Текст заданий и промпт скопированы"
+        }
+        val toastDuration = if (failedCount > 0) Toast.LENGTH_LONG else Toast.LENGTH_SHORT
+        Toast.makeText(context, toastMsg, toastDuration).show()
+    }
+}
+
+private suspend fun copyCdzImagesAndTextToClipboard(
+    context: Context,
+    exportData: PendingCdzExportData
+) {
+    withContext(Dispatchers.Main) {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        for (idx in exportData.preparedImages.indices) {
+            val img = exportData.preparedImages[idx]
             try {
                 clipboard.setPrimaryClip(
                     ClipData.newUri(context.contentResolver, "ЦДЗ изображение ${idx + 1}", img.uri)
@@ -551,27 +653,286 @@ private suspend fun handleCdzExtractedPayload(
             } catch (_: Exception) {
             }
         }
-        if (preparedImages.isNotEmpty()) {
+        if (exportData.preparedImages.isNotEmpty()) {
             delay(350L)
         }
-        clipboard.setPrimaryClip(ClipData.newPlainText("ЦДЗ задания", formattedText))
+        clipboard.setPrimaryClip(ClipData.newPlainText("ЦДЗ задания", exportData.formattedText))
 
-        val taskCount = tasksArr?.length() ?: 0
-        val failedCount = imagePrepResult.failedLinks.size
-        val toastMsg = when {
-            preparedImages.isNotEmpty() && taskCount > 0 ->
-                "Скопировано заданий: $taskCount, фото: ${preparedImages.size}. Текст в буфере, фото — в истории буфера"
-            preparedImages.isNotEmpty() ->
-                "Текст и фото (${preparedImages.size}) скопированы. Фото — в истории буфера"
-            failedCount > 0 && taskCount > 0 ->
-                "Скопировано заданий: $taskCount (фото не скачались: $failedCount, ссылки в тексте)"
-            taskCount > 0 ->
-                "Скопировано заданий: $taskCount и промпт"
-            else ->
-                "Текст заданий и промпт скопированы"
+        val toastMsg = if (exportData.taskCount > 0) {
+            "Скопировано заданий: ${exportData.taskCount}, фото: ${exportData.preparedImages.size}. Текст в буфере, фото — в истории буфера"
+        } else {
+            "Текст и фото (${exportData.preparedImages.size}) скопированы. Фото — в истории буфера"
         }
-        val toastDuration = if (preparedImages.isNotEmpty() || failedCount > 0) Toast.LENGTH_LONG else Toast.LENGTH_SHORT
-        Toast.makeText(context, toastMsg, toastDuration).show()
+        Toast.makeText(context, toastMsg, Toast.LENGTH_LONG).show()
+    }
+}
+
+private fun saveCdzImagesToGallery(
+    context: Context,
+    images: List<PreparedCdzImage>
+): Int {
+    var saved = 0
+    val resolver = context.contentResolver
+    for (img in images) {
+        try {
+            val mime = when (img.fileName.substringAfterLast('.', "").lowercase()) {
+                "jpg", "jpeg" -> "image/jpeg"
+                "webp" -> "image/webp"
+                else -> "image/png"
+            }
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, img.fileName)
+                put(MediaStore.Images.Media.MIME_TYPE, mime)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/MeshExpressive")
+                    put(MediaStore.Images.Media.IS_PENDING, 1)
+                }
+            }
+            val outUri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: continue
+            resolver.openOutputStream(outUri)?.use { out ->
+                resolver.openInputStream(img.uri)?.use { input ->
+                    input.copyTo(out)
+                }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val doneValues = ContentValues().apply {
+                    put(MediaStore.Images.Media.IS_PENDING, 0)
+                }
+                resolver.update(outUri, doneValues, null, null)
+            }
+            saved++
+        } catch (_: Exception) {
+        }
+    }
+    return saved
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CdzImageDestinationSheet(
+    imagesCount: Int,
+    taskCount: Int,
+    onDismiss: () -> Unit,
+    onSaveToGallery: () -> Unit,
+    onCopyToClipboardHistory: () -> Unit,
+    onCopyTextOnly: () -> Unit
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        windowInsets = WindowInsets(0, 0, 0, 0),
+        shape = ExpressiveBottomSheetShape,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 1f),
+        dragHandle = {
+            BottomSheetDefaults.DragHandle(
+                width = 32.dp,
+                height = 4.dp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+            )
+        }
+    ) {
+        CdzImageDestinationSheetContent(
+            imagesCount = imagesCount,
+            taskCount = taskCount,
+            onSaveToGallery = onSaveToGallery,
+            onCopyToClipboardHistory = onCopyToClipboardHistory,
+            onCopyTextOnly = onCopyTextOnly
+        )
+    }
+}
+
+@Composable
+private fun CdzImageDestinationSheetContent(
+    imagesCount: Int,
+    taskCount: Int,
+    onSaveToGallery: () -> Unit,
+    onCopyToClipboardHistory: () -> Unit,
+    onCopyTextOnly: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 28.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.size(44.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.PhotoLibrary,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Фотографии в ЦДЗ ($imagesCount шт.)",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = if (taskCount > 0) {
+                        "Найдено заданий: $taskCount. Выберите, куда сохранить картинки"
+                    } else {
+                        "Выберите, куда сохранить картинки для промпта"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(18.dp))
+
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            CdzDestinationSegmentItem(
+                index = 0,
+                count = 3,
+                icon = Icons.Rounded.PhotoLibrary,
+                title = "Сохранить в галерею + текст в буфер",
+                subtitle = "Фото в Pictures/MeshExpressive, удобно для любых нейросетей",
+                highlighted = true,
+                onClick = onSaveToGallery
+            )
+            CdzDestinationSegmentItem(
+                index = 1,
+                count = 3,
+                icon = Icons.Rounded.ContentCopy,
+                title = "В историю буфера обмена (Gboard)",
+                subtitle = "Фото по очереди в буфер, затем текст задания",
+                highlighted = false,
+                onClick = onCopyToClipboardHistory
+            )
+            CdzDestinationSegmentItem(
+                index = 2,
+                count = 3,
+                icon = Icons.Rounded.Description,
+                title = "Скопировать только текст",
+                subtitle = "Без сохранения картинок на устройство",
+                highlighted = false,
+                onClick = onCopyTextOnly
+            )
+        }
+    }
+}
+
+@Composable
+private fun CdzDestinationSegmentItem(
+    index: Int,
+    count: Int,
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    highlighted: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(expressiveSheetSegmentShape(index, count))
+            .clickable(onClick = onClick),
+        shape = expressiveSheetSegmentShape(index, count),
+        color = if (highlighted) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        }
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = if (highlighted) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHighest
+                },
+                modifier = Modifier.size(38.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = if (highlighted) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+@Preview(showBackground = true, widthDp = 412, uiMode = Configuration.UI_MODE_NIGHT_NO)
+@Composable
+fun CdzImageDestinationSheetLightPreview() {
+    MeshExpressiveTheme(darkTheme = false, dynamicColor = false, accentId = "MONOCHROME") {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+            CdzImageDestinationSheetContent(
+                imagesCount = 3,
+                taskCount = 12,
+                onSaveToGallery = {},
+                onCopyToClipboardHistory = {},
+                onCopyTextOnly = {}
+            )
+        }
+    }
+}
+
+@Preview(showBackground = true, widthDp = 412, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+fun CdzImageDestinationSheetDarkPreview() {
+    MeshExpressiveTheme(darkTheme = true, dynamicColor = false, accentId = "MONOCHROME") {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+            CdzImageDestinationSheetContent(
+                imagesCount = 3,
+                taskCount = 12,
+                onSaveToGallery = {},
+                onCopyToClipboardHistory = {},
+                onCopyTextOnly = {}
+            )
+        }
     }
 }
 
@@ -981,8 +1342,13 @@ private fun buildCdzNetworkHookJs(): String {
                         u.indexOf('/challenge/') !== -1;
                     if (!isChallengeApi && trimmed.indexOf('challenge_test_groups') === -1) return;
                     var parsed = JSON.parse(trimmed);
-                    if (hasChallengeTasks(parsed)) {
-                        window.__meshCapturedChallengeJson = parsed;
+                    var candidate = (parsed && parsed.data && hasChallengeTasks(parsed.data))
+                        ? parsed.data
+                        : ((parsed && parsed.payload && hasChallengeTasks(parsed.payload))
+                            ? parsed.payload
+                            : parsed);
+                    if (hasChallengeTasks(candidate)) {
+                        window.__meshCapturedChallengeJson = candidate;
                         window.__meshCapturedChallengeUrl = u;
                     }
                 } catch (e) {}
@@ -1156,11 +1522,20 @@ private fun buildCdzExtractionJs(nonce: String): String {
                 var parts = [];
                 var imgTag = '';
 
-                var rawText = opt.text || opt.label || opt.title || opt.value || opt.name || '';
+                var rawText = opt.text || opt.label || opt.title || opt.value || opt.name || opt.answer || opt.description || opt.html || opt.caption || '';
                 if (rawText) {
                     collectHtmlImages(rawText, taskNum, targetTags);
                     var cleaned = stripHtml(rawText);
                     if (cleaned) parts.push(cleaned);
+                }
+                if (Array.isArray(opt.question_elements) && opt.question_elements.length > 0) {
+                    var qElTxt = extractContentBlocks(opt.question_elements, taskNum, targetTags);
+                    if (qElTxt && parts.indexOf(qElTxt) === -1) parts.push(qElTxt);
+                }
+                var optTex = opt.tex || opt.latex || opt.formula || opt.math || '';
+                if (optTex) {
+                    var cleanedTex = stripHtml(optTex);
+                    if (cleanedTex && parts.indexOf(cleanedTex) === -1) parts.push(DOLLAR + cleanedTex + DOLLAR);
                 }
                 if (Array.isArray(opt.content) && opt.content.length > 0) {
                     var cTxt = extractContentBlocks(opt.content, taskNum, targetTags);
@@ -1453,13 +1828,30 @@ private fun buildCdzExtractionJs(nonce: String): String {
                 return item;
             }
 
-            function findReduxStore() {
-                var root = document.getElementById('app') || document.getElementById('root') || document.body;
+            function collectCandidateDocsAndWindows() {
+                var wins = [window];
+                try {
+                    var iframes = document.querySelectorAll('iframe');
+                    for (var i = 0; i < iframes.length; i++) {
+                        try {
+                            if (iframes[i].contentWindow && iframes[i].contentDocument) {
+                                wins.push(iframes[i].contentWindow);
+                            }
+                        } catch (e) {}
+                    }
+                } catch (e) {}
+                return wins;
+            }
+
+            function findReduxStoreInWin(win) {
+                var doc = win.document;
+                if (!doc) return null;
+                var root = doc.getElementById('app') || doc.getElementById('root') || doc.body;
                 if (!root) return null;
                 var keys = Object.keys(root);
                 var startFiber = null;
                 for (var i = 0; i < keys.length; i++) {
-                    if (keys[i].indexOf('__reactContainer$') === 0 || keys[i].indexOf('__reactFiber$') === 0 || keys[i].indexOf('__reactInternalInstance$') === 0) {
+                    if (keys[i].indexOf('__reactContainer${'$'}') === 0 || keys[i].indexOf('__reactFiber${'$'}') === 0 || keys[i].indexOf('__reactInternalInstance${'$'}') === 0) {
                         startFiber = root[keys[i]];
                         break;
                     }
@@ -1489,12 +1881,15 @@ private fun buildCdzExtractionJs(nonce: String): String {
                 if (!state || typeof state !== 'object') return null;
                 if (state.PLAYER && state.PLAYER.challengeCurrentAttempt) return state.PLAYER.challengeCurrentAttempt;
                 if (state.challengeCurrentAttempt) return state.challengeCurrentAttempt;
+                if (state.challenge_test_groups || state.challenge_tasks) return state;
                 var keys = Object.keys(state);
                 for (var i = 0; i < keys.length; i++) {
                     var slice = state[keys[i]];
-                    if (slice && typeof slice === 'object' && slice.challengeCurrentAttempt) {
-                        return slice.challengeCurrentAttempt;
-                    }
+                    if (!slice || typeof slice !== 'object') continue;
+                    if (slice.challengeCurrentAttempt) return slice.challengeCurrentAttempt;
+                    if (slice.currentAttempt) return slice.currentAttempt;
+                    if (slice.attempt && (slice.attempt.challenge_test_groups || slice.attempt.groups || slice.attempt.tasks)) return slice.attempt;
+                    if (slice.challenge_test_groups || slice.challenge_tasks) return slice;
                 }
                 return null;
             }
@@ -1534,47 +1929,36 @@ private fun buildCdzExtractionJs(nonce: String): String {
                 return out;
             }
 
+            var candidateWindows = collectCandidateDocsAndWindows();
             var tasks = [];
             var source = 'none';
-            try {
-                var captured = window.__meshCapturedChallengeJson;
-                if (typeof captured === 'string') {
-                    captured = JSON.parse(captured);
-                }
-                if (captured) {
-                    tasks = extractTasksFromCapturedObject(captured);
-                    if (tasks.length > 0) source = 'api_intercept';
-                }
-            } catch (e) {}
-
-            var store = tasks.length === 0 ? findReduxStore() : null;
-            if (store) {
+            for (var wi = 0; wi < candidateWindows.length && tasks.length === 0; wi++) {
                 try {
-                    var state = store.getState();
-                    var attempt = findAttemptInState(state);
-                    var groups = attempt && attempt.groups;
-                    if (Array.isArray(groups) && groups.length > 0) {
-                        var seq = 0;
-                        for (var gIdx = 0; gIdx < groups.length; gIdx++) {
-                            var g = groups[gIdx];
-                            var gTitle = g && (g.title || g.name || '') ? stripHtml(g.title || g.name) : '';
-                            if (g && Array.isArray(g.tasks)) {
-                                for (var tIdx = 0; tIdx < g.tasks.length; tIdx++) {
-                                    var t = g.tasks[tIdx];
-                                    if (!t) continue;
-                                    tasks.push(buildStructuredTask(t, seq, gTitle));
-                                    seq++;
-                                }
-                            }
-                        }
-                        if (tasks.length > 0) source = 'redux';
-                    } else if (attempt && Array.isArray(attempt.tasks) && attempt.tasks.length > 0) {
-                        for (var ti = 0; ti < attempt.tasks.length; ti++) {
-                            if (attempt.tasks[ti]) tasks.push(buildStructuredTask(attempt.tasks[ti], ti, ''));
-                        }
-                        if (tasks.length > 0) source = 'redux';
+                    var captured = candidateWindows[wi].__meshCapturedChallengeJson;
+                    if (typeof captured === 'string') {
+                        captured = JSON.parse(captured);
+                    }
+                    if (captured) {
+                        tasks = extractTasksFromCapturedObject(captured);
+                        if (tasks.length > 0) source = 'api_intercept';
                     }
                 } catch (e) {}
+            }
+
+            if (tasks.length === 0) {
+                for (var rwi = 0; rwi < candidateWindows.length && tasks.length === 0; rwi++) {
+                    var store = findReduxStoreInWin(candidateWindows[rwi]);
+                    if (store) {
+                        try {
+                            var state = store.getState();
+                            var attempt = findAttemptInState(state);
+                            if (attempt) {
+                                tasks = extractTasksFromCapturedObject(attempt);
+                                if (tasks.length > 0) source = 'redux';
+                            }
+                        } catch (e) {}
+                    }
+                }
             }
 
             if (tasks.length === 0) {

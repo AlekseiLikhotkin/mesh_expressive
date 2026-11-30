@@ -56,6 +56,7 @@ import ru.mesh.expressive.ui.components.ExpressivePullToRefreshBox
 import ru.mesh.expressive.ui.components.M3ConnectedButtonGroup
 import ru.mesh.expressive.ui.components.computeNextSchoolDayInfo
 import ru.mesh.expressive.ui.components.matchesNextSchoolDay
+import ru.mesh.expressive.ui.components.matchesToday
 import ru.mesh.expressive.ui.components.searchHighlight
 import ru.mesh.expressive.ui.theme.ExpressiveHeroShape
 import ru.mesh.expressive.ui.theme.MeshExpressiveTheme
@@ -115,9 +116,12 @@ fun HomeworkContent(
     initialFilter: String = "На завтра"
 ) {
     var filter by remember { mutableStateOf(initialFilter) }
-    val filters = remember { listOf("На завтра", "Все", "Активные", "с ЦДЗ") }
+    val filters = remember { listOf("На сегодня", "На завтра", "Все", "Активные", "с ЦДЗ") }
     val nextSchoolDayInfo = remember { computeNextSchoolDayInfo() }
 
+    val todayPendingCount = remember(homeworkList) {
+        homeworkList.count { !it.isDone && it.matchesToday() }
+    }
     val tomorrowPendingCount = remember(homeworkList, nextSchoolDayInfo) {
         homeworkList.count { !it.isDone && it.matchesNextSchoolDay(nextSchoolDayInfo) }
     }
@@ -128,6 +132,7 @@ fun HomeworkContent(
     val filteredList = remember(homeworkList, filter, nextSchoolDayInfo, hideCompletedHomework) {
         val baseList = if (hideCompletedHomework) homeworkList.filter { !it.isDone } else homeworkList
         when (filter) {
+            "На сегодня" -> baseList.filter { it.matchesToday() }
             "На завтра" -> baseList.filter { it.matchesNextSchoolDay(nextSchoolDayInfo) }
             "Активные" -> baseList.filter { !it.isDone }
             "с ЦДЗ" -> baseList.filter { it.hasDigitalTest }
@@ -138,7 +143,7 @@ fun HomeworkContent(
     val entries = remember(filteredList, filter) {
         if (filteredList.isEmpty()) {
             emptyList()
-        } else if (filter == "На завтра") {
+        } else if (filter == "На завтра" || filter == "На сегодня") {
             val active = filteredList.filter { !it.isDone }
             val done = filteredList.filter { it.isDone }
             buildList {

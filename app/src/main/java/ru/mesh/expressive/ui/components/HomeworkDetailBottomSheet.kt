@@ -322,11 +322,17 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                                 )
                             }
                             Spacer(modifier = Modifier.height(8.dp))
-                            normalizedTestMaterials.forEach { testMat ->
+                            normalizedTestMaterials.forEachIndexed { idx, testMat ->
                                 DigitalTestMaterialRow(
                                     testMat = testMat,
                                     onOpen = { url ->
-                                        viewModel.openTestExecution(url, "${hw.subject}: ${testMat.title}")
+                                        viewModel.openTestExecution(
+                                            url = url,
+                                            title = "${hw.subject}: ${testMat.title}",
+                                            homeworkEntryId = hw.homeworkEntryStudentId ?: hw.id.toLongOrNull(),
+                                            materialUuid = hw.materialRefs?.getOrNull(idx)?.uuid
+                                                ?: hw.materialRefs?.firstOrNull()?.uuid
+                                        )
                                     }
                                 )
                             }
@@ -376,7 +382,12 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                                     directUrl != null -> {
                                         Button(
                                             onClick = {
-                                                viewModel.openTestExecution(directUrl, "${hw.subject}: Тест")
+                                                viewModel.openTestExecution(
+                                                    url = directUrl,
+                                                    title = "${hw.subject}: Тест",
+                                                    homeworkEntryId = hw.homeworkEntryStudentId ?: hw.id.toLongOrNull(),
+                                                    materialUuid = hw.materialRefs?.firstOrNull()?.uuid
+                                                )
                                             },
                                             shape = PillShape
                                         ) {

@@ -312,7 +312,7 @@ class GosuslugiAuthManager(
         }
     }
 
-    suspend fun refreshSession(): Result<String> = withContext(Dispatchers.IO) {
+    suspend fun refreshSession(forceEsiaRefresh: Boolean = false): Result<String> = withContext(Dispatchers.IO) {
         try {
             val accessToken = sessionManager.epguAccessToken?.takeIf { it.isNotBlank() }
                 ?: return@withContext Result.failure(IllegalStateException("Отсутствует epguAccessToken для обновления сессии"))
@@ -323,6 +323,14 @@ class GosuslugiAuthManager(
                 ?: UUID.randomUUID().toString().also { sessionManager.epguDeviceId = it }
             val entToken = sessionManager.epguEntToken?.takeIf { it.isNotBlank() }
                 ?: buildEntToken(deviceId).also { sessionManager.epguEntToken = it }
+
+            val refreshToken = sessionManager.epguRefreshToken?.takeIf { it.isNotBlank() }
+            if (forceEsiaRefresh && refreshToken != null) {
+                val refreshed = refreshEsiaAndCreateSession(userId, refreshToken, deviceId, entToken)
+                if (refreshed != null) {
+                    return@withContext Result.success(refreshed)
+                }
+            }
 
             val vendor = "Android"
             val reqObj = CreateSessionRequest(
@@ -360,7 +368,6 @@ class GosuslugiAuthManager(
             val errBody = response.body?.string() ?: ""
 
             // Fallback: пробуем обновить access_token через ESIA refresh_token и пересоздать sp_session
-            val refreshToken = sessionManager.epguRefreshToken?.takeIf { it.isNotBlank() }
             if ((errCode == 401 || errCode == 403 || errCode == 400) && refreshToken != null) {
                 val refreshed = refreshEsiaAndCreateSession(userId, refreshToken, deviceId, entToken)
                 if (refreshed != null) {

@@ -1976,11 +1976,16 @@ class MeshMainViewModel(
 
     private var isGamificationWorkWebView = false
 
-    fun openTestExecution(url: String, title: String = "Тестовое задание") {
+    fun openTestExecution(
+        url: String,
+        title: String = "Тестовое задание",
+        homeworkEntryId: Long? = null,
+        materialUuid: String? = null
+    ) {
         isGamificationWorkWebView = false
         _activeTestExecutionTitle.value = title
         viewModelScope.launch {
-            val resolvedUrl = repository.resolveTestLaunchUrl(url)
+            val resolvedUrl = repository.resolveTestLaunchUrl(url, homeworkEntryId, materialUuid)
             _activeTestExecutionUrl.value = resolvedUrl
         }
     }

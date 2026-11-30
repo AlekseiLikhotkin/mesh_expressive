@@ -111,6 +111,22 @@ fun computeNextSchoolDayInfo(): NextSchoolDayInfo {
     )
 }
 
+fun HomeworkItem.matchesToday(): Boolean {
+    val sdfIso = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+    val sdfReadable = SimpleDateFormat("d MMMM", Locale("ru"))
+    val now = Date()
+    val todayIso = sdfIso.format(now)
+    val todayReadable = sdfReadable.format(now)
+    val tIso = rawTargetDate.substringBefore("T").trim()
+    val dIso = rawDueDate.substringBefore("T").trim()
+    return (tIso.isNotBlank() && tIso == todayIso) ||
+        targetDate.equals("Сегодня", ignoreCase = true) ||
+        targetDate.equals(todayReadable, ignoreCase = true) ||
+        (dIso.isNotBlank() && dIso == todayIso) ||
+        dueDate.equals("Сегодня", ignoreCase = true) ||
+        dueDate.equals(todayReadable, ignoreCase = true)
+}
+
 fun HomeworkItem.matchesNextSchoolDay(info: NextSchoolDayInfo): Boolean {
     return (rawTargetDate.isNotBlank() && (rawTargetDate == info.targetIso || rawTargetDate == info.tomorrowIso)) ||
         targetDate == "Завтра" || targetDate.equals(info.targetReadable, ignoreCase = true) ||

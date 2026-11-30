@@ -347,7 +347,7 @@ object GosuslugiMapper {
                 val lessonHws = hwByLesson[lessonId].orEmpty()
                 val hwText = lessonHws
                     .flatMap { it.description.orEmpty().lines() }
-                    .map { it.trim() }
+                    .map { it.replace('\u00A0', ' ').replace(Regex("\\s+"), " ").trim() }
                     .filter { it.isNotEmpty() }
                     .distinct()
                     .joinToString("\n")
@@ -427,7 +427,7 @@ object GosuslugiMapper {
     private fun deduplicateHomeworkText(raw: String?): String {
         return raw.orEmpty()
             .lines()
-            .map { it.trim() }
+            .map { it.replace('\u00A0', ' ').replace(Regex("\\s+"), " ").trim() }
             .filter { it.isNotEmpty() }
             .distinct()
             .joinToString("\n")
