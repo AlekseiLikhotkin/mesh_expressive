@@ -6,14 +6,17 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.Restaurant
+import androidx.compose.material.icons.rounded.RestaurantMenu
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -35,20 +38,21 @@ import androidx.compose.ui.unit.sp
 import ru.mesh.expressive.ui.theme.*
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MealsScreen(viewModel: MeshMainViewModel) {
     val meals by viewModel.mealsBalance.collectAsState()
     val uriHandler = LocalUriHandler.current
     val clipboardManager = LocalClipboardManager.current
     val context = LocalContext.current
-    var selectedMenuDay by remember { mutableStateOf("Сегодня") }
+    var showTodayMenuSheet by remember { mutableStateOf(false) }
     val todayStr = remember { java.time.LocalDate.now().toString() }
-    val tomorrowStr = remember { java.time.LocalDate.now().plusDays(1).toString() }
-    val targetMenuDate = if (selectedMenuDay == "Сегодня") todayStr else tomorrowStr
     val menuList = meals.menuItems.orEmpty()
-    val dayMenu = remember(menuList, targetMenuDate, selectedMenuDay) {
-        menuList.filter { it.date.isBlank() || it.date == targetMenuDate }
-            .ifEmpty { if (selectedMenuDay == "Сегодня") menuList else emptyList() }
+    val todayMenu = remember(menuList, todayStr) {
+        menuList.filter { it.date.isBlank() || it.date == todayStr }.ifEmpty { menuList }
+    }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        viewModel.refreshMealsMenu()
     }
     val copyCardId = {
         if (meals.cardId.isNotBlank()) {
@@ -216,110 +220,29 @@ fun MealsScreen(viewModel: MeshMainViewModel) {
             }
         }
 
-        // Меню столовой (Сегодня / Завтра)
-        if (menuList.isNotEmpty()) {
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Меню столовой",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    ru.mesh.expressive.ui.components.M3ConnectedButtonGroup(
-                        items = listOf("Сегодня", "Завтра"),
-                        selectedItem = selectedMenuDay,
-                        onItemSelected = { selectedMenuDay = it },
-                        label = { it }
-                    )
-                }
-            }
-
-            if (dayMenu.isEmpty()) {
-                item {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = ExpressiveCardShape,
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                        )
-                    ) {
-                        Text(
-                            text = "На выбранный день меню ещё не опубликовано",
-                            modifier = Modifier.padding(16.dp),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            } else {
-                items(dayMenu) { menu ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = ExpressiveCardShape,
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                        )
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Surface(
-                                    shape = PillShape,
-                                    color = MaterialTheme.colorScheme.primaryContainer
-                                ) {
-                                    Text(
-                                        text = menu.category.ifBlank { "Меню" },
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                }
-                                if (menu.priceRub != null && menu.priceRub > 0) {
-                                    Text(
-                                        text = String.format(java.util.Locale.getDefault(), "%.0f ₽", menu.priceRub),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                            }
-
-                            if (menu.title.isNotBlank() && !menu.title.equals(menu.category, ignoreCase = true)) {
-                                Text(
-                                    text = menu.title,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-
-                            if (menu.dishes.isNotEmpty()) {
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    menu.dishes.forEach { dish ->
-                                        Text(
-                                            text = "• $dish",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+        // Кнопка меню питания на сегодня
+        item {
+            FilledTonalButton(
+                onClick = { showTodayMenuSheet = true },
+                modifier = Modifier.fillMaxWidth(),
+                shape = PillShape,
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.RestaurantMenu,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = if (todayMenu.isNotEmpty()) {
+                        "Меню столовой на сегодня (${todayMenu.size})"
+                    } else {
+                        "Меню столовой на сегодня"
+                    },
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
 
@@ -372,14 +295,140 @@ fun MealsScreen(viewModel: MeshMainViewModel) {
 
                         Text(
                             text = when {
-                                tx.amountRub <= 0.0 -> "Льгота"
+                                tx.isPreferential || tx.amountRub <= 0.0 -> "Льгота"
                                 tx.isDebit -> String.format(java.util.Locale.getDefault(), "-%.2f ₽", tx.amountRub)
                                 else -> String.format(java.util.Locale.getDefault(), "+%.2f ₽", tx.amountRub)
                             },
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = if (tx.amountRub <= 0.0 || !tx.isDebit) ScoreGreen else MaterialTheme.colorScheme.onSurface
+                            color = if (tx.isPreferential || tx.amountRub <= 0.0 || !tx.isDebit) ScoreGreen else MaterialTheme.colorScheme.onSurface
                         )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showTodayMenuSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showTodayMenuSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            windowInsets = WindowInsets(0, 0, 0, 0),
+            shape = ExpressiveBottomSheetShape,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 1f),
+            dragHandle = {
+                BottomSheetDefaults.DragHandle(
+                    width = 32.dp,
+                    height = 4.dp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                )
+            }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.size(42.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.RestaurantMenu,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                    Column {
+                        Text(
+                            text = "Меню столовой на сегодня",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Комплексные обеды и буфет",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                if (todayMenu.isEmpty()) {
+                    ru.mesh.expressive.ui.components.ExpressiveEmptyState(
+                        title = "Меню не найдено",
+                        subtitle = "На сегодня столовая ещё не опубликовала меню",
+                        icon = Icons.Rounded.Restaurant
+                    )
+                } else {
+                    todayMenu.forEach { menu ->
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = ExpressiveCardShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Surface(
+                                        shape = PillShape,
+                                        color = MaterialTheme.colorScheme.secondaryContainer
+                                    ) {
+                                        Text(
+                                            text = menu.category,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                                        )
+                                    }
+                                    menu.priceRub?.let { price ->
+                                        Text(
+                                            text = String.format(java.util.Locale.getDefault(), "%.0f ₽", price),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                                if (menu.title.isNotBlank() && !menu.title.equals(menu.category, ignoreCase = true)) {
+                                    Text(
+                                        text = menu.title,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                                if (menu.dishes.isNotEmpty()) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        menu.dishes.forEach { dish ->
+                                            Text(
+                                                text = "• $dish",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

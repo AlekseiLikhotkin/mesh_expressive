@@ -161,7 +161,7 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                                     allowContentAccess = false
                                     setSupportMultipleWindows(true)
                                     javaScriptCanOpenWindowsAutomatically = true
-                                    mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                                    mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                                     userAgentString = settings.userAgentString
                                         .replace("; wv", "")
                                         .replace("wv)", ")")

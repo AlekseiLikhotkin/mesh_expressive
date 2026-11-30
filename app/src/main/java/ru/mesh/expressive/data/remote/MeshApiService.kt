@@ -168,6 +168,8 @@ data class OrdersHistoryResponse(
 data class OrderItemDTO(
     @SerializedName("orderId")
     val orderId: Long? = null,
+    @SerializedName("orderType")
+    val orderType: Int? = null,
     @SerializedName("createdAt")
     val createdAt: String? = null,
     @SerializedName("deliveredAt")
@@ -970,7 +972,7 @@ interface MeshMealsApi {
         @Query("clientId") clientId: String,
         @Query("from") from: String,
         @Query("to") to: String,
-        @Query("withPreorder") withPreorder: Boolean = false
+        @Query("withPreorder") withPreorder: String = "in"
     ): Response<com.google.gson.JsonElement>
 
     @GET("menu/buffet")
@@ -981,7 +983,25 @@ interface MeshMealsApi {
         @Query("clientId") clientId: String,
         @Query("from") from: String,
         @Query("to") to: String,
-        @Query("withFoodbox") withFoodbox: Boolean = false
+        @Query("withFoodbox") withFoodbox: String = "in"
+    ): Response<com.google.gson.JsonElement>
+
+    @GET("/api/meals/v2/menu/complexes")
+    suspend fun getComplexMenuV2(
+        @Header("Authorization") token: String,
+        @Header("X-Mes-Subsystem") subsystem: String = "familymp",
+        @Header("client-type") clientType: String = "diary-mobile",
+        @Query("onDate") onDate: String,
+        @Query("personId") personId: String
+    ): Response<com.google.gson.JsonElement>
+
+    @GET("/api/meals/v2/menu/buffet")
+    suspend fun getBuffetMenuV2(
+        @Header("Authorization") token: String,
+        @Header("X-Mes-Subsystem") subsystem: String = "familymp",
+        @Header("client-type") clientType: String = "diary-mobile",
+        @Query("onDate") onDate: String,
+        @Query("personId") personId: String
     ): Response<com.google.gson.JsonElement>
 }
 

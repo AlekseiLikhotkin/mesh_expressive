@@ -1134,7 +1134,7 @@ private fun InAppAuthWebView(
                                 useWideViewPort = true
                                 loadWithOverviewMode = true
                                 javaScriptCanOpenWindowsAutomatically = true
-                                mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                                 userAgentString = userAgentString.replace("; wv", "")
                             }
                             val cookieManager = CookieManager.getInstance()

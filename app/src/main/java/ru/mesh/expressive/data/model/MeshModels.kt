@@ -1061,7 +1061,9 @@ data class MealTransaction(
     @SerializedName("date")
     val timestamp: String = "",
     @SerializedName("isDebit")
-    val isDebit: Boolean = true
+    val isDebit: Boolean = true,
+    @SerializedName("isPreferential")
+    val isPreferential: Boolean = false
 )
 
 /**

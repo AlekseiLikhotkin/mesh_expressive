@@ -1976,6 +1976,12 @@ class MeshMainViewModel(
 
     private var isGamificationWorkWebView = false
 
+    fun refreshMealsMenu() {
+        viewModelScope.launch {
+            repository.refreshMealsMenu()
+        }
+    }
+
     fun openTestExecution(
         url: String,
         title: String = "Тестовое задание",
