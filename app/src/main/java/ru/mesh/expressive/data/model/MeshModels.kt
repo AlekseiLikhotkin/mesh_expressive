@@ -1599,3 +1599,21 @@ data class EgeOgePreviewResponse(
     @SerializedName("url") val url: String? = null,
     @SerializedName("previewUrl") val previewUrl: String? = null
 )
+
+data class FeedEventItem(
+    val id: String = "",
+    val eventType: String = "",
+    val category: String = "Событие",
+    val actionLabel: String = "Добавлено",
+    val subjectName: String = "",
+    val teacherName: String = "",
+    val datetime: String = "",
+    val formattedTime: String = "",
+    val description: String = "",
+    val markValue: String? = null,
+    val oldMarkValue: String? = null,
+    val markWeight: Double = 1.0,
+    val isPoint: Boolean = false,
+    val controlFormName: String? = null,
+    val preparedForDate: String? = null
+)

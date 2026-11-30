@@ -25,7 +25,7 @@ import ru.mesh.expressive.data.repository.AutoCompleteResult
 import ru.mesh.expressive.data.repository.MeshRepository
 
 enum class MainTab {
-    DASHBOARD, SCHEDULE, HOMEWORK, MARKS, EXAMS, GIFTS, RATING, CLASSMATES, SOFT_SKILLS, ATTENDANCE, MEALS, PORTFOLIO, GRADEBOOK, STUDENT_CARD, SETTINGS, AUTH
+    DASHBOARD, SCHEDULE, HOMEWORK, MARKS, EXAMS, GIFTS, RATING, CLASSMATES, SOFT_SKILLS, ATTENDANCE, MEALS, PORTFOLIO, GRADEBOOK, STUDENT_CARD, EVENTS_FEED, SETTINGS, AUTH
 }
 
 enum class DashboardDay {
@@ -143,6 +143,12 @@ class MeshMainViewModel(
 
     private val _searchPlacement = MutableStateFlow(sessionManager.searchPlacement)
     val searchPlacement: StateFlow<String> = _searchPlacement.asStateFlow()
+
+    private val _eventsFeedPlacement = MutableStateFlow(sessionManager.eventsFeedPlacement)
+    val eventsFeedPlacement: StateFlow<String> = _eventsFeedPlacement.asStateFlow()
+
+    val eventsFeed: StateFlow<List<ru.mesh.expressive.data.model.FeedEventItem>> = repository.eventsFeed
+    val isEventsFeedLoading: StateFlow<Boolean> = repository.isEventsFeedLoading
 
     private val _accentPresetId = MutableStateFlow(sessionManager.accentPresetId)
     val accentPresetId: StateFlow<String> = _accentPresetId.asStateFlow()
@@ -1980,6 +1986,21 @@ class MeshMainViewModel(
         viewModelScope.launch {
             repository.refreshMealsMenu()
         }
+    }
+
+    fun refreshEventsFeed() {
+        viewModelScope.launch {
+            repository.refreshEventsFeed()
+        }
+    }
+
+    fun setEventsFeedPlacement(placement: String) {
+        val normalized = when (placement) {
+            "HEADER_PROFILE_LEFT", "HEADER_LEFT", "DRAWER", "HIDDEN" -> placement
+            else -> "HEADER_PROFILE_LEFT"
+        }
+        sessionManager.eventsFeedPlacement = normalized
+        _eventsFeedPlacement.value = normalized
     }
 
     fun openTestExecution(

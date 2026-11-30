@@ -226,6 +226,7 @@ fun MeshMainApp(
     val dockStyle by viewModel.dockStyle.collectAsState()
     val dockRightAction by viewModel.dockRightAction.collectAsState()
     val searchPlacement by viewModel.searchPlacement.collectAsState()
+    val eventsFeedPlacement by viewModel.eventsFeedPlacement.collectAsState()
     val drawerVisibleTabs by viewModel.drawerVisibleTabs.collectAsState()
     val isCollegeRegion by viewModel.isCollegeRegion.collectAsState()
     var isSearchOpen by remember { mutableStateOf(false) }
@@ -351,7 +352,8 @@ fun MeshMainApp(
             DrawerEntry(MainTab.MEALS, "Питание «Москвёнок»", Icons.Rounded.Restaurant),
             DrawerEntry(MainTab.ATTENDANCE, "Посещаемость и ЕМИАС", Icons.Rounded.CheckCircle),
             DrawerEntry(MainTab.CLASSMATES, "Мой класс", Icons.Rounded.Groups),
-            DrawerEntry(MainTab.SOFT_SKILLS, "Учебные навыки", Icons.Rounded.Psychology)
+            DrawerEntry(MainTab.SOFT_SKILLS, "Учебные навыки", Icons.Rounded.Psychology),
+            DrawerEntry(MainTab.EVENTS_FEED, "Лента событий", Icons.Rounded.Notifications)
         )
     }
 
@@ -382,9 +384,13 @@ fun MeshMainApp(
     val filteredCollegeServices = remember(collegeServices, drawerVisibleTabs, isCollegeRegion) {
         if (isCollegeRegion) collegeServices.filter { it.tab in drawerVisibleTabs } else emptyList()
     }
-    val filteredSchoolServices = remember(schoolServices, drawerVisibleTabs, isGosuslugiProvider) {
-        schoolServices.filter {
-            it.tab in drawerVisibleTabs && !(it.tab == MainTab.SOFT_SKILLS && isGosuslugiProvider)
+    val filteredSchoolServices = remember(schoolServices, drawerVisibleTabs, isGosuslugiProvider, eventsFeedPlacement) {
+        schoolServices.filter { entry ->
+            if (entry.tab == MainTab.EVENTS_FEED) {
+                eventsFeedPlacement == "DRAWER" && !isGosuslugiProvider
+            } else {
+                entry.tab in drawerVisibleTabs && !(entry.tab == MainTab.SOFT_SKILLS && isGosuslugiProvider)
+            }
         }
     }
     val filteredAchievementServices = remember(achievementServices, drawerVisibleTabs) {
@@ -892,6 +898,7 @@ fun MeshMainApp(
                                         MainTab.RATING -> "Рейтинг"
                                         MainTab.ATTENDANCE -> "Посещаемость"
                                         MainTab.MEALS -> "Москвёнок"
+                                        MainTab.EVENTS_FEED -> "Лента событий"
                                         MainTab.GRADEBOOK -> "Зачетная книжка"
                                         MainTab.STUDENT_CARD -> "Студенческий билет"
                                         MainTab.SETTINGS -> "Настройки"
@@ -919,6 +926,13 @@ fun MeshMainApp(
                                             }
                                         ) {
                                             Icon(Icons.Rounded.Search, contentDescription = "Поиск")
+                                        }
+                                    }
+                                    if (eventsFeedPlacement == "HEADER_LEFT") {
+                                        IconButton(
+                                            onClick = { viewModel.selectTab(MainTab.EVENTS_FEED) }
+                                        ) {
+                                            Icon(Icons.Rounded.Notifications, contentDescription = "Лента событий")
                                         }
                                     }
                                 }
@@ -959,6 +973,14 @@ fun MeshMainApp(
                                         }
                                     ) {
                                         Icon(Icons.Rounded.Search, contentDescription = "Поиск")
+                                    }
+                                }
+
+                                if (eventsFeedPlacement == "HEADER_PROFILE_LEFT") {
+                                    IconButton(
+                                        onClick = { viewModel.selectTab(MainTab.EVENTS_FEED) }
+                                    ) {
+                                        Icon(Icons.Rounded.Notifications, contentDescription = "Лента событий")
                                     }
                                 }
 
@@ -1048,6 +1070,7 @@ fun MeshMainApp(
                             MainTab.RATING -> RatingScreen(viewModel = viewModel)
                             MainTab.ATTENDANCE -> AttendanceScreen(viewModel = viewModel)
                             MainTab.MEALS -> MealsScreen(viewModel = viewModel)
+                            MainTab.EVENTS_FEED -> EventsFeedScreen(viewModel = viewModel)
                             MainTab.GRADEBOOK -> GradebookScreen(viewModel = viewModel)
                             MainTab.STUDENT_CARD -> StudentCardScreen(viewModel = viewModel)
                             MainTab.SETTINGS -> SettingsScreen(
@@ -1081,6 +1104,7 @@ fun MeshMainApp(
                             MainTab.RATING -> RatingScreen(viewModel = viewModel)
                             MainTab.ATTENDANCE -> AttendanceScreen(viewModel = viewModel)
                             MainTab.MEALS -> MealsScreen(viewModel = viewModel)
+                            MainTab.EVENTS_FEED -> EventsFeedScreen(viewModel = viewModel)
                             MainTab.GRADEBOOK -> GradebookScreen(viewModel = viewModel)
                             MainTab.STUDENT_CARD -> StudentCardScreen(viewModel = viewModel)
                             MainTab.AUTH -> AuthScreen(
@@ -1362,6 +1386,7 @@ private fun tabTitle(tab: MainTab): String = when (tab) {
     MainTab.RATING -> "Рейтинг класса"
     MainTab.ATTENDANCE -> "Посещаемость и справки"
     MainTab.MEALS -> "Москвёнок и буфет"
+    MainTab.EVENTS_FEED -> "Лента событий"
     MainTab.GRADEBOOK -> "Зачетная книжка"
     MainTab.STUDENT_CARD -> "Студенческий билет"
     MainTab.SETTINGS -> "Настройки"
@@ -1391,6 +1416,7 @@ private fun TabScreenContent(
         MainTab.RATING -> RatingScreen(viewModel = viewModel)
         MainTab.ATTENDANCE -> AttendanceScreen(viewModel = viewModel)
         MainTab.MEALS -> MealsScreen(viewModel = viewModel)
+        MainTab.EVENTS_FEED -> EventsFeedScreen(viewModel = viewModel)
         MainTab.GRADEBOOK -> GradebookScreen(viewModel = viewModel)
         MainTab.STUDENT_CARD -> StudentCardScreen(viewModel = viewModel)
         MainTab.AUTH -> AuthScreen(

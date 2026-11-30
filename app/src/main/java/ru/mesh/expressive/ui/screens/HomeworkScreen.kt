@@ -1,6 +1,10 @@
 package ru.mesh.expressive.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.res.Configuration
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +25,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.PendingActions
@@ -42,6 +47,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -118,12 +124,24 @@ fun HomeworkContent(
     var filter by remember { mutableStateOf(initialFilter) }
     val filters = remember { listOf("На сегодня", "На завтра", "Все", "Активные", "с ЦДЗ") }
     val nextSchoolDayInfo = remember { computeNextSchoolDayInfo() }
+    val context = LocalContext.current
+    var copiedTomorrow by remember { mutableStateOf(false) }
 
+    LaunchedEffect(copiedTomorrow) {
+        if (copiedTomorrow) {
+            delay(1800)
+            copiedTomorrow = false
+        }
+    }
+
+    val tomorrowHomeworkList = remember(homeworkList, nextSchoolDayInfo) {
+        homeworkList.filter { it.matchesNextSchoolDay(nextSchoolDayInfo) }
+    }
     val todayPendingCount = remember(homeworkList) {
         homeworkList.count { !it.isDone && it.matchesToday() }
     }
-    val tomorrowPendingCount = remember(homeworkList, nextSchoolDayInfo) {
-        homeworkList.count { !it.isDone && it.matchesNextSchoolDay(nextSchoolDayInfo) }
+    val tomorrowPendingCount = remember(tomorrowHomeworkList) {
+        tomorrowHomeworkList.count { !it.isDone }
     }
     val cdzPendingCount = remember(homeworkList) {
         homeworkList.count { !it.isDone && it.hasDigitalTest }
@@ -272,7 +290,7 @@ fun HomeworkContent(
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
 
-                        if (tomorrowPendingCount > 0 || cdzPendingCount > 0) {
+                        if (tomorrowPendingCount > 0 || cdzPendingCount > 0 || tomorrowHomeworkList.isNotEmpty()) {
                             Spacer(modifier = Modifier.height(12.dp))
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -323,6 +341,46 @@ fun HomeworkContent(
                                             )
                                             Text(
                                                 text = "ЦДЗ: $cdzPendingCount",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                    }
+                                }
+                                if (tomorrowHomeworkList.isNotEmpty()) {
+                                    Surface(
+                                        onClick = {
+                                            val dateLabel = nextSchoolDayInfo.targetReadable.ifBlank { "завтра" }
+                                            val formatted = buildString {
+                                                appendLine("ДЗ на $dateLabel:")
+                                                tomorrowHomeworkList.forEachIndexed { idx, hw ->
+                                                    val status = if (hw.isDone) "[выполнено] " else ""
+                                                    val desc = hw.description.trim().ifBlank { "Без описания" }
+                                                    appendLine("${idx + 1}. ${hw.subject}: $status$desc")
+                                                }
+                                            }.trimEnd()
+                                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                            clipboard?.setPrimaryClip(ClipData.newPlainText("ДЗ на $dateLabel", formatted))
+                                            copiedTomorrow = true
+                                            Toast.makeText(context, "ДЗ на $dateLabel скопировано", Toast.LENGTH_SHORT).show()
+                                        },
+                                        shape = PillShape,
+                                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (copiedTomorrow) Icons.Rounded.CheckCircleOutline else Icons.Rounded.ContentCopy,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Text(
+                                                text = if (copiedTomorrow) "Скопировано" else "Скопировать на завтра",
                                                 style = MaterialTheme.typography.labelMedium,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = MaterialTheme.colorScheme.onSurface

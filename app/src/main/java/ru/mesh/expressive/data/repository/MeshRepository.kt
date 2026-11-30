@@ -795,6 +795,12 @@ class MeshRepository(val sessionManager: SessionManager) {
     private val _softSkillsState = MutableStateFlow(SoftSkillsUiState())
     val softSkillsState: StateFlow<SoftSkillsUiState> = _softSkillsState.asStateFlow()
 
+    private val _eventsFeed = MutableStateFlow<List<FeedEventItem>>(emptyList())
+    val eventsFeed: StateFlow<List<FeedEventItem>> = _eventsFeed.asStateFlow()
+
+    private val _isEventsFeedLoading = MutableStateFlow(false)
+    val isEventsFeedLoading: StateFlow<Boolean> = _isEventsFeedLoading.asStateFlow()
+
     private val _unauthorizedEvent = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val unauthorizedEvent: kotlinx.coroutines.flow.SharedFlow<Unit> = _unauthorizedEvent.asSharedFlow()
 
@@ -999,6 +1005,137 @@ class MeshRepository(val sessionManager: SessionManager) {
                     out.add(MealMenuItem(date = dateRaw, category = cat, title = title.ifBlank { cat }, dishes = dishesList, priceRub = priceRub))
                 }
             }
+        }
+    }
+
+    private fun formatFeedEventDateTime(raw: String?): String {
+        if (raw.isNullOrBlank()) return ""
+        return try {
+            val clean = raw.trim().replace("T", " ").substringBefore(".")
+            val datePart = clean.substringBefore(" ")
+            val timePart = clean.substringAfter(" ", "").take(5)
+            val d = java.time.LocalDate.parse(datePart)
+            val today = java.time.LocalDate.now()
+            val prefix = when (d) {
+                today -> "Сегодня"
+                today.minusDays(1) -> "Вчера"
+                else -> {
+                    val fmt = java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale("ru"))
+                    d.format(fmt)
+                }
+            }
+            if (timePart.isNotBlank()) "$prefix в $timePart" else prefix
+        } catch (_: Exception) {
+            raw.take(16)
+        }
+    }
+
+    suspend fun refreshEventsFeed() = withContext(Dispatchers.IO) {
+        if (RegionRegistry.currentRegion.isGosuslugiProvider) return@withContext
+        val rawToken = sessionManager.authToken?.removePrefix("Bearer ")?.trim().orEmpty()
+        if (rawToken.isBlank()) return@withContext
+        val studentId = sessionManager.studentId.takeIf { it > 0L }
+            ?: _studentProfile.value.id.toLongOrNull()?.takeIf { it > 0L }
+            ?: return@withContext
+        val profileId = sessionManager.profileId?.toLongOrNull()?.takeIf { it > 0L } ?: studentId
+
+        _isEventsFeedLoading.value = true
+        try {
+            val resp = MeshNetworkClient.familyMobileApi.getNotificationsFeed(
+                token = "Bearer $rawToken",
+                profileId = profileId,
+                subsystem = RegionRegistry.currentRegion.mesSubsystem,
+                studentId = studentId
+            )
+            if (resp.isSuccessful && resp.body() != null) {
+                val root = resp.body()!!
+                val arr = when {
+                    root.isJsonArray -> root.asJsonArray
+                    root.isJsonObject && root.asJsonObject.has("payload") -> root.asJsonObject.getAsJsonArray("payload")
+                    root.isJsonObject && root.asJsonObject.has("items") -> root.asJsonObject.getAsJsonArray("items")
+                    else -> null
+                }
+                if (arr != null) {
+                    val list = mutableListOf<FeedEventItem>()
+                    arr.forEachIndexed { idx, el ->
+                        if (!el.isJsonObject) return@forEachIndexed
+                        val obj = el.asJsonObject
+                        fun str(key: String): String? =
+                            obj.get(key)?.takeIf { !it.isJsonNull && it.isJsonPrimitive }?.asString?.trim()?.takeIf { it.isNotBlank() }
+
+                        val eventType = str("event_type") ?: return@forEachIndexed
+                        val dt = str("datetime") ?: str("created_at") ?: ""
+                        val subject = str("subject_name") ?: "Предмет"
+                        val teacher = str("teacher_name") ?: ""
+                        val controlForm = str("control_form_name")
+                        val newMark = str("new_mark_value")
+                        val oldMark = str("old_mark_value")
+                        val markWeight = obj.get("new_mark_weight")?.takeIf { !it.isJsonNull && it.isJsonPrimitive }?.asDouble ?: 1.0
+                        val isPoint = obj.get("new_mark_is_point")?.takeIf { !it.isJsonNull && it.isJsonPrimitive }?.asBoolean == true ||
+                            newMark?.endsWith(".") == true
+                        val newHw = str("new_hw_description")
+                        val oldHw = str("old_hw_description")
+                        val markComment = str("new_mark_comment") ?: str("old_mark_comment")
+                        val lessonComment = str("new_lesson_comment") ?: str("old_lesson_comment")
+                        val preparedFor = str("new_date_prepared_for")?.take(10)
+
+                        val category = when {
+                            eventType.contains("comment") -> "Комментарий"
+                            eventType.contains("mark") -> "Оценка"
+                            eventType.contains("homework") -> "Задание"
+                            else -> "Событие"
+                        }
+                        val actionLabel = when {
+                            eventType.startsWith("create") -> "Добавлено"
+                            eventType.startsWith("update") -> "Изменено"
+                            eventType.startsWith("delete") -> "Удалено"
+                            else -> "Событие"
+                        }
+                        val desc = when (eventType) {
+                            "create_mark" -> buildString {
+                                if (!controlForm.isNullOrBlank()) append("$controlForm. ")
+                                append(if (isPoint) "Выставлена точка" else "Получена новая оценка")
+                            }
+                            "update_mark" -> buildString {
+                                if (!controlForm.isNullOrBlank()) append("$controlForm. ")
+                                append("Оценка изменена")
+                            }
+                            "delete_mark" -> "Удалена оценка${if (!oldMark.isNullOrBlank()) " ($oldMark)" else ""}"
+                            "create_homework", "update_homework" -> newHw ?: oldHw ?: "Домашнее задание"
+                            "create_mark_comment", "update_mark_comment" -> markComment ?: "Комментарий к оценке"
+                            "create_lesson_comment", "update_lesson_comment" -> lessonComment ?: "Комментарий к уроку"
+                            "delete_lesson_comment" -> "Удалён комментарий${if (!lessonComment.isNullOrBlank()) ": $lessonComment" else ""}"
+                            else -> newHw ?: markComment ?: lessonComment ?: controlForm ?: eventType
+                        }
+
+                        val idStr = str("id") ?: str("event_id") ?: "${eventType}_${dt}_${idx}"
+                        list.add(
+                            FeedEventItem(
+                                id = idStr,
+                                eventType = eventType,
+                                category = category,
+                                actionLabel = actionLabel,
+                                subjectName = subject,
+                                teacherName = teacher,
+                                datetime = dt,
+                                formattedTime = formatFeedEventDateTime(dt),
+                                description = desc,
+                                markValue = newMark,
+                                oldMarkValue = oldMark,
+                                markWeight = markWeight,
+                                isPoint = isPoint,
+                                controlFormName = controlForm,
+                                preparedForDate = preparedFor
+                            )
+                        )
+                    }
+                    _eventsFeed.value = list
+                    sessionManager.cachedEventsFeed = list
+                }
+            }
+        } catch (_: Exception) {
+        } finally {
+            _isEventsFeedLoading.value = false
         }
     }
 
@@ -1222,6 +1359,7 @@ class MeshRepository(val sessionManager: SessionManager) {
         sessionManager.cachedCollegeStudentCard?.let { _collegeStudentCard.value = it }
         sessionManager.cachedCollegeStudentCardQr?.let { _collegeStudentCardQr.value = it }
         sessionManager.cachedCollegeAttestations?.let { _collegeAttestations.value = it }
+        sessionManager.cachedEventsFeed?.let { _eventsFeed.value = it }
     }
 
     suspend fun saveAuthToken(token: String) {

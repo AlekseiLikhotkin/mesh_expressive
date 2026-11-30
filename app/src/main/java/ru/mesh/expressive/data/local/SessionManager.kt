@@ -402,6 +402,10 @@ class SessionManager(context: Context) {
         get() = prefs.getString("search_placement", "HEADER_LEFT") ?: "HEADER_LEFT"
         set(value) = prefs.edit().putString("search_placement", value).apply()
 
+    var eventsFeedPlacement: String
+        get() = prefs.getString("events_feed_placement", "HEADER_PROFILE_LEFT") ?: "HEADER_PROFILE_LEFT"
+        set(value) = prefs.edit().putString("events_feed_placement", value).apply()
+
     var accentPresetId: String
         get() {
             val saved = prefs.getString("accent_preset_id", null)
@@ -644,6 +648,18 @@ class SessionManager(context: Context) {
         get() = getJson("cached_college_attestations")
         set(value) = saveJson("cached_college_attestations", value)
 
+    var cachedEventsFeed: List<FeedEventItem>?
+        get() {
+            val json = prefs.getString("cached_events_feed", null) ?: return null
+            return try {
+                val type = object : TypeToken<List<FeedEventItem>>() {}.type
+                gson.fromJson(json, type)
+            } catch (_: Exception) {
+                null
+            }
+        }
+        set(value) = saveJson("cached_events_feed", value)
+
     // --- Настройки уведомлений об оценках ---
     var marksNotifyEnabled: Boolean
         get() = prefs.getBoolean("marks_notify_enabled", false)
@@ -699,10 +715,18 @@ class SessionManager(context: Context) {
         set(value) = prefs.edit().putInt("marks_notify_interval_min", value).apply()
 
     var marksNotifySeenIds: Set<String>
-        get() = prefs.getStringSet("marks_notify_seen_ids", emptySet()) ?: emptySet()
+        get() {
+            val ordered = prefs.getString("marks_notify_seen_ids_ordered", null)
+            if (!ordered.isNullOrBlank()) {
+                return ordered.split('\n').filter { it.isNotBlank() }.toCollection(LinkedHashSet())
+            }
+            return prefs.getStringSet("marks_notify_seen_ids", emptySet())?.toCollection(LinkedHashSet()) ?: linkedSetOf()
+        }
         set(value) {
-            val trimmed = value.toList().takeLast(200).toSet()
-            prefs.edit().putStringSet("marks_notify_seen_ids", trimmed).apply()
+            val trimmed = value.filter { it.isNotBlank() }.takeLast(600)
+            prefs.edit()
+                .putString("marks_notify_seen_ids_ordered", trimmed.joinToString("\n"))
+                .apply()
         }
 
     var marksNotifyBaselineInitialized: Boolean
@@ -775,6 +799,7 @@ class SessionManager(context: Context) {
             .remove("cached_ege_oge_exams")
             .remove("cached_college_student_card")
             .remove("cached_college_student_card_qr")
+            .remove("cached_events_feed")
             .remove("cached_college_attestations")
             .remove("marks_notify_seen_ids")
             .remove("marks_notify_baseline_init")

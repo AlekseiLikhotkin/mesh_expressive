@@ -90,22 +90,25 @@ object MarksNotificationManager {
         val intervalMin = sessionManager.marksNotifyIntervalMin.coerceAtLeast(1)
         val intervalMs = intervalMin * 60_000L
 
-        // Точный быстрый триггер через AlarmManager (работает и для 1-5 минут)
-        alarmMgr?.setAndAllowWhileIdle(
-            AlarmManager.ELAPSED_REALTIME_WAKEUP,
-            SystemClock.elapsedRealtime() + intervalMs,
-            alarmIntent
-        )
-
-        // Резервный JobScheduler (минимум 15 мин на уровне Android OS)
-        val jobIntervalMs = maxOf(intervalMs, 15 * 60_000L)
-        val component = ComponentName(context, MarksSyncJobService::class.java)
-        val jobInfo = JobInfo.Builder(JOB_ID, component)
-            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-            .setPeriodic(jobIntervalMs)
-            .setPersisted(true)
-            .build()
-        scheduler?.schedule(jobInfo)
+        if (intervalMin < 15) {
+            // Для частых интервалов (1-14 мин) используем только AlarmManager
+            scheduler?.cancel(JOB_ID)
+            alarmMgr?.setAndAllowWhileIdle(
+                AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                SystemClock.elapsedRealtime() + intervalMs,
+                alarmIntent
+            )
+        } else {
+            // Для 15+ мин используем только JobScheduler, чтобы не дублировать вызовы
+            alarmMgr?.cancel(alarmIntent)
+            val component = ComponentName(context, MarksSyncJobService::class.java)
+            val jobInfo = JobInfo.Builder(JOB_ID, component)
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .setPeriodic(intervalMs)
+                .setPersisted(true)
+                .build()
+            scheduler?.schedule(jobInfo)
+        }
     }
 
     fun cancelPeriodicSync(context: Context) {
@@ -121,12 +124,25 @@ object MarksNotificationManager {
         alarmMgr?.cancel(alarmIntent)
     }
 
+    private val pollLock = Any()
+
+    private fun isOlderThanDays(isoDate: String?, days: Long): Boolean {
+        val raw = isoDate?.substringBefore("T")?.trim().orEmpty()
+        if (raw.length < 10) return false
+        return try {
+            val d = java.time.LocalDate.parse(raw.take(10))
+            d.isBefore(java.time.LocalDate.now().minusDays(days))
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     /**
      * Быстрая проверка официальной ленты уведомлений МЭШ:
      * GET /api/family/mobile/v1/notifications/search?student_id=...
      * (точно как в оригинальном клиенте МЭШ, без скачивания всего дневника)
      */
-    fun pollNotificationsSearch(context: Context, sessionManager: SessionManager) {
+    fun pollNotificationsSearch(context: Context, sessionManager: SessionManager) = synchronized(pollLock) {
         if (!sessionManager.marksNotifyEnabled) return
         val token = sessionManager.authToken?.takeIf { it.isNotBlank() } ?: return
         val studentId = sessionManager.studentId.takeIf { it > 0L } ?: return
@@ -168,21 +184,26 @@ object MarksNotificationManager {
             for (el in arr) {
                 if (!el.isJsonObject) continue
                 val obj = el.asJsonObject
-                val eventId = obj.get("id")?.asString
-                    ?: obj.get("event_id")?.asString
-                    ?: "${obj.get("event_type")?.asString}_${obj.get("datetime")?.asString}_${obj.get("subject_name")?.asString}"
+                fun strField(key: String): String? =
+                    obj.get(key)?.takeIf { !it.isJsonNull && it.isJsonPrimitive }?.asString?.trim()?.takeIf { it.isNotBlank() }
+
+                val eventType = strField("event_type") ?: continue
+                val dtStr = strField("datetime") ?: strField("created_at")
+                val subject = strField("subject_name") ?: "Предмет"
+                val eventId = strField("id")
+                    ?: strField("event_id")
+                    ?: "${eventType}_${dtStr.orEmpty()}_$subject"
                 if (eventId in seen) continue
                 seen.add(eventId)
 
                 if (isInitialBaseline) continue
+                if (isOlderThanDays(dtStr, 3)) continue
 
-                val eventType = obj.get("event_type")?.asString ?: continue
-                val subject = obj.get("subject_name")?.asString?.takeIf { it.isNotBlank() } ?: "Предмет"
-                val controlForm = obj.get("control_form_name")?.asString?.takeIf { it.isNotBlank() }
-                val newValStr = obj.get("new_mark_value")?.asString?.trim().orEmpty()
-                val oldValStr = obj.get("old_mark_value")?.asString?.trim().orEmpty()
-                val newWeight = obj.get("new_mark_weight")?.asDouble ?: 1.0
-                val isPt = obj.get("new_mark_is_point")?.asBoolean == true || newValStr.endsWith(".")
+                val controlForm = strField("control_form_name")
+                val newValStr = strField("new_mark_value").orEmpty()
+                val oldValStr = strField("old_mark_value").orEmpty()
+                val newWeight = obj.get("new_mark_weight")?.takeIf { !it.isJsonNull && it.isJsonPrimitive }?.asDouble ?: 1.0
+                val isPt = obj.get("new_mark_is_point")?.takeIf { !it.isJsonNull && it.isJsonPrimitive }?.asBoolean == true || newValStr.endsWith(".")
                 val numericVal = newValStr.removeSuffix(".").removeSuffix("*").toIntOrNull()
 
                 val detailLine = if (showDetails) {
@@ -192,9 +213,11 @@ object MarksNotificationManager {
                     if (parts.isNotEmpty()) "\n${parts.joinToString(" • ")}" else ""
                 } else ""
 
+                val todayKey = java.time.LocalDate.now().toString()
                 when (eventType) {
                     "create_mark" -> {
                         if (numericVal != null && numericVal in 2..5 && numericVal !in allowedValues) continue
+                        seen.add("diff:$subject|$newValStr|$todayKey")
                         if (isPt && sessionManager.marksNotifyPoint) {
                             eventsToShow.add(Triple(CHANNEL_ALERTS, "$subject: точка $newValStr", "Выставлена точка$detailLine"))
                         } else if (!isPt && sessionManager.marksNotifyNew) {
@@ -204,6 +227,7 @@ object MarksNotificationManager {
                     "update_mark" -> {
                         if (!sessionManager.marksNotifyChanged) continue
                         if (numericVal != null && numericVal in 2..5 && numericVal !in allowedValues) continue
+                        seen.add("diff:$subject|$newValStr|$todayKey")
                         val transition = if (oldValStr.isNotBlank()) "$oldValStr → $newValStr" else newValStr
                         eventsToShow.add(Triple(CHANNEL_UPDATES, "$subject: исправлено $transition", "Оценка изменена$detailLine"))
                     }
@@ -234,7 +258,7 @@ object MarksNotificationManager {
                     intent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
-                eventsToShow.take(8).forEachIndexed { idx, (channel, title, bodyText) ->
+                eventsToShow.take(5).forEach { (channel, title, bodyText) ->
                     val notif = NotificationCompat.Builder(context, channel)
                         .setSmallIcon(R.drawable.ic_launcher_foreground)
                         .setContentTitle(title)
@@ -245,7 +269,8 @@ object MarksNotificationManager {
                         .setContentIntent(pi)
                         .build()
                     try {
-                        nm.notify(6000 + idx + (System.currentTimeMillis() % 1000).toInt(), notif)
+                        val stableId = 6000 + kotlin.math.abs((title + bodyText).hashCode() % 10000)
+                        nm.notify(stableId, notif)
                     } catch (_: SecurityException) {}
                 }
             }
@@ -394,12 +419,15 @@ object MarksNotificationManager {
         val showDetails = sessionManager.marksNotifyShowDetails
         val showGpaDelta = sessionManager.marksNotifyShowGpaDelta
         val showWeighted = sessionManager.showWeightedGpa
+        val seen = sessionManager.marksNotifySeenIds.toMutableSet()
+        val todayKey = java.time.LocalDate.now().toString()
 
         val events = mutableListOf<Triple<String, String, String>>() // channel, title, body
 
         for (newSubj in newSummaries) {
             val oldSubj = oldBySubj[newSubj.subject]
             val oldMarksMap = oldSubj?.marks?.associateBy { markUniqueKey(newSubj.subject, it) }.orEmpty()
+            val isBulkNewSubject = oldSubj == null && newSubj.marks.size > 3
 
             val oldAvg = oldSubj?.getEffectiveAverage(showWeighted) ?: 0.0
             val newAvg = newSubj.getEffectiveAverage(showWeighted)
@@ -416,6 +444,10 @@ object MarksNotificationManager {
                 val oldMark = oldMarksMap[key]
                 val isPt = mark.isPoint || !mark.pointDate.isNullOrBlank() || mark.rawValue.endsWith(".") || mark.rawValue == "."
                 val valStr = mark.rawValue.ifBlank { if (mark.value in 2..5) "${mark.value}" else "?" }
+                val diffStateKey = "diff:$key|$valStr|$isPt"
+                val dayDedupKey = "diff:${newSubj.subject}|$valStr|$todayKey"
+
+                if (diffStateKey in seen || dayDedupKey in seen) continue
 
                 val detailPart = if (showDetails) {
                     val parts = mutableListOf<String>()
@@ -426,6 +458,11 @@ object MarksNotificationManager {
                 } else ""
 
                 if (oldMark == null) {
+                    seen.add(diffStateKey)
+                    if (isBulkNewSubject || isOlderThanDays(mark.date.ifBlank { mark.createdAt }, 3)) {
+                        continue
+                    }
+                    seen.add(dayDedupKey)
                     // Новая оценка или точка
                     if (isPt) {
                         if (sessionManager.marksNotifyPoint && (mark.value !in 2..5 || mark.value in allowedValues)) {
@@ -446,6 +483,8 @@ object MarksNotificationManager {
                     val oldIsPt = oldMark.isPoint || !oldMark.pointDate.isNullOrBlank() || oldMark.rawValue.endsWith(".") || oldMark.rawValue == "."
                     val changedVal = oldMark.value != mark.value || oldMark.rawValue != mark.rawValue || oldIsPt != isPt || (!oldMark.isPointCorrected && mark.isPointCorrected)
                     if (changedVal && sessionManager.marksNotifyChanged) {
+                        seen.add(diffStateKey)
+                        seen.add(dayDedupKey)
                         if (mark.value !in 2..5 || mark.value in allowedValues) {
                             val oldValStr = oldMark.rawValue.ifBlank { "${oldMark.value}" }
                             val title = "${newSubj.subject}: исправлено $oldValStr → $valStr"
@@ -458,11 +497,15 @@ object MarksNotificationManager {
 
             // 2. Итоговая оценка
             if (sessionManager.marksNotifyFinal && !newSubj.finalMark.isNullOrBlank() && newSubj.finalMark != oldSubj?.finalMark) {
-                val title = "${newSubj.subject}: итог ${newSubj.finalMark}"
-                val body = "Выставлена итоговая оценка за период$gpaDeltaStr"
-                events.add(Triple(CHANNEL_ALERTS, title, body))
+                val finalKey = "final:${newSubj.subject}|${newSubj.finalMark}"
+                if (seen.add(finalKey)) {
+                    val title = "${newSubj.subject}: итог ${newSubj.finalMark}"
+                    val body = "Выставлена итоговая оценка за период$gpaDeltaStr"
+                    events.add(Triple(CHANNEL_ALERTS, title, body))
+                }
             }
         }
+        sessionManager.marksNotifySeenIds = seen
 
         // 3. Напоминание об истекающих точках (раз в день)
         if (sessionManager.marksNotifyPointExpiring) {
@@ -515,7 +558,8 @@ object MarksNotificationManager {
                 .setContentIntent(pi)
                 .build()
             try {
-                nm.notify(5000 + index + (System.currentTimeMillis() % 1000).toInt(), notif)
+                val stableId = 5000 + kotlin.math.abs((title + body).hashCode() % 10000)
+                nm.notify(stableId, notif)
             } catch (_: SecurityException) {}
         }
     }

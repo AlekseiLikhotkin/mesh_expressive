@@ -652,6 +652,15 @@ interface MeshFamilyMobileApi {
         @Query("student_id") studentId: Long
     ): Response<com.google.gson.JsonElement>
 
+    @GET("notifications/search")
+    suspend fun getNotificationsFeed(
+        @Header("Authorization") token: String,
+        @Header("Profile-Id") profileId: Long,
+        @Header("x-mes-subsystem") subsystem: String = "familymp",
+        @Header("client-type") clientType: String = "diary-mobile",
+        @Query("student_id") studentId: Long
+    ): Response<com.google.gson.JsonElement>
+
     @GET("attestation")
     suspend fun getAttestation(
         @Header("Authorization") token: String,

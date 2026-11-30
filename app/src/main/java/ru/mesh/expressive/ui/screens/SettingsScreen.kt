@@ -101,6 +101,7 @@ fun SettingsScreen(
     val dockStyle by viewModel.dockStyle.collectAsState()
     val dockRightAction by viewModel.dockRightAction.collectAsState()
     val searchPlacement by viewModel.searchPlacement.collectAsState()
+    val eventsFeedPlacement by viewModel.eventsFeedPlacement.collectAsState()
     val accentPresetId by viewModel.accentPresetId.collectAsState()
     val customAccentArgb by viewModel.customAccentArgb.collectAsState()
     val wallpaperAccentArgb by viewModel.wallpaperAccentArgb.collectAsState()
@@ -518,7 +519,9 @@ fun SettingsScreen(
                         onSelectDockStyle = { viewModel.setDockStyle(it) },
                         onSelectRightAction = { viewModel.setDockRightAction(it) },
                         searchPlacement = searchPlacement,
-                        onSelectSearchPlacement = { viewModel.setSearchPlacement(it) }
+                        onSelectSearchPlacement = { viewModel.setSearchPlacement(it) },
+                        eventsFeedPlacement = eventsFeedPlacement,
+                        onSelectEventsFeedPlacement = { viewModel.setEventsFeedPlacement(it) }
                     )
                 }
                 ExpressiveSegmentedCard(index = 1, count = 4) {
