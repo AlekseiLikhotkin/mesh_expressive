@@ -77,7 +77,7 @@
 ## Сборка и установка
 
 ```bash
-git clone https://github.com/ametistik1337/mesh_expressive.git
+git clone https://github.com/AlekseiLikhotkin/mesh_expressive
 cd mesh_expressive
 ./gradlew assembleRelease
 ```
