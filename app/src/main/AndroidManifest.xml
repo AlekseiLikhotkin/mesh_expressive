@@ -13,7 +13,7 @@
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:label="Дневник МЭШ"
+        android:label="Дневник LHT"
         android:supportsRtl="true"
         android:theme="@style/Theme.MeshExpressive"
         android:networkSecurityConfig="@xml/network_security_config"

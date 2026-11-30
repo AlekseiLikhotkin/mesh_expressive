@@ -19,7 +19,7 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "ru.mesh.expressive"
+        applicationId = "com.lht.diary"
         minSdk = 26
         targetSdk = 34
         versionCode = 39
